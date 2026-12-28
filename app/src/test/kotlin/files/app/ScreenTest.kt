@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Environment
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.test.platform.app.InstrumentationRegistry
@@ -389,14 +390,14 @@ class ToolScreenTest : Screens() {
         waitForText("report.pdf")
         press("Menu")
         tap("Compare folders")
-        waitForText("Only in Download 1")
-        picture("compare")
-        tap("Only in Documents 2")
-        waitForText("list.md")
-        tap("Different 1")
         waitForText("letter.txt")
         picture("compare-different")
+        tap("Only in Download 1")
+        waitForText("report.pdf")
+        rule.onNode(hasText("Only in Documents 2")).performScrollTo()
         tap("Only in Documents 2")
+        waitForText("list.md")
+        picture("compare")
         select("trip")
         press("Copy to the other")
         waitFor("copied") { File(main, "Download/trip/one.txt").exists() }

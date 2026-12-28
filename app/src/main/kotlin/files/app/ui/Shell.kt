@@ -227,7 +227,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     // The folders that stayed only because something in them failed the first time
     private fun removeEmptyAbove(item: Item, roots: List<Item>) = quietly {
         var folder = item.place.parent(item.path)
-        while (folder != null && roots.any { it.isFolder && !it.isLink && item.place.isInside(folder!!, it.path) } && item.place.list(folder).isEmpty()) {
+        while (folder != null && roots.any { it.isFolder && !it.isLink && item.place.isInside(folder, it.path) } && item.place.list(folder).isEmpty()) {
             item.place.remove(folder)
             folder = item.place.parent(folder)
         }

@@ -20,7 +20,8 @@ import me.zhanghai.android.libarchive.ArchiveEntry
 import me.zhanghai.android.libarchive.ArchiveException
 
 // path: as it is in the archive
-class Entry(val path: String, val isFolder: Boolean, val isLink: Boolean, val size: Long, val changed: Long, val isEncrypted: Boolean)
+// isSealed: encrypted in a way that can't be opened here, not even with the password
+class Entry(val path: String, val isFolder: Boolean, val isLink: Boolean, val size: Long, val changed: Long, val isEncrypted: Boolean, val isSealed: Boolean = false)
 
 interface ArchiveReader : Closeable {
     // null: that was the last one
@@ -84,6 +85,7 @@ private class LibReader(file: File, private val password: String?) : ArchiveRead
         } else {
             val type = ArchiveEntry.filetype(entry)
             val name = ArchiveEntry.pathnameUtf8(entry) ?: ArchiveEntry.pathname(entry)?.let(::guess).orEmpty()
+            val isEncrypted = ArchiveEntry.isEncrypted(entry)
             Entry(
                 name,
                 type == ArchiveEntry.AE_IFDIR,
@@ -91,7 +93,9 @@ private class LibReader(file: File, private val password: String?) : ArchiveRead
                 type != ArchiveEntry.AE_IFDIR && type != ArchiveEntry.AE_IFREG && type != 0 || ArchiveEntry.hardlinkIsSet(entry),
                 if (ArchiveEntry.sizeIsSet(entry)) ArchiveEntry.size(entry) else -1,
                 if (ArchiveEntry.mtimeIsSet(entry)) ArchiveEntry.mtime(entry) * 1000 else -1,
-                ArchiveEntry.isEncrypted(entry),
+                isEncrypted,
+                // libarchive only decrypts ZIP. With others it may call the archive broken.
+                isEncrypted && Archive.format(archive) and Archive.FORMAT_BASE_MASK != Archive.FORMAT_ZIP,
             )
         }
     } catch (e: ArchiveException) {
@@ -250,7 +254,9 @@ class ArchivePlace(val file: File, val title: String, var password: String?) : P
         try {
             while (true) {
                 val entry = reader.next() ?: throw Trouble(R.string.file_gone)
-                if (entry.path == wanted && !entry.isFolder) break
+                if (entry.path != wanted || entry.isFolder) continue
+                if (entry.isSealed) throw Trouble(R.string.archive_encrypted)
+                break
             }
         } catch (e: IOException) {
             reader.close()
@@ -324,6 +330,7 @@ class ArchivePlace(val file: File, val title: String, var password: String?) : P
                     if (entry.changed > 0) times += full to entry.changed
                     continue
                 }
+                if (entry.isSealed) throw Trouble(R.string.archive_encrypted)
                 folder(inside.substringBeforeLast('/', ""))
                 // Twice in the archive: the later one counts, as with other programs
                 val old = phone.item(full)

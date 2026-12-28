@@ -95,7 +95,8 @@ fun Frame(app: FilesApp, shell: Shell, content: @Composable () -> Unit) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) { }.quietIf(i < shell.pages.lastIndex)) { PageOf(shell, page) }
             }
             Boxes(shell)
-            MessageBar(messages, Modifier.align(Alignment.BottomCenter))
+            // Not over the button of the page where a folder is chosen
+            MessageBar(messages, Modifier.align(Alignment.BottomCenter).padding(bottom = if (shell.pages.lastOrNull() is Page.Choose) 72.dp else 0.dp))
         }
     }
 }

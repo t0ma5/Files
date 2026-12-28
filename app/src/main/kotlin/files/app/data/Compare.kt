@@ -7,7 +7,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-enum class Difference { ONLY_FIRST, ONLY_SECOND, OTHER, UNREAD }
+enum class Difference { OTHER, ONLY_FIRST, ONLY_SECOND, UNREAD }
 
 // folder: where it is below the two folders, "" at the top. A folder that is only on one side is one entry, not all of its files.
 class Different(val kind: Difference, val folder: String, val first: Item?, val second: Item?)

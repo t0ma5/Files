@@ -40,7 +40,7 @@ fun ComparePage(shell: Shell, first: Spot, second: Spot) {
     val app = shell.app
     var result by remember { mutableStateOf<Compared?>(null) }
     var count by remember { mutableIntStateOf(0) }
-    var tab by remember { mutableStateOf(Difference.ONLY_FIRST) }
+    var picked by remember { mutableStateOf<Difference?>(null) }
     var chosen by remember { mutableStateOf<Set<String>>(emptySet()) }
     LaunchedEffect(app.version) { result = withContext(Dispatchers.IO) { compare(first.place, first.path, second.place, second.path) { count = it } } }
     val now = result
@@ -55,18 +55,20 @@ fun ComparePage(shell: Shell, first: Spot, second: Spot) {
         Difference.UNREAD to stringResource(R.string.unread),
     )
     val groups = now?.found.orEmpty().groupBy { it.kind }
+    // The first one that has something
+    val tab = picked ?: Difference.entries.firstOrNull { it in groups } ?: Difference.OTHER
     val shown = groups[tab].orEmpty()
     fun itemOf(one: Different): Item? = if (tab == Difference.ONLY_SECOND) one.second else one.first ?: one.second
-    val picked = shown.filter { itemOf(it)?.key in chosen }
+    val copied = shown.filter { itemOf(it)?.key in chosen }
     // Where the chosen ones are missing
     val target = if (tab == Difference.ONLY_FIRST) second else first
     val canCopy = (tab == Difference.ONLY_FIRST || tab == Difference.ONLY_SECOND) && target.place.canChange(target.path)
     BackHandler(chosen.isNotEmpty()) { chosen = emptySet() }
     val back = { if (chosen.isNotEmpty()) chosen = emptySet() else shell.closePage() }
     ToolScreen(if (chosen.isEmpty()) stringResource(R.string.compare_folders) else pluralStringResource(R.plurals.selected, chosen.size, chosen.size), back, {
-        if (picked.isNotEmpty()) {
+        if (copied.isNotEmpty()) {
             IconAction(R.drawable.ic_copy, stringResource(R.string.copy_to_other), {
-                shell.copyInto(picked.groupBy { if (it.folder.isEmpty()) target.path else target.place.child(target.path, it.folder) }.mapValues { (_, all) -> all.mapNotNull(::itemOf) }, target.place)
+                shell.copyInto(copied.groupBy { if (it.folder.isEmpty()) target.path else target.place.child(target.path, it.folder) }.mapValues { (_, all) -> all.mapNotNull(::itemOf) }, target.place)
                 chosen = emptySet()
             })
         } else if (canCopy && shown.isNotEmpty()) {
@@ -82,7 +84,7 @@ fun ComparePage(shell: Shell, first: Spot, second: Spot) {
             else -> {
                 Tabs(Difference.entries.filter { it != Difference.UNREAD || it in groups }.map { it to names.getValue(it) + " " + groups[it].orEmpty().size }, tab) {
                     chosen = emptySet()
-                    tab = it
+                    picked = it
                 }
                 Text(
                     pluralStringResource(R.plurals.same_files, now.same, now.same), Modifier.padding(horizontal = SidePadding, vertical = 8.dp),
