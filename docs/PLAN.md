@@ -88,6 +88,22 @@ Asked for by the owner:
   read. A folder that can't be read is listed as that, not as missing. "Copy to the other" for what is missing. It never deletes or replaces.
 - **Tests on a virtual phone**, see below.
 
+## Second round, 28 December 2026
+
+Proposed after a look at the open pull requests of Material Files and Fossify, and all chosen by the owner:
+
+- **Backup.** One direction, never deletes. It uses the comparing and the copying that were there. Before a file is replaced, it is looked at again: if it isn't what the page
+  showed, it stays. Drives give each copy the date of today, so there a file of the same size with a later date counts as the same. "Newer there" is never replaced without a word from the user.
+- **Pairs are remembered** in the settings of the app, not in the settings file: the permission for a drive can't be moved to another phone.
+- **Check after copying.** Copies are read in a second round, after all were written to the drive. Moves are checked one by one, before the original goes. Android can't be told to forget what it has in
+  memory, so with small copies it may not really ask the drive. The README says so.
+- **Lock away from the share menu**, as a second entry. The size is counted while reading, as other apps often tell a wrong one.
+- **Clean up.** Nothing is chosen for the user. Folders that Android makes again are left out, and folders younger than a day too. To see if an app is installed, the manifest asks for the apps with an icon, not
+  for all apps, so no permission is needed.
+- **Shortcuts of the icon**: Search, Recent, Locked folder.
+- **Sorting for one folder**, without those below it.
+- **Apps in several parts** go to Android's installer in one go. Parts for other processors are left out.
+
 ## Steps
 
 Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.
@@ -126,12 +142,14 @@ The settings page grows: each setting comes with the step it belongs to.
 | Text | The text, search, save. "Save changes?" when leaving. Files over 500 kB can only be read |
 | Details | Place, size, dates, kind. For pictures, videos and music what is known about them. Checksums (MD5, SHA-1, SHA-256) when pressed, with a field to paste one and compare |
 | Used space | Free and used, by kind, the largest files, the largest folders |
+| Clean up | Old downloads, APK files of installed apps, empty folders |
+| Backups | The remembered pairs and when they were whole. One of them: what is new, changed, or newer there |
 | Duplicates | As in Gallery: groups, the oldest stays, nothing is chosen for the user |
 | Locked folder | Asks who it is first, then a list like any other |
 | Bin | The newest first, with the days that are left. Restore, delete for good, empty |
 | Settings | Folders first, hidden files, small pictures, two lines for long names, sorting, start folder, bin (30 days), locked folder, Shizuku and root, light theme, export and import of settings, licences, About |
 
-Main menu: Select, Sort by, Second folder, Compare folders (with two open), Used space, Bin, Settings. Places and the locked folder are rows above the main folder, only if there are any.
+Main menu: Select, Sort by, Second folder, Compare folders (with two open), Backup (on the first page), Used space, Bin, Settings. Places and the locked folder are rows above the main folder, only if there are any.
 
 The square in a row shows the picture for photos, videos, PDFs, music and APKs. For other files it shows the ending in small capitals ("TXT", "ZIP"), for
 folders a line icon. No colors for kinds of files.
@@ -251,10 +269,10 @@ there (issues 45 and 157).
 - Each rule under "No file may be lost" has a test that breaks off in the middle: storage full, source gone, cancelled, app killed.
 - Archives made by other programs, with bad names, wrong sizes and passwords. `.age` files made by Sage.
 - On a virtual phone (Android 16, memory pages of 16 kB, x86_64) on GitHub: 7z, ZIP, tar.gz, tar.xz, tar.bz2 and both kinds of RAR, passwords, broken and encrypted
-  archives, starting the app with access to all files, its service for long work, and the ciphers of the locked folder. About eight minutes with the script below. The RAR files come from the tests of
+  archives, starting the app with access to all files, its service for long work, and the ciphers of the locked folder. About five minutes. The RAR files come from the tests of
   libarchive. Only the test version is made for x86_64, the release has only arm64.
 - The release version, which is made smaller, is used by a script on the same virtual phone (`.github/use.py`): folders, a text, archives, the locked folder also after a
-  restart, used space, duplicates, Shizuku and root without either. It found that Android's own hidden files were called duplicates.
+  restart, used space, duplicates, clean up, a backup, locking away from another app, an app in two parts, Shizuku and root without either. It found that Android's own hidden files were called duplicates.
 - Robolectric for the pages. Screenshots in dark and light, at normal and largest font, 360 dp wide.
 
 ## Only a real phone can show
@@ -301,7 +319,7 @@ both. Votes are thumbs up.
 | "Save as" for several shared files | 1 | 345 | Step 3 |
 | Export and import of settings | 1 | 155 | Step 9 |
 | Compare checksums | 1 | 404 | Step 3 |
-| Install XAPK files | 1 | 452 | Later, only if missed |
+| Install XAPK files | 1 | 452 | Done, without the data files of games |
 | Long names in two lines | 0 | 451 | Step 1 |
 
 **Material Files**, what isn't in the list above:

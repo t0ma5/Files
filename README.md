@@ -13,6 +13,8 @@ It is a test version. Programs tested it, also the finished app on a virtual pho
 | ![Files found while typing](docs/pictures/search-light.png) | ![How much each kind of file takes](docs/pictures/space.png) | ![A list of encrypted files](docs/pictures/locked.png) |
 | **Compare folders** | **Inside texts** | **Something failed** |
 | ![Two folders with what is different and what is missing](docs/pictures/compare.png) | ![A search that found words inside a text, with the line](docs/pictures/texts.png) | ![A box with the file that could not be copied, why, and Try again](docs/pictures/failed.png) |
+| **Backup** | **Clean up** | **Sorting** |
+| ![A folder and its backup, with what is new and what has changed](docs/pictures/backup.png) | ![Old downloads with their sizes](docs/pictures/clean-up.png) | ![Newest first, only for this folder](docs/pictures/sorting.png) |
 
 <sub>Screens of the real app. The files are made up.</sub>
 
@@ -27,15 +29,19 @@ It is a test version. Programs tested it, also the finished app on a virtual pho
 - **Text**: read, search and change texts. Letters, line ends and everything you didn't touch stay as they were.
 - **Two folders** at once, and "Copy to the other". Upright as two tabs, on its side next to each other.
 - **Compare folders**: what is only in one of the two, and what is different, for example between a folder and its backup. Copy what is missing with one press. Open two folders, then "Compare folders" in the menu.
+- **Backup** of a folder to another folder, an SD card or a USB drive. New and changed files are copied, nothing is ever deleted there. The pairs are remembered, so the next time is one press. See below.
 - **Many names at once**: with numbers, or find and replace. You see the new names before.
 - **Used space**: what takes how much, the largest files and folders, and **duplicates**. One of each group always stays. Hidden files are only compared if they are shown.
+- **Clean up**: old downloads, APK files of apps that are installed already, and empty folders. You choose, and it goes to the bin.
 - **Details** with size, dates, what is known about pictures, videos and songs, and checksums to compare a download with.
 - **Encryption**: makes and opens [age](https://age-encryption.org) files, with a password or for a key.
-- **Locked folder**: encrypted files that only your password or your fingerprint opens. See below.
+- **Locked folder**: encrypted files that only your password or your fingerprint opens. "Lock away in Files" is also in the share menu of other apps. See below.
 - **Folders of other apps**: Nextcloud, Termux, USB drives and everything else that offers its files to Android. "Add a place" is in the plus menu.
 - **`Android/data` and `Android/obb`**, with Shizuku or root. See below.
 - **For other apps**: "Save to Files" in the share menu, choosing a file, opening texts, archives and folders.
-- **Home screen**: an icon that opens a folder.
+- **Apps in several parts**: XAPK, APKS and APKM files. Android itself checks and installs them.
+- **Sorting** for all folders, or only for the open one.
+- **Home screen**: an icon that opens a folder. Hold the icon of Files for Search, Recent and the locked folder.
 - **Settings**: hidden files, folders first, small pictures, long names, first folder, light theme. They can be saved to a file and loaded again.
 
 ## Good to know
@@ -47,9 +53,23 @@ It is a test version. Programs tested it, also the finished app on a virtual pho
 - Locked archives: ZIP opens with its password. Encrypted 7z and RAR files can't be opened here, and the app says so.
 - Android stops long work after six hours a day. What was copied until then stays, the rest is still in its old place.
 - Network folders and clouds only work through an app that offers them to Android. This app never goes online.
+- "Clean up" looks which apps are installed, to find their APK files. That stays on the phone, as everything does.
+- Apps in several parts: some games also have data files (OBB). Files can't put those in their place and says so before it installs. Files with a "toc.pb" inside are for developers and are refused.
 - Android's own window for choosing a file can't be replaced by any app.
 - Texts over 500 kB can only be read here. Old kinds of writing other than UTF-8 are guessed, and a text is not saved if one of its letters wouldn't fit.
 - "Check for updates" in the settings opens the releases in your browser.
+
+## Backups
+
+"Backup" is in the menu of the first page. Choose a folder, and where its backup goes.
+
+- Only from the first folder to the second. Files that you delete in the first one stay in the backup.
+- The old version of a changed file goes to the bin of the phone or the card. USB drives and folders of other apps have no bin: there the app asks first, and the old version is gone for good.
+- If a file is newer in the backup than in the original, it is left alone, unless you say otherwise.
+- **Check after copying** reads every copy again and compares it with the original, after everything is copied. A wrong copy is removed and listed, with "Try again". Android may answer from its memory instead of the drive, mostly with small backups. To be sure, take the drive out, put it in again, and use "Compare folders" on a few files. The switch is also in the settings, for normal copying.
+- It never runs by itself. The list says when everything was in the backup for the last time.
+- A copy to a USB drive that was cut off, for example because the drive was pulled out, can look newer than the original. It is then listed under "newer there". Let the app replace it.
+- The locked folder can be backed up too. It stays encrypted.
 
 ## The locked folder
 
@@ -61,7 +81,8 @@ It is a normal folder on your phone, `Files locked`, full of [age](https://age-e
 - "Lock away" encrypts a file, reads it back, compares it and only then deletes the original. Deleted data can sometimes be brought back from a storage by experts.
 - It locks itself a minute after you leave the app. While another app plays a film out of it, it stays open for up to three hours, or until you come back. No screenshots are possible while it is open.
 - Lock away a whole folder, and "Take out" brings it back with the folders in it. Empty folders are not kept.
-- To make a backup, copy the whole folder somewhere else.
+- Files from the share menu of another app are copied. Their originals stay there, so delete them yourself.
+- To make a backup, use "Backup", or copy the whole folder somewhere else.
 
 You can open it without this app. On a computer with [age](https://github.com/FiloSottile/age), in a copy of the folder:
 

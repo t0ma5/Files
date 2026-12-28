@@ -1,5 +1,7 @@
 package files.app
 
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasText
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ImageDecoder
@@ -139,6 +141,46 @@ class ReadmeTest {
         menu("Compare folders")
         waitForText("Different 2")
         picture("readme-compare")
+    }
+
+    @Test
+    fun backup() = with(hands) {
+        val now = System.currentTimeMillis() / 1000 * 1000
+        for (name in listOf("Lease 2026.pdf", "House/Boiler manual.pdf", "Taxes/2025.pdf")) {
+            val from = File(app.main, "Documents/$name")
+            from.copyTo(File(app.main, "My backup/$name").apply { parentFile!!.mkdirs() }).setLastModified(from.lastModified())
+        }
+        File(app.main, "My backup/Budget.ods").apply { writeBytes(ByteArray(46_500)) }.setLastModified(now - 20 * 86_400_000L)
+        File(app.main, "My backup/Packing list.txt").apply { writeBytes(ByteArray(590)) }.setLastModified(now - 9 * 86_400_000L)
+        rule.runOnUiThread { app.lookAgain() }
+        menu("Backup")
+        tap("New backup")
+        tap("Documents")
+        tap("Back up this folder")
+        tap("Phone")
+        tap("My backup")
+        tap("Back up here")
+        waitForText("Packing list.txt")
+        picture("readme-backup")
+    }
+
+    @Test
+    fun cleanUpAndSorting() = with(hands) {
+        for ((name, size) in listOf("Manual of the old camera.pdf" to 18_200_000, "Ferry timetable 2025.pdf" to 2_100_000, "Setup.zip" to 7_400_000, "Invoice 0871.pdf" to 164_000)) app.main.let(::File).with("Download/$name", "x".repeat(size), age = 140 * 86_400_000L)
+        rule.runOnUiThread { app.lookAgain() }
+        menu("Used space")
+        rule.onNode(hasText("Clean up")).performScrollTo()
+        tap("Clean up")
+        waitForText("Setup.zip")
+        picture("readme-clean-up")
+        press("Back")
+        press("Back")
+        tap("Download")
+        waitForText("Talk.mp3")
+        menu("Sort by")
+        tap("Only this folder")
+        tap("Newest first")
+        picture("readme-sorting")
     }
 
     @Test
