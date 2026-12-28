@@ -335,7 +335,9 @@ fun DuplicatesPage(shell: Shell) {
     var groups by remember { mutableStateOf<List<List<Item>>?>(null) }
     var part by remember { mutableFloatStateOf(0f) }
     var chosen by remember { mutableStateOf<Set<String>>(emptySet()) }
-    LaunchedEffect(found) { if (found != null) groups = withContext(Dispatchers.IO) { findDuplicates(found.files) { part = it } } }
+    // Android keeps the same hidden file in several folders, and needs all of them
+    val hidden = app.settings.hidden
+    LaunchedEffect(found, hidden) { if (found != null) groups = withContext(Dispatchers.IO) { findDuplicates(if (hidden) found.files else found.files.filter { "/." !in it.path }) { part = it } } }
     val now = groups
     ToolScreen(stringResource(R.string.duplicates), shell::closePage, {
         if (!now.isNullOrEmpty()) {

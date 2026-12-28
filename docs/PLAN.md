@@ -251,8 +251,10 @@ there (issues 45 and 157).
 - Each rule under "No file may be lost" has a test that breaks off in the middle: storage full, source gone, cancelled, app killed.
 - Archives made by other programs, with bad names, wrong sizes and passwords. `.age` files made by Sage.
 - On a virtual phone (Android 16, memory pages of 16 kB, x86_64) on GitHub: 7z, ZIP, tar.gz, tar.xz, tar.bz2 and both kinds of RAR, passwords, broken and encrypted
-  archives, starting the app with access to all files, its service for long work, and the ciphers of the locked folder. About six minutes. The RAR files come from the tests of
+  archives, starting the app with access to all files, its service for long work, and the ciphers of the locked folder. About eight minutes with the script below. The RAR files come from the tests of
   libarchive. Only the test version is made for x86_64, the release has only arm64.
+- The release version, which is made smaller, is used by a script on the same virtual phone (`.github/use.py`): folders, a text, archives, the locked folder also after a
+  restart, used space, duplicates, Shizuku and root without either. It found that Android's own hidden files were called duplicates.
 - Robolectric for the pages. Screenshots in dark and light, at normal and largest font, 360 dp wide.
 
 ## Only a real phone can show

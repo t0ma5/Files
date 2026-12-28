@@ -4,7 +4,7 @@ Minimalist file manager for Android 11+ on phones with arm64. No internet permis
 
 **[Download the newest version](https://github.com/t0ma5/Files/releases)**: the file that ends in `.apk`. Android asks once whether your browser may install apps.
 
-It is a test version. Programs tested it, also on a virtual phone with Android 16, but nobody has used it on a real phone yet. Until then, try it with copies of your files.
+It is a test version. Programs tested it, also the finished app on a virtual phone with Android 16, but nobody has used it on a real phone yet. Until then, try it with copies of your files.
 
 | Folders | Selecting | Recent |
 |---|---|---|
@@ -28,7 +28,7 @@ It is a test version. Programs tested it, also on a virtual phone with Android 1
 - **Two folders** at once, and "Copy to the other". Upright as two tabs, on its side next to each other.
 - **Compare folders**: what is only in one of the two, and what is different, for example between a folder and its backup. Copy what is missing with one press. Open two folders, then "Compare folders" in the menu.
 - **Many names at once**: with numbers, or find and replace. You see the new names before.
-- **Used space**: what takes how much, the largest files and folders, and **duplicates**. One of each group always stays.
+- **Used space**: what takes how much, the largest files and folders, and **duplicates**. One of each group always stays. Hidden files are only compared if they are shown.
 - **Details** with size, dates, what is known about pictures, videos and songs, and checksums to compare a download with.
 - **Encryption**: makes and opens [age](https://age-encryption.org) files, with a password or for a key.
 - **Locked folder**: encrypted files that only your password or your fingerprint opens. See below.

@@ -385,6 +385,8 @@ class ToolScreenTest : Screens() {
     fun spaceAndDuplicates() = with(hands) {
         main.with("Download/one.bin", "x".repeat(50_000), age = 100_000)
         main.with("Documents/copy of one.bin", "x".repeat(50_000))
+        main.with("Pictures/.thumbnails/.database_uuid", "same")
+        main.with("Movies/.thumbnails/.database_uuid", "same")
         menu("Used space")
         waitForText("Documents")
         picture("space")
@@ -393,6 +395,7 @@ class ToolScreenTest : Screens() {
         tap("Kinds")
         tap("Duplicates")
         waitForText("copy of one.bin")
+        assertFalse(sees(".database_uuid"))
         menu("Select the newer ones")
         picture("duplicates")
         press("Delete 1 file")
