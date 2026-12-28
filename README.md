@@ -2,26 +2,31 @@
 
 Minimalist file manager for Android 11+ on phones with arm64. No internet permission, no Google Play services, no ads, no tracking.
 
-There is no version to download yet. It was tested by programs, but not yet on a real phone.
+**[Download the newest version](https://github.com/t0ma5/Files/releases)**: the file that ends in `.apk`. Android asks once whether your browser may install apps.
+
+It is a test version. Programs tested it, also on a virtual phone with Android 16, but nobody has used it on a real phone yet. Until then, try it with copies of your files.
 
 | Folders | Selecting | Recent |
 |---|---|---|
 | ![The main folder of the phone with its folders](docs/pictures/folders.png) | ![Two files are chosen, with copy, move, share and delete at the top](docs/pictures/selected.png) | ![New files by day, with small pictures](docs/pictures/recent.png) |
 | **Search, light theme** | **Used space** | **Locked folder** |
 | ![Files found while typing](docs/pictures/search-light.png) | ![How much each kind of file takes](docs/pictures/space.png) | ![A list of encrypted files](docs/pictures/locked.png) |
+| **Compare folders** | **Inside texts** | **Something failed** |
+| ![Two folders with what is different and what is missing](docs/pictures/compare.png) | ![A search that found words inside a text, with the line](docs/pictures/texts.png) | ![A box with the file that could not be copied, why, and Try again](docs/pictures/failed.png) |
 
 <sub>Screens of the real app. The files are made up.</sub>
 
 ## What it does
 
-- **Folders and Recent**: your folders with starred ones on top, and what is new in the last 30 days, by day. The path is a row where each part can be pressed.
-- **Copy, move, rename, delete** with undo. Long jobs go on when you leave the app, and say how far they are.
+- **Folders and Recent**: your folders with starred ones on top, and what is new in the last 30 days, by day and by kind. The path is a row where each part can be pressed.
+- **Copy, move, rename, delete** with undo. Long jobs go on when you leave the app, and say how far they are. If some files fail, you see which ones and why, and can try those again.
 - **The same name is there already?** Replace, keep both or skip, once or for all. What you replace goes to the bin.
-- **Bin**: keeps deleted files and whole folders for 30 days, on the phone and on an SD card.
-- **Search** in all folders or below the open one, without minding accents. By kind, only large files, only the last week.
-- **Archives**: ZIP, 7z, tar, RAR and others open like folders. Take out all or some. Make ZIP, also with a password, 7z and tar.gz.
+- **Bin**: keeps deleted files and whole folders for 30 days, on the phone and on an SD card. It shows how much space it takes.
+- **Search** in all folders or below the open one, without minding accents. By kind, only large files, only the last week. "Also inside texts" in the filter looks into text files up to 2 MB and shows the line.
+- **Archives**: ZIP, 7z, tar, RAR and others open like folders. Take out all or some, or several archives at once, each into a folder of its own. Make ZIP, also with a password, 7z and tar.gz.
 - **Text**: read, search and change texts. Letters, line ends and everything you didn't touch stay as they were.
 - **Two folders** at once, and "Copy to the other". Upright as two tabs, on its side next to each other.
+- **Compare folders**: what is only in one of the two, and what is different, for example between a folder and its backup. Copy what is missing with one press. Open two folders, then "Compare folders" in the menu.
 - **Many names at once**: with numbers, or find and replace. You see the new names before.
 - **Used space**: what takes how much, the largest files and folders, and **duplicates**. One of each group always stays.
 - **Details** with size, dates, what is known about pictures, videos and songs, and checksums to compare a download with.
@@ -38,6 +43,8 @@ There is no version to download yet. It was tested by programs, but not yet on a
 - A file gets its real name only when it is whole, and its size is compared before the original goes. A copy that was cut off never looks like a finished one. If the app is ended in the middle, a hidden file `.files-part-…` can stay. Files shows it after two days with "Show hidden files" and never deletes it by itself.
 - The bin is a hidden folder, `.files-bin`, on each storage. It survives removing the app, and its files take space until they are deleted for good. It is not the bin of your gallery app: what you delete here doesn't show up there.
 - Folders of other apps, `Android/data` and archives have no bin. There the app asks before it deletes, because it can't be undone. They also decide the dates and names of files, and a copy that was cut off there can look like a finished one.
+- "Compare folders" takes files with the same name, size and date for the same. If only the date is different, it reads both. It never deletes anything.
+- Locked archives: ZIP opens with its password. Encrypted 7z and RAR files can't be opened here, and the app says so.
 - Android stops long work after six hours a day. What was copied until then stays, the rest is still in its old place.
 - Network folders and clouds only work through an app that offers them to Android. This app never goes online.
 - Android's own window for choosing a file can't be replaced by any app.
@@ -46,13 +53,14 @@ There is no version to download yet. It was tested by programs, but not yet on a
 
 ## The locked folder
 
-It is a normal folder on your phone, `Files locked`, full of [age](https://age-encryption.org) files. The names of the files are encrypted as well.
+It is a normal folder on your phone, `Files locked`, full of [age](https://age-encryption.org) files. The names of the files and of the folders they came from are encrypted as well.
 
 - **If you forget the password, the files are lost.** Nobody can bring them back.
 - The fingerprint is only a shortcut. If Android throws it away, for example after a new finger was added, the password still works.
 - Others can see that the folder is there, how many files it has and how large they are. They can also delete it.
 - "Lock away" encrypts a file, reads it back, compares it and only then deletes the original. Deleted data can sometimes be brought back from a storage by experts.
 - It locks itself a minute after you leave the app. While another app plays a film out of it, it stays open for up to three hours, or until you come back. No screenshots are possible while it is open.
+- Lock away a whole folder, and "Take out" brings it back with the folders in it. Empty folders are not kept.
 - To make a backup, copy the whole folder somewhere else.
 
 You can open it without this app. On a computer with [age](https://github.com/FiloSottile/age), in a copy of the folder:
@@ -63,7 +71,7 @@ age -d -i key.txt -o video.mp4 0123456789abcdef01234567.age
 age -d -i key.txt 0123456789abcdef01234567.name.age
 ```
 
-The first line asks for your password. The last one shows the name of a file. Delete `key.txt` afterwards, as it opens everything.
+The first line asks for your password. The last one shows the name and the folder of a file. Delete `key.txt` afterwards, as it opens everything.
 
 ## Android/data, Android/obb and root
 
@@ -88,7 +96,7 @@ Needs JDK 21 or newer and the Android SDK with platform 37.2.
 ./gradlew assembleDebug
 ```
 
-GitHub runs the tests, and builds a signed APK, only when it is started by hand, see [android.yml](.github/workflows/android.yml).
+GitHub runs the tests, some of them on a virtual phone, and builds a signed APK, only when it is started by hand, see [android.yml](.github/workflows/android.yml).
 
 ## Licence
 

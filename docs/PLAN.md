@@ -6,10 +6,10 @@ its look from Gallery and NoteSync. English only, dark by default. No internet p
 A step is done when its tests are green. Steps 2, 7 and 8 are only done when they were tried on a real phone too: they can lose files. Nothing is
 built, locally or on GitHub, before the owner says so.
 
-**28 December 2026:** the code of all steps is written and tested by programs on GitHub. Nothing was tried on a phone yet, and there is no APK. SD cards and
-USB drives are tried in January 2027.
+**28 December 2026:** the code of all steps is written and tested by programs on GitHub. Nothing was tried on a phone yet, only on a
+virtual one with Android 16. The first test version is a release on GitHub. SD cards and USB drives are tried in January 2027.
 
-**Still to do:** a test version (the signing key is in the secrets since today), then the three tests on a real phone from the steps below.
+**Still to do:** the three tests on a real phone from the steps below. Until then every release is marked as a test version.
 
 ## Decided by the owner, 28 December 2026
 
@@ -54,7 +54,8 @@ Found out while the code was written:
 - Names in archives that aren't Unicode are guessed, but the guess can't be changed.
 - The start folder and long names are settings, sorting is only in the menu.
 - Work that Android stops after six hours is not continued by itself. What is done stays.
-- libarchive is native code and can't run in the tests. They use ZIP files made by Java instead, so 7z, RAR, tar and passwords of archives need the phone.
+- libarchive is native code and can't run in the tests without a phone. Those use ZIP files made by Java, and the real library is tested on the virtual phone.
+- It only decrypts ZIP. Encrypted 7z and RAR files get a sentence that says so.
 
 ## Audit, 28 December 2026
 
@@ -66,6 +67,22 @@ eleven smaller problems. Those are fixed, with tests where a test can show it. L
 - The list of duplicates is made anew after each change, which takes a while on a full phone.
 - A file over 4 GB is not refused before copying to a drive that can't hold it. The copy fails at 4 GB, with a sentence that says why.
 - The workflow doesn't check the 16 kB pages of native code. The library was looked at once by hand and fits.
+
+## Added after the first version, 28 December 2026
+
+Asked for by the owner:
+
+- **Locked folder with folders.** Each file knows the folder it came from, in its encrypted name file. "Take out" makes the folders again. If one is there
+  already, the new one is called "Travel (2)": nothing is mixed. Files from before are at the top.
+- **Try again.** What could not be copied or moved is listed with the reason. "Try again" takes only those, and "Undo" takes back both tries.
+- **The bin shows its size**, on its page and under "Used space".
+- **The notification is asked for** once, when a job has taken three seconds for the first time.
+- **Kinds in Recent**, only those that are there.
+- **Several archives at once**, each into a folder of its own. A password is asked for in the middle and tried for the next ones too. One that fails doesn't stop the others.
+- **Search inside texts**, a switch in the filter. Text files up to 2 MB. All words must be in the text, and the line with the first one is shown.
+- **Compare folders**, in the menu while two folders are open. The same name, size and date count as the same; with the same size and another date both are
+  read. A folder that can't be read is listed as that, not as missing. "Copy to the other" for what is missing. It never deletes or replaces.
+- **Tests on a virtual phone**, see below.
 
 ## Steps
 
@@ -95,11 +112,12 @@ The settings page grows: each setting comes with the step it belongs to.
 | Files | Title row with search, plus and menu. Tabs: Folders, Recent |
 | Folders | Opens in the main folder of the phone. Starred folders first, then folders, then files. Rows: small square picture, name, at the right the date or the number of things in it, below it the size. Long press selects |
 | Inside a folder | Back arrow, name as title. Below it the path as a row that scrolls, each part can be pressed. Back goes one folder up |
-| Recent | What was added or changed in the last 30 days, by day: "Today", "Yesterday". Without hidden files. "Show in folder" in the menu of a file |
-| Search | In the place of the title row. Below the folder that is open, or everywhere. Results come while it is still looking. Filter: kind, size, date |
+| Recent | What was added or changed in the last 30 days, by day: "Today", "Yesterday". Kinds as tabs. Without hidden files. "Show in folder" in the menu of a file |
+| Search | In the place of the title row. Below the folder that is open, or everywhere. Results come while it is still looking. Filter: kind, size, date, inside texts |
 | Selecting | Cross, "3 selected", then Copy, Move, Share, Delete. The menu has the rest: Rename, Compress, Encrypt, Details, Star, Add to home screen, Select all, Select range |
 | Choose a folder | The same list with only folders, "Copy here" at the bottom, a plus for a new one. The last three folders first |
 | Two folders | Upright: two names as tabs, one press to change. On its side: next to each other with a thin line. "Copy to the other", "Move to the other" |
+| Compare folders | What is different, only in the first, only in the second. Copy what is missing |
 | Archive | Looks like a folder. "Extract all", or select some |
 | Text | The text, search, save. "Save changes?" when leaving. Files over 500 kB can only be read |
 | Details | Place, size, dates, kind. For pictures, videos and music what is known about them. Checksums (MD5, SHA-1, SHA-256) when pressed, with a field to paste one and compare |
@@ -109,7 +127,7 @@ The settings page grows: each setting comes with the step it belongs to.
 | Bin | The newest first, with the days that are left. Restore, delete for good, empty |
 | Settings | Folders first, hidden files, small pictures, two lines for long names, sorting, start folder, bin (30 days), locked folder, Shizuku and root, light theme, export and import of settings, licences, About |
 
-Main menu: Select, Sort by, Second folder, Used space, Bin, Settings. Places and the locked folder are rows above the main folder, only if there are any.
+Main menu: Select, Sort by, Second folder, Compare folders (with two open), Used space, Bin, Settings. Places and the locked folder are rows above the main folder, only if there are any.
 
 The square in a row shows the picture for photos, videos, PDFs, music and APKs. For other files it shows the ending in small capitals ("TXT", "ZIP"), for
 folders a line icon. No colors for kinds of files.
@@ -228,6 +246,9 @@ there (issues 45 and 157).
 - Copying, moving, bin and archives run on real temporary folders, without a pretend phone. They are the most important tests here.
 - Each rule under "No file may be lost" has a test that breaks off in the middle: storage full, source gone, cancelled, app killed.
 - Archives made by other programs, with bad names, wrong sizes and passwords. `.age` files made by Sage.
+- On a virtual phone (Android 16, memory pages of 16 kB, x86_64) on GitHub: 7z, ZIP, tar.gz, tar.xz, tar.bz2 and both kinds of RAR, passwords, broken and encrypted
+  archives, starting the app with access to all files, its service for long work, and the ciphers of the locked folder. About six minutes. The RAR files come from the tests of
+  libarchive. Only the test version is made for x86_64, the release has only arm64.
 - Robolectric for the pages. Screenshots in dark and light, at normal and largest font, 360 dp wide.
 
 ## Only a real phone can show
@@ -291,7 +312,7 @@ both. Votes are thumbs up.
 | Many names at once | 9 | 278 | Step 6 |
 | Encrypt files | 8 | 267 | Step 7 |
 | Save shared files | 6 | 976 | Step 3 |
-| Search in the text of files | 5 | 373 | Later, only if missed |
+| Search in the text of files | 5 | 373 | Done, in the filter of the search |
 | Select many by dragging | 5 | 369, 481 | Step 2 |
 | Manage apps | 5 | 192 | No. That is another app |
 

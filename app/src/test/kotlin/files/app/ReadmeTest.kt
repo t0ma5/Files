@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.os.Environment
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import java.io.File
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -111,13 +112,56 @@ class ReadmeTest {
     @Test
     fun locked() = with(hands) {
         app.locked.make("correct horse")
-        for (name in listOf("Lease 2026.pdf", "Taxes/2025.pdf", "Travel/Tickets.pdf")) {
-            kotlinx.coroutines.runBlocking { app.locked.add(app.phone.item(File(app.main, "Documents/$name").path)!!) }
+        for (name in listOf("Lease 2026.pdf", "Letter to the landlord.odt", "Taxes/2025.pdf", "Travel/Tickets.pdf", "Travel/Route.gpx")) {
+            kotlinx.coroutines.runBlocking { app.locked.add(app.phone.item(File(app.main, "Documents/$name").path)!!, name.substringBeforeLast('/', "")) }
         }
         app.locked.refresh()
         rule.runOnUiThread { app.changed() }
         tap("Locked folder")
-        waitForText("Tickets.pdf")
+        waitForText("Travel")
         picture("readme-locked")
+    }
+
+    @Test
+    fun compare() = with(hands) {
+        val now = System.currentTimeMillis() / 1000 * 1000
+        for (name in listOf("Lease 2026.pdf", "Recipes.md", "House/Boiler manual.pdf", "Taxes/2025.pdf")) {
+            val from = File(app.main, "Documents/$name")
+            from.copyTo(File(app.main, "Backup/$name").apply { parentFile!!.mkdirs() }).setLastModified(from.lastModified())
+        }
+        File(app.main, "Backup/Budget.ods").apply { writeBytes(ByteArray(46_500)) }.setLastModified(now - 20 * 86_400_000L)
+        File(app.main, "Backup/Packing list.txt").apply { writeBytes(ByteArray(590)) }.setLastModified(now - 9 * 86_400_000L)
+        rule.runOnUiThread { app.lookAgain() }
+        tap("Documents")
+        menu("Second folder")
+        tap("Backup")
+        waitForText("Budget.ods")
+        menu("Compare folders")
+        waitForText("Different 2")
+        picture("readme-compare")
+    }
+
+    @Test
+    fun texts() = with(hands) {
+        for ((name, text) in listOf("Documents/Packing list.txt" to "Boots\nWool socks\nTickets for the ferry", "Documents/Recipes.md" to "Bread\nFor the ferry: rye, butter, cheese", "Download/Talk notes.txt" to "10:40 ferry to the islands\n")) File(app.main, name).writeText(text)
+        waitForText("Documents")
+        press("Search")
+        type("Search", "ferry")
+        press("Filter")
+        tap("Also inside texts")
+        waitForText("Tickets for the ferry")
+        waitForText("Talk notes.txt")
+        picture("readme-texts")
+    }
+
+    @Test
+    fun failed() = with(hands) {
+        assertTrue(File(app.main, "Documents/Budget.ods").setReadable(false))
+        select("Documents")
+        press("Copy")
+        tap("Download")
+        tap("Copy here")
+        waitForText("Try again")
+        picture("readme-failed")
     }
 }
