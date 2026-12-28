@@ -37,6 +37,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -117,6 +118,15 @@ fun FileList(
 ) {
     val press = remember { LongPress() }
     val selecting = if (chosen != null) Modifier.dragToSelect(press, rows, state, chosen, onChoose) else Modifier
+    // The list keeps its place at the row that was first. At the top that would hide what comes above it a moment later, such as starred folders.
+    val first = rows.firstOrNull()?.key
+    val before = remember(state) { arrayOf(first) }
+    SideEffect {
+        if (before[0] != first) {
+            before[0] = first
+            if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) state.requestScrollToItem(0)
+        }
+    }
     LazyColumn(
         Modifier.fillMaxSize().then(selecting),
         state,

@@ -2,6 +2,7 @@ package files.app
 
 import android.content.Intent
 import android.os.Environment
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performScrollTo
@@ -269,6 +270,18 @@ class ScreenTest : Screens() {
         waitForText("Dear Anna", part = true)
         waitForText("1 of 1")
         picture("search-text-open")
+    }
+
+    @Test
+    fun whatComesLaterIsNotHiddenAbove() = with(hands) {
+        for (i in 10..30) File(main, "Album $i").mkdirs()
+        main.with("Documents/deep/one.txt")
+        rule.runOnUiThread { app.lookAgain() }
+        waitForText("Album 15")
+        rule.runOnUiThread { app.settings.stars = setOf(File(main, "Documents/deep").path) }
+        waitForText("deep")
+        rule.onNode(hasText("deep")).assertIsDisplayed()
+        Unit
     }
 
     @Test
