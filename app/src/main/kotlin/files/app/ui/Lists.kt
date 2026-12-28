@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -70,11 +71,18 @@ fun SearchRow(words: String, onWords: (String) -> Unit, label: String, closeLabe
     IconAction(R.drawable.ic_close, closeLabel, onClose)
 }
 
-// In the place of the title row while selecting. count: "3 selected"
+// In the place of the title row while selecting. Only the number is shown, as five icons need the room. count: "3 selected", read aloud
 @Composable
-fun SelectionRow(count: String, closeLabel: String, onClose: () -> Unit, actions: @Composable RowScope.() -> Unit) = TopRow {
+fun SelectionRow(number: Int, count: String, closeLabel: String, onClose: () -> Unit, actions: @Composable RowScope.() -> Unit) = TopRow {
     IconAction(R.drawable.ic_close, closeLabel, onClose, Modifier.padding(start = 6.dp))
-    Caps(count, Modifier.weight(1f).padding(start = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, MaterialTheme.typography.labelLarge)
+    Caps(
+        number.toString(),
+        Modifier.weight(1f).padding(start = 6.dp).clearAndSetSemantics {
+            contentDescription = count
+            liveRegion = LiveRegionMode.Polite
+        },
+        MaterialTheme.typography.labelLarge,
+    )
     actions()
 }
 
@@ -82,9 +90,10 @@ fun SelectionRow(count: String, closeLabel: String, onClose: () -> Unit, actions
 @Composable
 fun Square(checked: Boolean, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    Box(modifier.size(18.dp).border(1.dp, if (checked) colors.outlineVariant else colors.outline), Alignment.Center) {
+    // In a list of things to do what is done steps back. Here it is what was chosen, so it is the bright one.
+    Box(modifier.size(18.dp).border(1.dp, if (checked) colors.onSurface else colors.outline), Alignment.Center) {
         if (checked) {
-            Box(Modifier.size(8.dp).background(colors.outline))
+            Box(Modifier.size(8.dp).background(colors.onSurface))
         }
     }
 }

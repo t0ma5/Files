@@ -218,7 +218,7 @@ private fun ColumnScope.OneFolder(shell: Shell, pane: Pane, isSelecting: Boolean
 private fun ColumnScope.TwoFolders(shell: Shell, panes: List<Pane>, active: Int, isSelecting: Boolean, onActive: (Int) -> Unit, onRows: (List<Item>) -> Unit) = BoxWithConstraints(Modifier.weight(1f)) {
     if (maxWidth < 600.dp) {
         Column {
-            Tabs(panes.indices.map { it to titleOf(shell.app, panes[it].here) }, active, onActive)
+            Tabs(panes.indices.map { it to titleOf(shell.app, panes[it].here) }, active, onChoose = onActive)
             val pane = panes[active]
             PathRow(shell.app, pane.here, pane::upTo)
             // The two may show the same folder, and still are two lists
@@ -337,7 +337,7 @@ private fun Top(
 private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, pane: Pane, other: Pane?, onClear: () -> Unit, onShow: ((Item) -> Unit)?) {
     val app = shell.app
     val inArchive = chosen.any { it.place is ArchivePlace }
-    SelectionRow(pluralStringResource(R.plurals.selected, chosen.size, chosen.size), stringResource(R.string.cancel), onClear) {
+    SelectionRow(chosen.size, pluralStringResource(R.plurals.selected, chosen.size, chosen.size), stringResource(R.string.cancel), onClear) {
         if (chosen.isNotEmpty()) {
             IconAction(R.drawable.ic_copy, stringResource(if (inArchive) R.string.extract else R.string.copy), { shell.chooseAndTransfer(chosen, false, onClear) })
             if (!inArchive) {

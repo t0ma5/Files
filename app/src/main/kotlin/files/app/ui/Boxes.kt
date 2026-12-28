@@ -116,6 +116,16 @@ fun SecretField(value: String, onChange: (String) -> Unit, label: String, proble
     CheckRow(stringResource(R.string.show_password), isShown) { isShown = it }
 }
 
+// Twice, as nobody sees a mistake otherwise
+@Composable
+fun NewSecret(password: String, onPassword: (String) -> Unit, again: String, onAgain: (String) -> Unit, label: String, problem: String?, onDone: () -> Unit) {
+    var isShown by remember { mutableStateOf(false) }
+    val keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Next)
+    LineField(password, onPassword, label, keyboard = keyboard, isSecret = !isShown)
+    LineField(again, onAgain, stringResource(R.string.password_again), problem = problem, keyboard = keyboard.copy(imeAction = ImeAction.Done), onDone = onDone, isSecret = !isShown)
+    CheckRow(stringResource(R.string.show_password), isShown) { isShown = it }
+}
+
 @Composable
 fun CheckRow(text: String, isOn: Boolean, onChange: (Boolean) -> Unit) = Row(
     Modifier.fillMaxWidth().toggleable(isOn, role = Role.Checkbox, onValueChange = onChange).heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
@@ -178,7 +188,7 @@ private fun CompressBox(shell: Shell, items: List<Item>, onClose: () -> Unit) {
     }
     Question(stringResource(R.string.compress), null, stringResource(R.string.compress), onClose, done) {
         LineField(name, { name = it }, stringResource(R.string.name), problem = problem?.let { stringResource(it) }, onDone = done)
-        Tabs(ArchiveKind.entries.map { it to it.ending.removePrefix(".") }, kind) { kind = it }
+        Tabs(ArchiveKind.entries.map { it to it.ending.removePrefix(".") }, kind, 0.dp) { kind = it }
         if (kind == ArchiveKind.ZIP) {
             SecretField(password, { password = it }, stringResource(R.string.password_optional), onDone = done)
             if (password.isNotEmpty()) Text(stringResource(R.string.zip_note), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -203,7 +213,7 @@ private fun EncryptBox(shell: Shell, items: List<Item>, onClose: () -> Unit) {
         }
     }
     Question(pluralStringResource(R.plurals.encrypt_title, items.size, items.size), stringResource(R.string.encrypt_note), stringResource(R.string.encrypt), onClose, done) {
-        Tabs(listOf(false to stringResource(R.string.password), true to stringResource(R.string.key)), isKey) {
+        Tabs(listOf(false to stringResource(R.string.password), true to stringResource(R.string.key)), isKey, 0.dp) {
             isKey = it
             isChecked = false
         }
@@ -211,8 +221,7 @@ private fun EncryptBox(shell: Shell, items: List<Item>, onClose: () -> Unit) {
         if (isKey) {
             LineField(key, { key = it }, stringResource(R.string.key_label), placeholder = "age1…", problem = shown, onDone = done)
         } else {
-            SecretField(password, { password = it }, stringResource(R.string.password))
-            SecretField(again, { again = it }, stringResource(R.string.password_again), shown, done)
+            NewSecret(password, { password = it }, again, { again = it }, stringResource(R.string.password), shown, done)
         }
         if (items.all { it.place.hasBin(it.path) }) CheckRow(stringResource(R.string.delete_original), delete) { delete = it }
     }

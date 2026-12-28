@@ -151,6 +151,8 @@ class EngineTest {
         val new = inside.with("a/one.txt", "new")
         val old = inside.with("to/one.txt", "old")
         for (isMove in listOf(false, true)) {
+            // Undoing a copy puts it into the bin as well
+            now += 1_000
             val done = transfer(isMove, listOf(new), old.parentFile!!, answer(Clash.REPLACE))
             assertEquals("new", old.readText())
             assertEquals("old", File(bin.list().first().item.path).readText())

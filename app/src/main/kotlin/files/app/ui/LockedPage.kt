@@ -114,8 +114,7 @@ private fun Door(shell: Shell) {
                         val wrong = passwordProblem(password, again)
                         if (wrong != null) problem = shell.text(wrong) else run { locked.make(password) }
                     }
-                    SecretField(password, { password = it }, stringResource(R.string.password))
-                    SecretField(again, { again = it }, stringResource(R.string.password_again), problem, make)
+                    NewSecret(password, { password = it }, again, { again = it }, stringResource(R.string.password), problem, make)
                     LineButton(stringResource(if (isWorking) R.string.making else R.string.make_locked), make, strong = true, enabled = !isWorking)
                 }
             }
@@ -215,8 +214,7 @@ private fun ChangePassword(shell: Shell, onClose: () -> Unit) {
         }
     }
     Question(stringResource(R.string.change_password), stringResource(R.string.change_note), stringResource(R.string.change), onClose, done) {
-        SecretField(password, { password = it }, stringResource(R.string.new_password))
-        SecretField(again, { again = it }, stringResource(R.string.password_again), problem?.let { stringResource(it) }, done)
+        NewSecret(password, { password = it }, again, { again = it }, stringResource(R.string.new_password), problem?.let { stringResource(it) }, done)
     }
 }
 

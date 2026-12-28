@@ -95,7 +95,7 @@ class ScreenTest : Screens() {
     @Test
     fun deleteAndUndo() = with(hands) {
         select("notes.txt")
-        waitForText("1 selected")
+        waitForLabel("1 selected")
         picture("selected")
         press("Menu")
         picture("selected-menu")
@@ -184,7 +184,7 @@ class ScreenTest : Screens() {
         waitForText("SHA-256")
         picture("details")
         back()
-        waitForText("1 selected")
+        waitForLabel("1 selected")
     }
 }
 
@@ -197,7 +197,7 @@ class ToolScreenTest : Screens() {
         tap("Documents")
         select("letter.txt")
         select("list.md")
-        waitForText("2 selected")
+        waitForLabel("2 selected")
         menu("Rename")
         type("Word", "Paper")
         waitForText("Paper 2.md")

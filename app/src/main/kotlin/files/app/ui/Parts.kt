@@ -257,12 +257,12 @@ fun TopRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Un
 
 // A row of words in capitals, one of them chosen
 @Composable
-fun <T> Tabs(tabs: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Unit) {
+fun <T> Tabs(tabs: List<Pair<T, String>>, chosen: T, side: Dp = SidePadding, onChoose: (T) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = SidePadding - 8.dp)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = (side - 8.dp).coerceAtLeast(0.dp))) {
         for ((tab, name) in tabs) {
             Box(
-                Modifier.selectable(tab == chosen, role = Role.Tab) { onChoose(tab) }.heightIn(min = 48.dp).padding(horizontal = 8.dp),
+                Modifier.selectable(tab == chosen, role = Role.Tab) { onChoose(tab) }.heightIn(min = 48.dp).padding(start = if (side < 8.dp) 0.dp else 8.dp, end = if (side < 8.dp) 16.dp else 8.dp),
                 Alignment.Center,
             ) {
                 // A line too: the two grays alone are hard to tell apart for some

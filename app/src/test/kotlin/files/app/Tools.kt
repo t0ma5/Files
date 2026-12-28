@@ -116,6 +116,7 @@ class Hands(private val rule: AndroidComposeTestRule<*, out ComponentActivity>) 
 
     fun sees(text: String, part: Boolean = false) = rule.onAllNodes(hasText(text, substring = part)).fetchSemanticsNodes().isNotEmpty()
     fun waitForText(text: String, part: Boolean = false) = waitFor(text) { sees(text, part) }
+    fun waitForLabel(label: String) = waitFor(label) { rule.onAllNodes(hasContentDescription(label)).fetchSemanticsNodes().isNotEmpty() }
     fun waitUntilGone(text: String) = waitFor("$text gone") { !sees(text) }
 
     fun press(label: String) {

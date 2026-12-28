@@ -7,6 +7,7 @@ import android.graphics.ImageDecoder
 import android.media.MediaMetadataRetriever
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -183,9 +184,11 @@ private fun Checksums(shell: Shell, item: Item) {
         }
         return
     }
-    for (kind in kinds) Press(kind, sums.getValue(kind)) {
-        clipboard.setPrimaryClip(ClipData.newPlainText(kind, sums.getValue(kind)))
-        shell.app.tell(shell.text(R.string.copied_text))
+    for (kind in kinds) {
+        Box(Modifier.clickable(onClickLabel = stringResource(R.string.copy)) {
+            clipboard.setPrimaryClip(ClipData.newPlainText(kind, sums.getValue(kind)))
+            shell.app.tell(shell.text(R.string.copied_text))
+        }) { Fact(kind, sums.getValue(kind), isCode = true) }
     }
     Column(Modifier.padding(horizontal = SidePadding, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
         LineField(other, { other = it }, stringResource(R.string.compare))
