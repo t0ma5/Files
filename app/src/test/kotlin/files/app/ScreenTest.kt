@@ -259,17 +259,17 @@ class ToolScreenTest : Screens() {
         press("Delete 1 file")
         waitForText("No duplicates")
         assertTrue(File(main, "Download/one.bin").exists())
-        assertFalse(File(main, "Documents/copy of one.bin").exists())
+        waitFor("deleted") { !File(main, "Documents/copy of one.bin").exists() }
     }
 
     @Test
     fun twoFolders() = with(hands) {
         tap("Documents")
         menu("Second folder")
-        waitForText("letter.txt")
-        picture("two")
-        press("Back")
+        waitForText("Phone")
         tap("Download")
+        waitForText("report.pdf")
+        picture("two")
         tap("Documents")
         waitForText("letter.txt")
         select("letter.txt")

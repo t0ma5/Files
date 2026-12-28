@@ -114,7 +114,13 @@ private fun Door(shell: Shell) {
                         val wrong = passwordProblem(password, again)
                         if (wrong != null) problem = shell.text(wrong) else run { locked.make(password) }
                     }
-                    NewSecret(password, { password = it }, again, { again = it }, stringResource(R.string.password), problem, make)
+                    NewSecret(password, {
+                        password = it
+                        problem = null
+                    }, again, {
+                        again = it
+                        problem = null
+                    }, stringResource(R.string.password), problem, make)
                     LineButton(stringResource(if (isWorking) R.string.making else R.string.make_locked), make, strong = true, enabled = !isWorking)
                 }
             }

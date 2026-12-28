@@ -155,6 +155,13 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         else -> if (error.message.orEmpty().contains("ENOSPC") || error.message.orEmpty().contains("No space left")) text(R.string.no_space) else text(R.string.went_wrong)
     }
 
+    // Where something is, for a list of things from many folders
+    fun placeOf(item: Item): String {
+        val folder = item.place.parent(item.path).orEmpty()
+        val storage = app.storages.find { it.path == folder }
+        return if (storage != null) storage.name ?: text(R.string.phone) else folder.substringAfterLast('/')
+    }
+
     // Quick things: not in the line of the long jobs
     fun quickly(work: suspend () -> (() -> Unit)?) {
         app.scope.launch {

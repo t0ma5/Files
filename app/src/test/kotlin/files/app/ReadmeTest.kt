@@ -2,6 +2,7 @@ package files.app
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.os.Environment
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -48,6 +49,8 @@ class ReadmeTest {
                 file.outputStream().use { landscape(color.toInt()).compress(Bitmap.CompressFormat.PNG, 100, it) }
                 file.setLastModified(System.currentTimeMillis() - 86_400_000L * (i / 3) - 7_200_000)
             }
+            // The native part of Robolectric breaks if several threads need it for the first time
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(main, "Pictures/Lapland 1.png")))
         }
     }
 

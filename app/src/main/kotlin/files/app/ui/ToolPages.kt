@@ -300,11 +300,11 @@ fun SpacePage(shell: Shell) {
             }
             found == null -> Waiting(stringResource(R.string.looking))
             tab == 1 -> {
-                val rows = remember(found) { found.largest().map { Shown.One(it, it.place.parent(it.path)?.substringAfterLast('/'), sizeText(it.size)) } }
+                val rows = remember(found) { found.largest().map { Shown.One(it, shell.placeOf(it), sizeText(it.size)) } }
                 if (rows.isEmpty()) Empty(stringResource(R.string.folder_empty)) else FileList(app, rows, rememberLazyListState(), chosen, { chosen = it }) { shell.open(it, null) }
             }
             else -> {
-                val rows = remember(found) { found.folders.map { (folder, size) -> Shown.One(folder, folder.place.parent(folder.path)?.substringAfterLast('/')?.takeIf { it != "0" }.orEmpty(), sizeText(size)) } }
+                val rows = remember(found) { found.folders.map { (folder, size) -> Shown.One(folder, shell.placeOf(folder), sizeText(size)) } }
                 if (rows.isEmpty()) Empty(stringResource(R.string.folder_empty)) else FileList(app, rows, rememberLazyListState(), null, {}) { shell.show(Page.Details(listOf(it))) }
             }
         }
@@ -351,7 +351,7 @@ fun DuplicatesPage(shell: Shell) {
             now.isEmpty() -> Empty(stringResource(R.string.no_duplicates))
             else -> {
                 val rows = now.flatMapIndexed { i, group ->
-                    listOf(Shown.Head(stringResource(R.string.duplicate_group, i + 1, group.size, sizeText(group[0].size)))) + group.map { Shown.One(it, it.place.parent(it.path)?.removePrefix(app.main)?.trim('/').orEmpty().ifEmpty { shell.text(R.string.phone) }) }
+                    listOf(Shown.Head(stringResource(R.string.duplicate_group, group.size), "$i")) + group.map { Shown.One(it, shell.placeOf(it), sizeText(it.size)) }
                 }
                 // The last one of a group can't be chosen, or all of them would be gone
                 FileList(app, rows, rememberLazyListState(), chosen, { new ->

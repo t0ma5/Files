@@ -270,7 +270,7 @@
     <string name="space_note">Apps and their data are not in this list.</string>
     <string name="duplicates">Duplicates</string>
     <string name="duplicates_note">The same file more than once</string>
-    <string name="duplicate_group">%1$d. %2$d times %3$s</string>
+    <string name="duplicate_group">%1$d times the same</string>
     <string name="compared">Comparing %1$d %%</string>
     <string name="no_duplicates">No duplicates</string>
     <string name="one_stays">One of each stays</string>

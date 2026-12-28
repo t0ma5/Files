@@ -75,8 +75,8 @@ import kotlinx.coroutines.withContext
 sealed interface Shown {
     val key: String
 
-    class Head(val text: String) : Shown {
-        override val key get() = "head:$text"
+    class Head(val text: String, private val id: String = text) : Shown {
+        override val key get() = "head:$id"
     }
 
     // note: in the place of the size

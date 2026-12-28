@@ -186,7 +186,7 @@ private fun Browse(shell: Shell, start: String?, onStarted: () -> Unit) {
                     panes.value = listOf(pane)
                     active = 0
                 } else {
-                    panes.value = panes.value + Pane(Spot(app.phone, app.main)).apply { if (here != Spot(app.phone, app.main) && here.place !is ArchivePlace) open(here) }
+                    panes.value = panes.value + Pane(Spot(app.phone, app.main))
                     active = 1
                     tab = Tab.FOLDERS
                 }
@@ -408,7 +408,7 @@ private fun ColumnScope.RecentBody(shell: Shell, pane: Pane, onRows: (List<Item>
             if (own != day) rows += Shown.Head(dayText(resources, own))
             day = own
             // Where it is says more than its size
-            rows += Shown.One(file, app.phone.parent(file.path)!!.let { folder -> if (app.storages.any { it.path == folder }) resources.getString(R.string.phone) else folder.substringAfterLast('/') })
+            rows += Shown.One(file, shell.placeOf(file))
         }
         rows
     }
@@ -447,7 +447,7 @@ private fun ColumnScope.SearchBody(shell: Shell, pane: Pane, words: String, onRo
         withContext(Dispatchers.IO) { search(spot.place, top, wanted, app.settings.hidden) { withContext(Dispatchers.Main) { found = it } } }
         isLooking = false
     }
-    val rows = remember(found) { found.orEmpty().map { Shown.One(it, it.place.parent(it.path)?.substringAfterLast('/')?.takeIf { name -> name.isNotEmpty() && name != "0" }) } }
+    val rows = remember(found) { found.orEmpty().map { Shown.One(it, shell.placeOf(it)) } }
     LaunchedEffect(found) { onRows(found.orEmpty()) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
