@@ -159,6 +159,7 @@ class ScreenTest : Screens() {
         tap("notes.txt")
         waitForText("from another app")
         rule.onNode(hasSetTextAction()).performTextReplacement("one\nthree\n")
+        rule.waitForIdle()
         back()
         waitForText("Save the changes?")
         picture("save")
