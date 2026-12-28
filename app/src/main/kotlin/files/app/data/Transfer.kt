@@ -114,11 +114,13 @@ class Transfer(
     private fun takeBack(one: Written) {
         val place = one.copy.place
         if (place.item(one.copy.path) != null) place.remove(one.copy.path)
+        // From here on "Undo" has nothing to remove there. It would take the old one.
+        steps.removeAll { it is Step.Made && it.place === place && it.path == one.copy.path }
         when (val old = one.old) {
             null -> Unit
             is Old.InBin -> {
                 bin.restore(old.thing)
-                steps.removeAll { it is Step.Deleted && it.thing === old.thing || it is Step.Made && it.place === place && it.path == one.copy.path }
+                steps.removeAll { it is Step.Deleted && it.thing === old.thing }
             }
             is Old.Aside -> place.rename(old.item.path, old.to)
         }

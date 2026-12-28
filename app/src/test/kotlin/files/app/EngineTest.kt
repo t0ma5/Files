@@ -491,17 +491,21 @@ class EngineTest {
         for (withBin in listOf(true, false)) {
             val file = inside.with("new/bad.txt", "new text")
             card.with("bad.txt", "old")
-            val lying = object : Place by phone {
-                override fun hasBin(path: String) = withBin
+            val drive = if (withBin) phone else object : Place by phone {
+                override fun hasBin(path: String) = false
                 override fun item(path: String) = phone.item(path)?.copy(place = this)
-                override fun read(path: String) = "nothing".byteInputStream()
             }
             val work = Transfer(bin, false, answer(Clash.REPLACE), check = true)
-            work.run(listOf(item(file)), lying, card.path)
-            assertEquals("new text", File(card, "bad.txt").readText())
+            work.run(listOf(item(file)), drive, card.path)
+            val copy = File(card, "bad.txt")
+            assertEquals("new text", copy.readText())
+            // The drive kept something else, with the same size and date
+            val time = copy.lastModified()
+            copy.writeText("new tex_")
+            copy.setLastModified(time)
             work.checkAll()
             work.close()
-            assertEquals(1, work.failed.size)
+            assertEquals(R.string.read_back_wrong, (work.failed.single().why as Trouble).text)
             assertEquals(listOf("bad.txt=old"), tree(card))
             assertEquals(0, undo(work.steps, bin))
             assertEquals(listOf("bad.txt=old"), tree(card))
