@@ -302,6 +302,7 @@ fun SpacePage(shell: Shell) {
                     }
                     Text(stringResource(R.string.space_note), Modifier.padding(horizontal = SidePadding, vertical = 12.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     Press(stringResource(R.string.duplicates), stringResource(R.string.duplicates_note)) { shell.show(Page.Duplicates) }
+                    Press(stringResource(R.string.clean_up), stringResource(R.string.clean_up_note)) { shell.show(Page.CleanUp) }
                 }
             }
             found == null -> Waiting(stringResource(R.string.looking))

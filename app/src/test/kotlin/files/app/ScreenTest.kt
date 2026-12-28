@@ -445,6 +445,90 @@ class ToolScreenTest : Screens() {
     }
 
     @Test
+    fun backup() = with(hands) {
+        File(main, "Backup").mkdirs()
+        main.with("Backup/letter.txt", "Dear", age = 10 * 86_400_000L)
+        main.with("Backup/only here.txt")
+        rule.runOnUiThread { app.lookAgain() }
+        menu("Backup")
+        waitForText("No backups yet")
+        tap("New backup")
+        waitForText("Back up which folder")
+        tap("Documents")
+        tap("Back up this folder")
+        waitForText("Back up to")
+        tap("Phone")
+        tap("Backup")
+        tap("Back up here")
+        waitForText("1 new, 1 changed. Nothing is deleted there.")
+        picture("backup")
+        tap("Back up")
+        waitForText("Everything is backed up")
+        assertEquals("milk", File(main, "Backup/list.md").readText())
+        assertTrue(File(main, "Backup/letter.txt").readText().startsWith("Dear Anna"))
+        assertTrue(File(main, "Backup/only here.txt").exists())
+        back()
+        waitForText("Everything was in it on", part = true)
+        picture("backups")
+        tap("Documents to Backup")
+        waitForText("Everything is backed up")
+        menu("Forget this backup")
+        waitForText("No backups yet")
+    }
+
+    @Test
+    fun sortingOfOneFolder() = with(hands) {
+        main.with("Documents/a.txt", "a", age = 5 * 86_400_000L)
+        tap("Documents")
+        waitForText("a.txt")
+        menu("Sort by")
+        waitForText("Only this folder")
+        tap("Only this folder")
+        tap("Newest first")
+        picture("sort")
+        tap("Close")
+        assertEquals(files.app.data.Sort.NAME, app.settings.sorting)
+        assertEquals(files.app.data.Sort.NEWEST, app.settings.sortingOf("phone:" + File(main, "Documents").path))
+    }
+
+    @Test
+    fun cleanUp() = with(hands) {
+        main.with("Download/old.pdf", age = 100 * 86_400_000L)
+        File(main, "Trip/deep").mkdirs()
+        for (name in listOf("Trip/deep", "Trip")) File(main, name).setLastModified(System.currentTimeMillis() - 5 * 86_400_000L)
+        menu("Used space")
+        rule.onNode(hasText("Clean up")).performScrollTo()
+        tap("Clean up")
+        waitForText("old.pdf")
+        picture("clean-up")
+        tap("Empty folders")
+        waitForText("Trip")
+        select("Trip")
+        press("Delete")
+        waitFor("gone") { !File(main, "Trip").exists() }
+        waitForText("Nothing found")
+        tap("Undo")
+        waitForText("Trip")
+    }
+
+    @Test
+    fun shortcutsOfTheIcon() = with(hands) {
+        fun open(page: String) = rule.runOnUiThread { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(rule.activity, Intent().putExtra(EXTRA_PAGE, page)) }
+        tap("Documents")
+        waitForText("letter.txt")
+        open(PAGE_RECENT)
+        waitForText("report.pdf")
+        open(PAGE_SEARCH)
+        waitForLabel("Search")
+        type("Search", "list")
+        waitForText("list.md")
+        open(PAGE_LOCKED)
+        waitForText("Create locked folder")
+        val names = app.getSystemService(android.content.pm.ShortcutManager::class.java).dynamicShortcuts.map { it.shortLabel.toString() }
+        assertEquals(setOf("Search", "Recent", "Locked folder"), names.toSet())
+    }
+
+    @Test
     fun binInUsedSpace() = with(hands) {
         select("notes.txt")
         press("Delete")

@@ -25,6 +25,11 @@
 
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
+        <!-- "Clean up" looks if the app in an APK file is installed already -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <!-- largeHeap: opening an age file with a password can need 256 MB -->
@@ -95,6 +100,25 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+
+        <!-- "Lock away in Files" -->
+        <activity-alias
+            android:name=".LockAwayActivity"
+            android:exported="true"
+            android:label="@string/lock_in_files"
+            android:targetActivity=".OutsideActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Hears from Android how installing went -->
+        <receiver
+            android:name=".InstallReceiver"
+            android:exported="false" />
 
         <service
             android:name=".WorkService"

@@ -92,8 +92,12 @@ class GivenPlace(private val resolver: ContentResolver, uris: List<Uri>) : Place
     override fun setTime(path: String, time: Long): Unit = never()
 }
 
+// The second entry in the share menu, an alias in the manifest
+private const val LOCK_AWAY = "files.app.LockAwayActivity"
+
 private sealed interface Wish {
     class Save(val place: GivenPlace) : Wish
+    class Lock(val place: GivenPlace) : Wish
     class View(val place: GivenPlace) : Wish
     class Pick(val many: Boolean, val type: String) : Wish
     data object Nothing : Wish
@@ -106,7 +110,7 @@ private fun wishOf(app: FilesApp, intent: Intent): Wish {
         listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
     }
     return when (intent.action) {
-        Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> GivenPlace(app.contentResolver, streams()).let { if (it.first() == null) Wish.Nothing else Wish.Save(it) }
+        Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> GivenPlace(app.contentResolver, streams()).let { if (it.first() == null) Wish.Nothing else if (intent.component?.className == LOCK_AWAY) Wish.Lock(it) else Wish.Save(it) }
         Intent.ACTION_VIEW -> GivenPlace(app.contentResolver, listOfNotNull(intent.data)).let { if (it.first() == null) Wish.Nothing else Wish.View(it) }
         Intent.ACTION_GET_CONTENT -> Wish.Pick(intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false), intent.type ?: "*/*")
         else -> Wish.Nothing
@@ -135,6 +139,7 @@ fun OutsideScreens(app: FilesApp, activity: OutsideActivity, intent: Intent) {
                 // The permission to read these files ends with this window, so it stays until they are copied
                 activity.finishAfterJobs()
             }
+            is Wish.Lock -> if (!app.hasAccess) AskAccess(shell) else LockGiven(shell, remember(now) { now.place.items() }, activity::finish, activity::finishAfterJobs)
             is Wish.Pick -> if (!app.hasAccess) AskAccess(shell) else Pick(shell, now, activity)
         }
     }

@@ -138,6 +138,7 @@ open class FilesApp : Application() {
         thumbs = Thumbs(this)
         hasAccess = mayAll()
         registerActivityLifecycleCallbacks(Leaving())
+        scope.launch(Dispatchers.IO) { quietly { offerShortcuts(this@FilesApp) } }
         // Copies of files from archives that were opened with another app
         scope.launch(Dispatchers.IO) {
             externalCacheDir?.resolve("opened")?.deleteRecursively()

@@ -1,6 +1,15 @@
 // What the pages have in common: which folder is open, what is chosen, and what can be done with it
 package files.app.ui
 
+import files.app.data.BackupPair
+import files.app.data.Different
+import files.app.data.Clashing
+import files.app.data.Clash
+import files.app.data.Answer
+import files.app.install
+import files.app.comesInParts
+import files.app.partsIn
+import files.app.AppParts
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -65,7 +74,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-data class Spot(val place: Place, val path: String)
+data class Spot(val place: Place, val path: String) {
+    val key get() = place.id + ":" + path
+}
 
 // One folder page with the way back. Two of them when two folders are open.
 class Pane(first: Spot) {
@@ -111,6 +122,9 @@ sealed interface Page {
     class Choose(val title: Int, val action: Int, val start: Spot?, val onChoose: (Spot) -> Unit) : Page
     class NewNamesOf(val items: List<Item>) : Page
     class Compare(val first: Spot, val second: Spot) : Page
+    class Backup(val from: Spot, val to: Spot) : Page
+    data object Backups : Page
+    data object CleanUp : Page
     data object Space : Page
     data object Duplicates : Page
     data object Bin : Page
@@ -129,11 +143,12 @@ sealed interface Ask {
     class Decrypt(val item: Item, val problem: Int? = null) : Ask
     class ArchivePassword(val item: Item, val isWrong: Boolean, val onPassword: (String) -> Unit) : Ask
     class HideAway(val items: List<Item>) : Ask
-    data object Sorting : Ask
+    class Sorting(val spot: Spot) : Ask
+    class InstallParts(val item: Item, val file: File, val parts: AppParts) : Ask
 }
 
 // Kept by the app, not by a window
-class NotDone(val failed: List<Failed>, val isMove: Boolean, val target: Place, val roots: List<Item>, val earlier: Shell.Earlier, val undo: (() -> Unit)?)
+class NotDone(val failed: List<Failed>, val isMove: Boolean, val target: Place, val roots: List<Item>, val earlier: Shell.Earlier, val check: Boolean, val undo: (() -> Unit)?)
 
 class Shell(val app: FilesApp, val activity: Activity, private val resources: Resources) {
     var pages by mutableStateOf<List<Page>>(emptyList())
@@ -210,11 +225,17 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     class Earlier(val steps: List<Step>, val canUndo: Boolean, val files: Int)
 
     // groups: a folder, and what goes into it. roots: what the user chose in the beginning
-    private fun transfer(groups: List<Pair<String, List<Item>>>, isMove: Boolean, target: Place, roots: List<Item>, earlier: Earlier?) {
+    // answer: instead of asking the user, when it is clear. onGood: nothing went wrong
+    private fun transfer(
+        groups: List<Pair<String, List<Item>>>, isMove: Boolean, target: Place, roots: List<Item>, earlier: Earlier?,
+        check: Boolean = app.settings.check, answer: (suspend (Clashing) -> Answer)? = null, onGood: () -> Unit = {},
+    ) {
         var work: Transfer? = null
         var removed = false
         app.jobs.start(if (isMove) R.string.moving else R.string.copying, { running ->
-            val transfer = Transfer(app.bin, isMove, running::ask) { running.tell(it.part, text(if (isMove) R.string.moving_of else R.string.copying_of, it.files, it.allFiles)) }
+            val transfer = Transfer(app.bin, isMove, answer ?: running::ask, check) {
+                running.tell(it.part, if (it.checked >= 0) text(R.string.checking_of, it.checked, it.toCheck) else text(if (isMove) R.string.moving_of else R.string.copying_of, it.files, it.allFiles))
+            }
             work = transfer
             for ((folder, items) in groups) {
                 // Things may have changed since the first try. What is gone is gone.
@@ -222,8 +243,10 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                 transfer.run(now, target, folder)
                 if (isMove && earlier != null) now.forEach { if (removeEmptyAbove(it, roots)) removed = true }
             }
+            if (check && !isMove) transfer.checkAll()
         }) { error ->
-            tellAbout(work, error, isMove, target, roots, earlier, removed)
+            tellAbout(work, error, isMove, target, roots, earlier, removed, check)
+            if (error == null && work?.failed.isNullOrEmpty()) onGood()
         }
     }
 
@@ -242,12 +265,12 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         return removed
     }
 
-    fun tryAgain(one: NotDone) = transfer(one.failed.groupBy { it.folder }.map { (folder, all) -> folder to all.map { it.item } }, one.isMove, one.target, one.roots, one.earlier)
+    fun tryAgain(one: NotDone) = transfer(one.failed.groupBy { it.folder }.map { (folder, all) -> folder to all.map { it.item } }, one.isMove, one.target, one.roots, one.earlier, one.check)
 
     // The files of one folder into folders of another, as "Compare" found them
     fun copyInto(groups: Map<String, List<Item>>, target: Place) = transfer(groups.toList(), false, target, groups.values.flatten(), null)
 
-    private fun tellAbout(work: Transfer?, error: Exception?, isMove: Boolean, target: Place, roots: List<Item>, earlier: Earlier?, removed: Boolean) {
+    private fun tellAbout(work: Transfer?, error: Exception?, isMove: Boolean, target: Place, roots: List<Item>, earlier: Earlier?, removed: Boolean, check: Boolean) {
         val steps = earlier?.steps.orEmpty() + work?.steps.orEmpty()
         val canUndo = !removed && work?.canUndo != false && earlier?.canUndo != false
         val undo = undoing(steps).takeIf { steps.isNotEmpty() && canUndo }
@@ -257,9 +280,33 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
             error is CancellationException -> app.tell(count(if (isMove) R.plurals.stopped_moved else R.plurals.stopped_copied, done), undo)
             error != null -> app.tell(wordsFor(error), undo)
             // A box, as a message would be gone before anybody read the names
-            failed.isNotEmpty() -> app.notDone += NotDone(failed, isMove, target, roots, Earlier(steps, canUndo, done), undo)
+            failed.isNotEmpty() -> app.notDone += NotDone(failed, isMove, target, roots, Earlier(steps, canUndo, done), check, undo)
             else -> app.tell(count(if (isMove) R.plurals.moved else R.plurals.copied, done), undo)
         }
+    }
+
+    // Backups
+
+    fun openBackup(from: Spot, to: Spot) {
+        when {
+            !canBackUp(from) || !canBackUp(to) -> app.tell(text(R.string.no_backup_there))
+            // Or the backup would back up itself
+            from.place === to.place && (from.place.isInside(from.path, to.path) || from.place.isInside(to.path, from.path)) -> app.tell(text(R.string.backup_inside))
+            else -> show(Page.Backup(from, to))
+        }
+    }
+
+    fun backUp(from: Spot, to: Spot, todo: List<Different>, check: Boolean) {
+        val known = app.settings.backups.find { it.from == whereOf(from) && it.to == whereOf(to) }
+        app.settings.saveBackup(BackupPair(whereOf(from), whereOf(to), known?.last ?: 0, check))
+        val seen = todo.mapNotNull { it.second }.associateBy { it.path }
+        val groups = todo.mapNotNull { one -> one.first?.let { (if (one.folder.isEmpty()) to.path else to.place.child(to.path, one.folder)) to it } }.groupBy({ it.first }, { it.second })
+        // Only what was shown is replaced. If it changed since, it stays, and the page shows it again.
+        val answer: suspend (Clashing) -> Answer = { clash ->
+            val old = seen[clash.old.path]
+            Answer(if (old != null && old.size == clash.old.size && old.changed == clash.old.changed) Clash.REPLACE else Clash.SKIP, false)
+        }
+        transfer(groups.toList(), false, to.place, groups.values.flatten(), null, check, answer)
     }
 
     fun chooseAndTransfer(items: List<Item>, isMove: Boolean, onDone: () -> Unit) {
@@ -601,6 +648,45 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         }
     }
 
+    // Files that another app gave. Their originals stay there.
+    fun lockGiven(items: List<Item>) {
+        var done = 0
+        app.jobs.start(R.string.locking, { running ->
+            app.locked.busy.incrementAndGet()
+            try {
+                for (item in items) {
+                    running.tell(done.toFloat() / items.size, text(R.string.locking_file, done + 1))
+                    app.locked.add(item)
+                    done++
+                }
+            } finally {
+                app.locked.busy.decrementAndGet()
+                app.locked.refresh()
+            }
+        }) { error -> app.tell(withCount(error, count(R.plurals.locked_away, done), done)) }
+    }
+
+    // Apps in several parts
+
+    private fun readParts(item: Item) {
+        var found: Ask.InstallParts? = null
+        app.jobs.start(R.string.opening, {
+            val file = onPhone(item)
+            found = Ask.InstallParts(item, file, partsIn(file))
+        }, isShort = true) { error -> if (error == null) ask = found else if (error !is CancellationException) app.tell(wordsFor(error)) }
+    }
+
+    fun installParts(wanted: Ask.InstallParts) {
+        if (!app.packageManager.canRequestPackageInstalls()) {
+            app.tell(text(R.string.install_allow))
+            start(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", app.packageName, null)))
+            return
+        }
+        app.jobs.start(R.string.installing, { running -> install(app, wanted.file, wanted.parts) { running.tell(it, text(R.string.installing)) } }) { error ->
+            if (error != null && error !is CancellationException) app.tell(wordsFor(error))
+        }
+    }
+
     // Opening and sharing
 
     fun open(item: Item, pane: Pane?, words: String? = null) {
@@ -621,6 +707,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                     show(Page.Text(item, words))
                 }
             }
+            comesInParts(item.name) -> readParts(item)
             else -> openWith(item)
         }
     }

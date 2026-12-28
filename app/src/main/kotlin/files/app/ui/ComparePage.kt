@@ -92,8 +92,17 @@ fun ComparePage(shell: Shell, first: Spot, second: Spot) {
                 shell.copyInto(copied.groupBy { if (it.folder.isEmpty()) target.path else target.place.child(target.path, it.folder) }.mapValues { (_, all) -> all.mapNotNull(::itemOf) }, target.place)
                 chosen = emptySet()
             })
-        } else if (canCopy && shown.isNotEmpty()) {
-            MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) { listOf(Choice(R.string.select_all) { chosen = shown.mapNotNullTo(HashSet()) { itemOf(it)?.key } }) }
+        } else {
+            val canSelect = canCopy && shown.isNotEmpty()
+            val canKeep = canBackUp(first) && canBackUp(second)
+            if (canSelect || canKeep) {
+                MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) {
+                    listOfNotNull(
+                        if (canSelect) Choice(R.string.select_all) { chosen = shown.mapNotNullTo(HashSet()) { itemOf(it)?.key } } else null,
+                        if (canKeep) Choice(R.string.back_up_second) { shell.openBackup(first, second) } else null,
+                    )
+                }
+            }
         }
     }) {
         JobRows(app)

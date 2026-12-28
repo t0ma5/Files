@@ -1,6 +1,10 @@
 // Which page is shown, and the first one with its lists
 package files.app.ui
 
+import files.app.PAGE_LOCKED
+import files.app.PAGE_RECENT
+import files.app.PAGE_SEARCH
+import files.app.Start
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -108,6 +112,9 @@ private fun PageOf(shell: Shell, page: Page) = when (page) {
     is Page.Choose -> ChoosePage(shell, stringResource(page.title), stringResource(page.action), page.start, shell::closePage, page.onChoose)
     is Page.NewNamesOf -> NewNamesPage(shell, page.items)
     is Page.Compare -> ComparePage(shell, page.first, page.second)
+    is Page.Backup -> BackupPage(shell, page.from, page.to)
+    Page.Backups -> BackupsPage(shell)
+    Page.CleanUp -> CleanUpPage(shell)
     Page.Space -> SpacePage(shell)
     Page.Duplicates -> DuplicatesPage(shell)
     Page.Bin -> BinPage(shell)
@@ -123,7 +130,7 @@ fun rememberShell(app: FilesApp): Shell {
 }
 
 @Composable
-fun FilesScreens(app: FilesApp, start: String?, onStarted: () -> Unit) {
+fun FilesScreens(app: FilesApp, start: Start?, onStarted: () -> Unit) {
     val shell = rememberShell(app)
     Frame(app, shell) { if (app.hasAccess) Browse(shell, start, onStarted) else AskAccess(shell) }
 }
@@ -137,7 +144,7 @@ fun AskAccess(shell: Shell) = Column(Modifier.fillMaxSize().statusBarsPadding().
 private enum class Tab { FOLDERS, RECENT }
 
 @Composable
-private fun Browse(shell: Shell, start: String?, onStarted: () -> Unit) {
+private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
     val app = shell.app
     // After Android ended the app the same folder is open again
     var kept by rememberSaveable { mutableStateOf(app.settings.startFolder) }
@@ -157,7 +164,21 @@ private fun Browse(shell: Shell, start: String?, onStarted: () -> Unit) {
             tab = Tab.FOLDERS
             // A text may have changes that are not saved
             if (shell.pages.none { it is Page.Text }) while (shell.pages.isNotEmpty()) shell.closePage()
-            if (File(start).isDirectory && app.phone.storageOf(start) != null) pane.open(Spot(app.phone, start)) else app.tell(shell.text(R.string.folder_gone))
+            val folder = start.folder
+            if (folder != null) {
+                if (File(folder).isDirectory && app.phone.storageOf(folder) != null) pane.open(Spot(app.phone, folder)) else app.tell(shell.text(R.string.folder_gone))
+            } else {
+                // From the icon: as if the app had just been opened
+                panes.value = listOf(pane)
+                active = 0
+                while (pane.back()) { }
+                pane.chosen = emptySet()
+                when (start.page) {
+                    PAGE_SEARCH -> words = ""
+                    PAGE_RECENT -> tab = Tab.RECENT
+                    PAGE_LOCKED -> if (shell.pages.none { it is Page.Text }) shell.show(Page.Locked)
+                }
+            }
             onStarted()
         }
     }
@@ -317,7 +338,7 @@ private fun Top(
         MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) {
             listOfNotNull(
                 Choice(R.string.select, action = onSelect),
-                if (isRecent) null else Choice(R.string.sort_by) { shell.ask = Ask.Sorting },
+                if (isRecent) null else Choice(R.string.sort_by) { shell.ask = Ask.Sorting(real) },
                 if (isRecent) null else Choice(if (hasTwo) R.string.close_second else R.string.second_folder, action = onSecond),
                 other?.let { realSpot(app, it.here) }?.takeIf { it != real && canCompare(app, it) && canCompare(app, real) }?.let { second -> Choice(R.string.compare_folders) { shell.show(Page.Compare(real, second)) } },
                 (here.place as? ArchivePlace)?.let { archive ->
@@ -336,6 +357,7 @@ private fun Top(
                     }
                 },
                 if (real.place is ClosedPlace && app.closed.isOpen && !isClosed(real.path, app.storages.map { it.path })) Choice(R.string.allow_changes, app.closed.canChangeSystem) { app.closed.canChangeSystem = !app.closed.canChangeSystem } else null,
+                if (isHome) Choice(R.string.backup) { shell.show(Page.Backups) } else null,
                 Choice(R.string.used_space) { shell.show(Page.Space) },
                 Choice(R.string.bin) { shell.show(Page.Bin) },
                 Choice(R.string.settings, divider = true) { shell.show(Page.Settings) },

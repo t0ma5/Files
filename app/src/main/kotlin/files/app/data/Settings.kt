@@ -38,13 +38,42 @@ class Settings(context: Context) {
 
     var askedNotification by Saved(store, "askedNotification", false)
 
+    // Copies are read again and compared
+    var check by Saved(store, "check", false)
+
+    // Folders with a sorting of their own: "NEWEST|phone:/storage/emulated/0/Download"
+    var sorts by Saved<Set<String>>(store, "sorts", emptySet())
+    private var backupText by Saved(store, "backups", "")
+
+    val backups get() = backupsIn(backupText)
+
+    fun saveBackup(pair: BackupPair) {
+        val all = backups
+        backupText = textOf(if (all.any { it.key == pair.key }) all.map { if (it.key == pair.key) pair else it } else all + pair)
+    }
+
+    fun forgetBackup(pair: BackupPair) {
+        backupText = textOf(backups.filter { it.key != pair.key })
+    }
+
+    private fun ownSorting(folder: String) = sorts.find { it.substringAfter('|') == folder }?.let { own -> Sort.entries.find { it.name == own.substringBefore('|') } }
+    fun hasOwnSorting(folder: String) = ownSorting(folder) != null
+    fun sortingOf(folder: String) = ownSorting(folder) ?: sorting
+
+    // isOwn: only for this folder
+    fun sortBy(folder: String, new: Sort, isOwn: Boolean) {
+        val others = sorts.filterTo(HashSet()) { it.substringAfter('|') != folder }
+        sorts = if (isOwn) others + (new.name + "|" + folder) else others
+        if (!isOwn) sort = new.name
+    }
+
     val sorting get() = Sort.entries.find { it.name == sort } ?: Sort.NAME
 
     fun remember(folder: String) {
         lastFolders = (listOf(folder) + lastFolders.lines().filter { it.isNotEmpty() && it != folder }).take(3).joinToString("\n")
     }
 
-    private val inFile = listOf("light", "foldersFirst", "hidden", "pictures", "longNames", "sort", "startFolder", "stars")
+    private val inFile = listOf("light", "foldersFirst", "hidden", "pictures", "longNames", "sort", "startFolder", "stars", "check", "sorts")
 
     fun export(): String {
         val all = store.all
@@ -70,9 +99,16 @@ class Settings(context: Context) {
         flag("hidden") { hidden = it }
         flag("pictures") { pictures = it }
         flag("longNames") { longNames = it }
+        flag("check") { check = it }
         (values.opt("sort") as? String)?.let { name -> if (Sort.entries.any { it.name == name }) sort = name }
         (values.opt("startFolder") as? String)?.let { startFolder = it }
         values.optJSONArray("stars")?.let { list -> stars = stars + (0 until list.length()).mapNotNull { list.opt(it) as? String } }
+        values.optJSONArray("sorts")?.let { list ->
+            for (one in (0 until list.length()).mapNotNull { list.opt(it) as? String }) {
+                val own = Sort.entries.find { it.name == one.substringBefore('|') }
+                if (own != null && '|' in one) sortBy(one.substringAfter('|'), own, isOwn = true)
+            }
+        }
         return true
     }
 }

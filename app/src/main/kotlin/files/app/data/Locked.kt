@@ -173,6 +173,7 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
         var isWhole = false
         try {
             val before = MessageDigest.getInstance("SHA-256")
+            var count = 0L
             plainly {
                 Age.encryptStream(listOf(key.recipient()), phone.write(between, sync = true)).use { output ->
                     item.place.read(item.path).use { input ->
@@ -182,6 +183,7 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
                             val length = input.read(buffer)
                             if (length < 0) break
                             before.update(buffer, 0, length)
+                            count += length
                             output.write(buffer, 0, length)
                         }
                     }
@@ -200,7 +202,7 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
                 }
             }
             if (!before.digest().contentEquals(after.digest())) throw Trouble(R.string.not_whole)
-            val about = JSONObject().put("name", item.name).put("size", item.size).put("changed", item.changed).put("folder", folder).toString()
+            val about = JSONObject().put("name", item.name).put("size", if (item.size >= 0) item.size else count).put("changed", item.changed).put("folder", folder).toString()
             writeWhole(id + NAME_ENDING) { plainly { Age.encryptStream(listOf(key.recipient()), ByteArrayInputStream(about.toByteArray()), it) } }
             phone.rename(between, at(id + SEALED_ENDING))
             isWhole = true

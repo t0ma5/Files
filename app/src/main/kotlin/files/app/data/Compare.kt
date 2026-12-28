@@ -15,10 +15,11 @@ class Different(val kind: Difference, val folder: String, val first: Item?, val 
 class Compared(val found: List<Different>, val same: Int)
 
 // Some storages only know every second second
-private const val NEAR = 2_000L
+internal const val NEAR = 2_000L
 
+// trustsNewer: with the same size, a later date in the second folder counts as the same.
 // Changes nothing. Links are left out, as nobody knows where they lead on the other side.
-suspend fun compare(first: Place, firstPath: String, second: Place, secondPath: String, onCount: (Int) -> Unit = {}): Compared {
+suspend fun compare(first: Place, firstPath: String, second: Place, secondPath: String, trustsNewer: Boolean = false, onCount: (Int) -> Unit = {}): Compared {
     val found = ArrayList<Different>()
     var same = 0
     var count = 0
@@ -43,7 +44,7 @@ suspend fun compare(first: Place, firstPath: String, second: Place, secondPath: 
                 a.isFolder != b.isFolder -> found += Different(Difference.OTHER, folder, a, b)
                 else -> {
                     if (++count % 100 == 0) onCount(count)
-                    when (isSame(a, b)) {
+                    when (isSame(a, b, trustsNewer)) {
                         true -> same++
                         false -> found += Different(Difference.OTHER, folder, a, b)
                         null -> found += Different(Difference.UNREAD, folder, a, b)
@@ -68,10 +69,10 @@ private fun inside(place: Place, path: String): Map<String, Item>? = try {
 }
 
 // null: one of them can't be read. With the same size and date they count as the same, or a large backup would take hours.
-private suspend fun isSame(a: Item, b: Item): Boolean? {
+private suspend fun isSame(a: Item, b: Item, trustsNewer: Boolean): Boolean? {
     if (a.size >= 0 && b.size >= 0) {
         if (a.size != b.size) return false
-        if (a.changed > 0 && b.changed > 0 && abs(a.changed - b.changed) <= NEAR) return true
+        if (a.changed > 0 && b.changed > 0 && (abs(a.changed - b.changed) <= NEAR || trustsNewer && b.changed > a.changed)) return true
     }
     return try {
         a.place.read(a.path).use { one -> b.place.read(b.path).use { other -> isSame(one, other) } }

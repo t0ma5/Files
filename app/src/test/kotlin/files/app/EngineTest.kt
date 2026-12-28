@@ -9,7 +9,13 @@ import files.app.data.Bin
 import files.app.data.Clash
 import files.app.data.Clashing
 import files.app.data.Item
+import files.app.data.BackupPair
 import files.app.data.Difference
+import files.app.data.Different
+import files.app.data.Where
+import files.app.data.backupsIn
+import files.app.data.leftoversIn
+import files.app.data.planOf
 import files.app.data.Found
 import files.app.data.Kind
 import files.app.data.Place
@@ -456,6 +462,131 @@ class EngineTest {
         inside.with(".files-part-abc")
         inside.with(partName())
         assertEquals(listOf(".files-part-abc"), phone.list(inside.path).map { it.name })
+    }
+
+    // A drive that says it kept a file, but didn't
+    @Test
+    fun copiesAreReadAgain() = runBlocking {
+        val good = inside.with("a/good.txt", "good")
+        inside.with("a/bad.txt", "bad file")
+        val lying = object : Place by phone {
+            override fun item(path: String) = phone.item(path)?.copy(place = this)
+            override fun read(path: String) = if (path.endsWith("bad.txt")) "bad fila".byteInputStream() else phone.read(path)
+        }
+        val work = Transfer(bin, false, never, check = true)
+        work.run(listOf(item(File(inside, "a"))), lying, card.path)
+        assertTrue(work.failed.isEmpty())
+        work.checkAll()
+        assertEquals(listOf("bad.txt"), work.failed.map { it.item.name })
+        assertEquals(R.string.read_back_wrong, (work.failed[0].why as Trouble).text)
+        // Or the next backup would take it for a good one
+        assertEquals(listOf("a", "a/good.txt=good"), tree(card))
+        assertTrue(good.exists())
+        assertEquals(1, work.files)
+    }
+
+    @Test
+    fun movedOnlyWhenReadAgain() = runBlocking {
+        val file = inside.with("bad.txt", "bad file")
+        val lying = object : Place by phone {
+            override fun item(path: String) = phone.item(path)?.copy(place = this)
+            override fun read(path: String) = "bad fila".byteInputStream()
+        }
+        val work = Transfer(bin, true, never, check = true)
+        work.run(listOf(item(file)), lying, card.path)
+        assertEquals(1, work.failed.size)
+        assertEquals("bad file", file.readText())
+        assertEquals(emptyList<String>(), tree(card))
+    }
+
+    @Test
+    fun whatABackupNeeds() = runBlocking {
+        val old = now - 5 * DAY
+        fun put(folder: File, name: String, text: String, time: Long) = folder.with(name, text).setLastModified(time)
+        put(inside, "same.txt", "1", old)
+        put(card, "same.txt", "1", old)
+        put(inside, "changed.txt", "12", old + DAY)
+        put(card, "changed.txt", "1", old)
+        put(inside, "newer.txt", "1", old)
+        put(card, "newer.txt", "12", old + DAY)
+        put(inside, "new/a.txt", "1", old)
+        put(card, "only there.txt", "1", old)
+        put(inside, "kind", "1", old)
+        put(card, "kind/x.txt", "1", old)
+        // As on a drive that gives the date of today to each copy
+        put(inside, "copied.txt", "aa", old)
+        put(card, "copied.txt", "bb", now)
+        suspend fun plan(trusts: Boolean) = planOf(compare(phone, inside.path, phone, card.path, trustsNewer = trusts))
+        fun names(all: List<Different>) = all.map { (it.first ?: it.second)!!.name }.toSet()
+        val plan = plan(true)
+        assertEquals(setOf("new"), names(plan.new))
+        assertEquals(setOf("changed.txt"), names(plan.changed))
+        assertEquals(setOf("newer.txt"), names(plan.newer))
+        assertEquals(setOf("kind"), names(plan.left))
+        assertEquals(setOf("newer.txt", "copied.txt"), names(plan(false).newer))
+    }
+
+    @Test
+    fun backupsAreRemembered() {
+        val settings = Settings(ApplicationProvider.getApplicationContext<Application>())
+        val pair = BackupPair(Where("phone", "/a"), Where("saf:content://x/tree/1", ""), 0, true)
+        settings.saveBackup(pair)
+        settings.saveBackup(BackupPair(pair.from, pair.to, 7, false))
+        settings.saveBackup(BackupPair(pair.to, pair.from, 0, true))
+        assertEquals(listOf(7L, 0L), settings.backups.map { it.last })
+        assertEquals(pair.to, settings.backups[0].to)
+        assertFalse(settings.backups[0].check)
+        settings.forgetBackup(pair)
+        assertEquals(1, settings.backups.size)
+        assertTrue(backupsIn("broken").isEmpty())
+    }
+
+    @Test
+    fun eachFolderItsSorting() {
+        val settings = Settings(ApplicationProvider.getApplicationContext<Application>())
+        settings.sortBy("phone:/a", Sort.NEWEST, isOwn = true)
+        settings.sortBy("phone:/b", Sort.LARGEST, isOwn = false)
+        assertEquals(Sort.NEWEST, settings.sortingOf("phone:/a"))
+        assertEquals(Sort.LARGEST, settings.sortingOf("phone:/c"))
+        val text = settings.export()
+        settings.sortBy("phone:/a", Sort.NAME, isOwn = false)
+        assertFalse(settings.hasOwnSorting("phone:/a"))
+        assertTrue(settings.import(text))
+        assertEquals(Sort.NEWEST, settings.sortingOf("phone:/a"))
+    }
+
+    @Test
+    fun leftovers() = runBlocking {
+        val old = now - 100 * DAY
+        inside.with("Download/old.pdf", age = 100 * DAY)
+        inside.with("Download/new.pdf")
+        inside.with("Download/.hidden", age = 100 * DAY)
+        inside.with("Documents/old.pdf", age = 100 * DAY)
+        for (name in listOf("Trip/deep/er", "Music", "Pictures/Old", "Android/data/x", "Full/none", ".secret/none", "Fresh")) File(inside, name).mkdirs()
+        inside.with("Full/one.txt")
+        inside.walkTopDown().filter { it.isDirectory && it.name != "Fresh" }.forEach { it.setLastModified(old) }
+        val scan = scan(phone, listOf(inside.path)) {}
+        val found = leftoversIn(scan, listOf(inside.path), ApplicationProvider.getApplicationContext<Application>().packageManager)
+        assertEquals(listOf("old.pdf"), found.downloads.map { it.name })
+        assertEquals(setOf("Trip", "Pictures/Old", "Full/none"), found.folders.map { it.path.removePrefix(inside.path + "/") }.toSet())
+    }
+
+    @Test
+    fun partsOfAnApp() {
+        val file = File(inside, "game.xapk")
+        ZipTools.make(file, "base.apk" to "1", "config.${android.os.Build.SUPPORTED_ABIS[0].replace('-', '_')}.apk" to "1", "split_config.mips.apk" to "1", "config.fi.apk" to "1", "manifest.json" to "{}", "Android/obb/x/main.obb" to "1")
+        val parts = partsIn(file)
+        assertTrue(parts.hasData)
+        assertEquals(4, parts.names.size)
+        ZipTools.make(file, "toc.pb" to "", "splits/base.apk" to "")
+        for ((name, words) in listOf("game.xapk" to R.string.parts_for_developers, "none.xapk" to R.string.parts_broken)) {
+            try {
+                partsIn(if (name == "none.xapk") inside.with(name) else file)
+                fail(name)
+            } catch (e: Trouble) {
+                assertEquals(words, e.text)
+            }
+        }
     }
 
     @Test

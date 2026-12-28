@@ -1,6 +1,7 @@
 // Questions that lie over the pages
 package files.app.ui
 
+import files.app.data.ArchivePlace
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -88,7 +89,14 @@ fun Boxes(shell: Shell) {
                 shell.hideAway(ask.items)
             },
         )
-        Ask.Sorting -> SortBox(shell, close)
+        is Ask.InstallParts -> Question(
+            stringResource(R.string.install_title, ask.item.name), stringResource(if (ask.parts.hasData) R.string.install_data else R.string.install_note), stringResource(R.string.install), close,
+            {
+                close()
+                shell.installParts(ask)
+            },
+        )
+        is Ask.Sorting -> SortBox(shell, ask.spot, close)
     }
     // A question of a running job goes last, so it lies on top
     val waiting = shell.app.jobs.running.firstOrNull { it.isWaiting }
@@ -219,12 +227,16 @@ private fun OneOf(text: String, isChosen: Boolean, onChoose: () -> Unit) = Row(
 }
 
 @Composable
-private fun SortBox(shell: Shell, onClose: () -> Unit) {
+private fun SortBox(shell: Shell, spot: Spot, onClose: () -> Unit) {
     val settings = shell.app.settings
+    val isOwn = settings.hasOwnSorting(spot.key)
+    val now = settings.sortingOf(spot.key)
     ActionBox(stringResource(R.string.sort_by), null, onClose, listOf(Action(stringResource(R.string.close), strong = true, onClick = onClose))) {
         for ((sort, name) in listOf(Sort.NAME to R.string.name, Sort.NEWEST to R.string.newest_first, Sort.LARGEST to R.string.largest_first, Sort.KIND to R.string.kind)) {
-            OneOf(stringResource(name), settings.sorting == sort) { settings.sort = sort.name }
+            OneOf(stringResource(name), now == sort) { settings.sortBy(spot.key, sort, isOwn) }
         }
+        // Archives come and go
+        if (spot.place !is ArchivePlace) CheckRow(stringResource(R.string.only_this_folder), isOwn) { settings.sortBy(spot.key, if (it) now else settings.sorting, it) }
     }
 }
 

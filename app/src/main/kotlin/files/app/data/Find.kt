@@ -166,7 +166,8 @@ private fun indexed(resolver: ContentResolver, since: Long): List<String>? {
 }
 
 // Looked at once for "Used space", large files and duplicates
-class Scan(val files: List<Item>, val folders: List<Pair<Item, Long>>, val kinds: Map<Kind, Long>)
+// empty: folders without any file below them, only the uppermost ones
+class Scan(val files: List<Item>, val folders: List<Pair<Item, Long>>, val kinds: Map<Kind, Long>, val empty: List<Item> = emptyList())
 
 private const val MOST_LARGE = 200
 
@@ -174,31 +175,44 @@ suspend fun scan(place: Place, top: List<String>, onCount: (Int) -> Unit): Scan 
     val files = ArrayList<Item>()
     val folders = ArrayList<Pair<Item, Long>>()
 
+    val empty = ArrayList<Item>()
+    // Those in which something was found, or that could not be read
+    val used = HashSet<String>()
+
     suspend fun add(folder: String): Long {
         coroutineContext.ensureActive()
         val items = try {
             place.list(folder)
         } catch (_: IOException) {
+            used += folder
             return 0
         } catch (_: SecurityException) {
+            used += folder
             return 0
         }
         var size = 0L
+        val without = ArrayList<Item>()
         for (item in items) {
+            if (item.isLink || !item.isFolder) used += folder
             if (item.isLink) continue
             size += if (item.isFolder) {
-                add(item.path).also { folders += item to it }
+                add(item.path).also {
+                    folders += item to it
+                    if (item.path in used || !canGo(item, top)) used += folder else without += item
+                }
             } else {
                 files += item
                 if (files.size % 500 == 0) onCount(files.size)
                 item.size
             }
         }
+        // Otherwise the whole folder is empty, and the one above decides
+        if (folder in used || folder in top) empty += without
         return size
     }
     for (folder in top) add(folder)
     val kinds = files.groupingBy { kindOf(it.name) }.fold(0L) { sum, item -> sum + item.size }
-    return Scan(files, folders.sortedByDescending { it.second }.take(MOST_LARGE), kinds)
+    return Scan(files, folders.sortedByDescending { it.second }.take(MOST_LARGE), kinds, empty)
 }
 
 fun Scan.largest() = files.sortedByDescending { it.size }.take(MOST_LARGE)

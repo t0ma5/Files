@@ -7,6 +7,7 @@ package files.app.data
 import files.app.R
 import java.io.IOException
 import java.io.InputStream
+import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -28,10 +29,14 @@ sealed interface Step {
     class Deleted(val thing: Binned) : Step
 }
 
+private const val HASH = "SHA-256"
+
 class Transfer(
     private val bin: Bin,
     private val isMove: Boolean,
     private val ask: suspend (Clashing) -> Answer,
+    // Read each copy again and compare it
+    private val check: Boolean = false,
     private val report: (Transfer) -> Unit = {},
 ) {
     var files = 0
@@ -48,6 +53,42 @@ class Transfer(
     var canUndo = true
         private set
     private var forAll: Clash? = null
+
+    // Copies that are to be read again, and what was read from the original
+    private class Written(val item: Item, val copy: Item, val folder: String, val hash: String, val size: Long)
+    private val written = ArrayList<Written>()
+    var checked = -1
+        private set
+    var toCheck = 0
+        private set
+
+    // After everything is copied. Right after writing, Android would answer from its memory and not from the drive.
+    // What is wrong is removed: with the right size and date it would look like a good copy later.
+    suspend fun checkAll() {
+        checked = 0
+        toCheck = written.size
+        bytes = 0
+        allBytes = written.sumOf { it.size }
+        for (one in written) {
+            coroutineContext.ensureActive()
+            report(this)
+            val why = try {
+                if (hashOf(one.copy, HASH) == one.hash) null else Trouble(R.string.read_back_wrong)
+            } catch (e: IOException) {
+                e
+            } catch (e: SecurityException) {
+                e
+            }
+            if (why != null) {
+                quietly { one.copy.place.remove(one.copy.path) }
+                files--
+                failed += Failed(one.item, why, one.folder)
+            }
+            checked++
+            bytes += one.size
+        }
+        written.clear()
+    }
 
     suspend fun run(items: List<Item>, target: Place, folder: String) {
         // It may run several times, for several folders
@@ -171,18 +212,31 @@ class Transfer(
         }
         val between = target.child(folder, first)
         val before = bytes
+        val digest = if (check) MessageDigest.getInstance(HASH) else null
+        var hash = ""
+        var count = 0L
         var isMade = false
         var isWhole = false
         try {
             // The source first: if it can't be opened, nothing is touched
-            val count = item.place.read(item.path).use { input ->
-                target.write(between, sync = isMove).also { isMade = true }.use { output -> copy(input, output::write) }
+            count = item.place.read(item.path).use { input ->
+                target.write(between, sync = isMove || check).also { isMade = true }.use { output ->
+                    copy(input) { buffer, from, length ->
+                        digest?.update(buffer, from, length)
+                        output.write(buffer, from, length)
+                    }
+                }
             }
             // A file that grows meanwhile, such as a log, is copied as it was. One that got shorter is not whole.
             if (count < item.size) throw Trouble(R.string.not_whole)
             val written = target.item(between) ?: throw Trouble(R.string.not_whole)
             if (written.size >= 0 && written.size != count) throw Trouble(R.string.not_whole)
             if (item.changed > 0) quietly { target.setTime(between, item.changed) }
+            if (digest != null) {
+                hash = hex(digest)
+                // The original goes in a moment, so this can't wait
+                if (isMove && hashOf(written, HASH) != hash) throw Trouble(R.string.read_back_wrong)
+            }
             isWhole = true
         } finally {
             if (!isWhole) {
@@ -201,6 +255,8 @@ class Transfer(
             if (isMove) {
                 target.settle(folder)
                 removeSource(item)
+            } else if (digest != null) {
+                written += Written(item, Item(target, to, name, false, count, -1), folder, hash, count)
             }
         }
     }

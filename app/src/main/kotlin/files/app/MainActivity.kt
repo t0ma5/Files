@@ -26,6 +26,9 @@ import kotlinx.coroutines.launch
 
 const val EXTRA_FOLDER = "folder"
 
+// folder: open this one. page: one of the shortcuts of the icon
+class Start(val folder: String?, val page: String?)
+
 abstract class BaseActivity : ComponentActivity() {
     val app get() = application as FilesApp
 
@@ -58,6 +61,11 @@ private fun folderOf(intent: Intent): String? {
     return folder?.takeIf { ".." !in it.split('/') }
 }
 
+private fun startOf(intent: Intent): Start? {
+    val page = runCatching { intent.getStringExtra(EXTRA_PAGE) }.getOrNull()?.takeIf { it in setOf(PAGE_SEARCH, PAGE_RECENT, PAGE_LOCKED) }
+    return if (page != null) Start(null, page) else folderOf(intent)?.let { Start(it, null) }
+}
+
 // null: it is not a folder of the phone or of a card
 fun pathOf(uri: Uri, id: String): String? {
     if (uri.authority != "com.android.externalstorage.documents") return null
@@ -68,16 +76,16 @@ fun pathOf(uri: Uri, id: String): String? {
 
 class MainActivity : BaseActivity() {
     // From the home screen, or from another app that opens a folder
-    private var start by mutableStateOf<String?>(null)
+    private var start by mutableStateOf<Start?>(null)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        start = folderOf(intent)
+        start = startOf(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) start = folderOf(intent)
+        if (savedInstanceState == null) start = startOf(intent)
         setContent { Themed { FilesScreens(app, start) { start = null } } }
     }
 }

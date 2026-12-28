@@ -54,8 +54,8 @@ fun realSpot(app: FilesApp, spot: Spot): Spot = if (spot.place is PhonePlace && 
 fun rememberListing(app: FilesApp, spot: Spot, onlyFolders: Boolean = false): Listing {
     val settings = app.settings
     var listing by remember(spot, onlyFolders) { mutableStateOf(Listing()) }
-    LaunchedEffect(spot, app.version, settings.sorting, settings.foldersFirst, settings.hidden, app.closed.isOpen, onlyFolders) {
-        val sort = settings.sorting
+    LaunchedEffect(spot, app.version, settings.sortingOf(spot.key), settings.foldersFirst, settings.hidden, app.closed.isOpen, onlyFolders) {
+        val sort = settings.sortingOf(spot.key)
         val foldersFirst = settings.foldersFirst
         val hidden = settings.hidden
         listing = withContext(Dispatchers.IO) {

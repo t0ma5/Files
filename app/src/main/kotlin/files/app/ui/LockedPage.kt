@@ -68,11 +68,34 @@ fun LockedPage(shell: Shell) {
         shell.activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose { shell.activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
-    if (!locked.isOpen) Door(shell) else Inside(shell)
+    if (!locked.isOpen) Door(shell, shell::closePage) else Inside(shell)
+}
+
+// "Lock away in Files" in the share menu of another app. If the folder is closed, it asks for the password first.
+@Composable
+fun LockGiven(shell: Shell, files: List<Item>, onClose: () -> Unit, onStarted: () -> Unit) {
+    val app = shell.app
+    var isStarted by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        shell.activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { shell.activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+    if (!app.locked.isOpen && !isStarted) {
+        Door(shell, onClose)
+        return
+    }
+    ToolScreen(stringResource(R.string.locked_folder), onClose) { JobRows(app) }
+    if (!isStarted) {
+        Question(pluralStringResource(R.plurals.lock_title, files.size, files.size), stringResource(R.string.lock_given_note), stringResource(R.string.lock_away), onClose, {
+            isStarted = true
+            shell.lockGiven(files)
+            onStarted()
+        })
+    }
 }
 
 @Composable
-private fun Door(shell: Shell) {
+private fun Door(shell: Shell, onClose: () -> Unit) {
     val app = shell.app
     val locked = app.locked
     val scope = rememberCoroutineScope()
@@ -100,7 +123,7 @@ private fun Door(shell: Shell) {
     val cancel = stringResource(R.string.use_password)
     val byFinger = { locked.cipherToOpen()?.let { cipher -> askForFinger(shell.activity, cipher, title, cancel) { run { locked.openWith(it) } } } }
     LaunchedEffect(exists) { if (exists == true && locked.isFingerprintOn) byFinger() }
-    ToolScreen(stringResource(R.string.locked_folder), shell::closePage) {
+    ToolScreen(stringResource(R.string.locked_folder), onClose) {
         Column(Modifier.page().imePadding().verticalScroll(rememberScrollState()).padding(SidePadding), Arrangement.spacedBy(16.dp)) {
             when (exists) {
                 null -> Waiting()

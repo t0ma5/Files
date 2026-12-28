@@ -2,11 +2,14 @@
 # debug version, which is not made smaller, so they can't see if too much was taken out.
 # python3 .github/use.py <apk> <folder with archives> <folder for the report>
 import pathlib
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ElementTree
+import zipfile
 
 APP = "files.app"
 PASSWORD = "correcthorse9"
@@ -105,6 +108,31 @@ def start():
     shell(f"am start -W -n {APP}/.MainActivity")
 
 
+# An app in two parts, the second one for a language, as in a real XAPK
+def app_in_parts(to):
+    sdk = pathlib.Path(os.environ["ANDROID_HOME"])
+    tools = sorted(one for one in (sdk / "build-tools").iterdir() if one.name[0].isdigit())[-1]
+    platform = sorted((sdk / "platforms").glob("android-3*/android.jar"))[-1]
+    folder = pathlib.Path(tempfile.mkdtemp())
+    parts = {
+        "base.apk": '<application android:hasCode="false" android:label="Parts"/>',
+        "config.fi.apk": '<application android:hasCode="false"/>',
+    }
+    with zipfile.ZipFile(to, "w") as archive:
+        for name, inside in parts.items():
+            split = ' split="config.fi"' if name != "base.apk" else ""
+            manifest = folder / "AndroidManifest.xml"
+            manifest.write_text(
+                f'<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="files.parts"{split} android:versionCode="1">'
+                f'<uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36"/>{inside}</manifest>'
+            )
+            made = folder / name
+            subprocess.run([tools / "aapt2", "link", "--manifest", manifest, "-I", platform, "-o", made], check=True)
+            key = pathlib.Path.home() / ".android/debug.keystore"
+            subprocess.run([tools / "apksigner", "sign", "--ks", key, "--ks-pass", "pass:android", made], check=True)
+            archive.write(made, name)
+
+
 def use():
     adb("install", "-r", str(apk))
     shell(f"appops set {APP} MANAGE_EXTERNAL_STORAGE allow")
@@ -114,6 +142,14 @@ def use():
     shell("screencap -p /sdcard/Documents/picture.png")
     for name in ("new.rar", "a.tar.xz"):
         adb("push", str(samples / name), f"/sdcard/Documents/{name}")
+    adb("push", str(apk), "/sdcard/Download/own.apk")
+    shell("mkdir -p /sdcard/Keep")
+    shell("echo 'given' > /sdcard/Documents/given.txt")
+    shell("content call --uri content://media --method scan_volume --arg external_primary", check=False)
+    parts = pathlib.Path(tempfile.mkdtemp()) / "parts.xapk"
+    app_in_parts(parts)
+    adb("push", str(parts), "/sdcard/parts.xapk")
+    shell(f"appops set {APP} REQUEST_INSTALL_PACKAGES allow")
     start()
 
     print("== Folders and texts", flush=True)
@@ -184,6 +220,64 @@ def use():
     back()
     tap("Recent")
     find("letter.txt")
+
+    print("== Clean up", flush=True)
+    tap("Menu")
+    tap("Used space")
+    tap("Clean up", scroll=True)
+    tap("Installed apps")
+    find("own.apk")
+    tap("Empty folders")
+    back()
+    back()
+
+    print("== Backup", flush=True)
+    tap("Folders")
+    tap("Menu")
+    tap("Backup")
+    tap("New backup")
+    tap("Documents")
+    tap("Back up this folder")
+    tap("Phone")
+    tap("Keep")
+    tap("Back up here")
+    tap("Back up")
+    find("Everything is backed up", seconds=60)
+    if shell("cat /sdcard/Keep/letter.txt").strip() != "Dear Anna":
+        raise SystemExit("letter.txt is not in the backup")
+    back()
+    back()
+
+    print("== Lock away from another app", flush=True)
+    number = re.search("_id=([0-9]+)", shell("content query --uri content://media/external/file --projection _id --where \"_display_name='given.txt'\""))
+    if not number:
+        raise SystemExit("Android's index doesn't know given.txt")
+    shell(f"am start -W -n {APP}/.LockAwayActivity -a android.intent.action.SEND -t text/plain --eu android.intent.extra.STREAM content://media/external/file/{number[1]}")
+    # Closed again, as the app was not left for a minute it may still be open
+    if any("password" in one for node in screen() for one in words(node)):
+        fill(0, PASSWORD)
+        enter()
+    find("Lock away 1 file?")
+    enter_or_press("Lock away")
+    find("1 locked away")
+    time.sleep(4)
+
+    print("== Shortcuts", flush=True)
+    shell(f"am start -W -n {APP}/.MainActivity --es page recent")
+    find("letter.txt")
+    if "page:search" not in shell(f"dumpsys shortcut {APP}"):
+        raise SystemExit("No shortcuts")
+
+    print("== App in parts", flush=True)
+    tap("Folders")
+    tap("parts.xapk", scroll=True)
+    tap("Install")
+    # Android asks by itself
+    find("Parts")
+    tap("Install")
+    find("The app is installed", seconds=60)
+    if shell("pm path files.parts").count("package:") != 2:
+        raise SystemExit("Not both parts are there")
 
     print("== Shizuku and root", flush=True)
     tap("Menu")
