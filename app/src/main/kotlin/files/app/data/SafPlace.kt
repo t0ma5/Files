@@ -103,7 +103,7 @@ class SafPlace(private val resolver: ContentResolver, val tree: Uri, val title: 
     override fun item(path: String): Item? {
         if (path.isEmpty()) return Item(this, "", title, true, -1, -1)
         val above = parent(path)!!
-        if (path in ids) {
+        if (ids.containsKey(path)) {
             one(path)?.let { return it }
         } else {
             // Another app may have put something there since. Then it gives the new one another name, and that is noticed.
