@@ -17,7 +17,7 @@ import org.robolectric.annotation.GraphicsMode
 // The pictures of the README: the real app with files that nobody owns. They are saved in build/screenshots.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", application = TestApp::class)
+@Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", application = TestApp::class, shadows = [NoPdf::class])
 class ReadmeTest {
     @get:Rule(order = 0)
     val phone = object : ExternalResource() {

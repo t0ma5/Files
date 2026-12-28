@@ -35,6 +35,7 @@ import files.app.data.problemWithAll
 import files.app.data.recipientsIn
 import files.app.data.safePath
 import files.app.data.scan
+import files.app.data.simple
 import files.app.data.seal
 import files.app.data.search
 import files.app.data.sizeText
@@ -210,10 +211,10 @@ class EngineTest {
         assertEquals(1, done.failed.size)
         assertTrue(File(inside, "a/b/one.txt").exists())
         // Replacing the folder that holds it would delete both
-        inside.with("c/c/deep.txt")
+        inside.with("c/c")
         val inner = transfer(true, listOf(File(inside, "c/c")), inside, answer(Clash.REPLACE))
         assertEquals(0, inner.steps.size)
-        assertTrue(File(inside, "c/c/deep.txt").exists())
+        assertTrue(File(inside, "c/c").isFile)
     }
 
     @Test
@@ -321,7 +322,7 @@ class EngineTest {
 
     @Test
     fun orders() {
-        assertEquals(listOf("a1", "a2", "a10", "B"), listOf("a10", "B", "a2", "a1").sortedWith(::compareNames))
+        assertEquals(listOf("a1", "a2", "a10", "B"), listOf("a10", "B", "a2", "a1").sortedWith { a, b -> compareNames(simple(a), simple(b)) })
         inside.with("z/x")
         inside.with("a.txt", "12345", age = DAY)
         inside.with("b.jpg", "1")

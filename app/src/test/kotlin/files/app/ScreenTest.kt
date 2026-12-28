@@ -52,7 +52,7 @@ abstract class Screens {
 // Runs the real app without a phone, and saves pictures of it in build/screenshots
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", application = TestApp::class)
+@Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", application = TestApp::class, shadows = [NoPdf::class])
 class ScreenTest : Screens() {
     @Test
     fun foldersAndBack() = with(hands) {
@@ -78,13 +78,13 @@ class ScreenTest : Screens() {
         type("Name", "a/b")
         picture("name")
         waitForText("A name can’t have / in it")
-        type("Name", "Trip")
+        type("Name", "Trip", 0)
         tap("Create")
         waitForText("Trip")
         assertTrue(File(main, "Trip").isDirectory)
         select("Trip")
         menu("Rename")
-        type("Name", "Journey")
+        type("Name", "Journey", 0)
         tap("Rename")
         waitForText("Journey")
         tap("Undo")
@@ -99,7 +99,9 @@ class ScreenTest : Screens() {
         picture("selected")
         press("Menu")
         picture("selected-menu")
-        back()
+        tap("Details")
+        waitForText("Checksums")
+        press("Back")
         press("Delete")
         waitFor("deleted") { !File(main, "notes.txt").exists() }
         waitForText("1 moved to the bin")
@@ -188,7 +190,7 @@ class ScreenTest : Screens() {
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", application = TestApp::class)
+@Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", application = TestApp::class, shadows = [NoPdf::class])
 class ToolScreenTest : Screens() {
     @Test
     fun manyNames() = with(hands) {
@@ -217,8 +219,8 @@ class ToolScreenTest : Screens() {
         type("Password again", "short")
         tap("Create locked folder")
         waitForText("At least 8 characters")
-        type("Password", "correct horse")
-        type("Password again", "correct horse")
+        type("Password", "correct horse", 0)
+        type("Password again", "correct horse", 1)
         picture("locked-new")
         tap("Create locked folder")
         waitForText("Nothing locked away")

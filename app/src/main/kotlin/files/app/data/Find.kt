@@ -100,10 +100,10 @@ suspend fun search(place: Place, folders: List<String>, wanted: SearchFor, hidde
 
 private const val MOST_RECENT = 1_000
 
-// Android's index knows them at once. Without it (or in a test) the folders are looked through.
+// Android's index knows them at once. While it is empty, the folders are looked through.
 suspend fun recent(resolver: ContentResolver, phone: PhonePlace, storages: List<String>, since: Long): List<Item> {
     val paths = indexed(resolver, since)
-    val found = if (paths != null) {
+    val found = if (!paths.isNullOrEmpty()) {
         paths.filter { path -> path.split('/').none { it.startsWith(".") } && "/Android/data/" !in path && "/Android/obb/" !in path }
             .mapNotNull { phone.item(it) }.filter { !it.isFolder }
     } else {

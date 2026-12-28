@@ -25,6 +25,7 @@ import androidx.core.net.toUri
 import files.app.R
 import files.app.closed.Closed
 import files.app.data.PhonePlace
+import files.app.data.readText
 import java.io.IOException
 import java.time.LocalDate
 
@@ -46,7 +47,7 @@ fun SettingsPage(shell: Shell) {
     val load = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri != null) shell.quickly {
             // A settings file is small. Anything else is not read to its end.
-            val text = (app.contentResolver.openInputStream(uri) ?: throw IOException("Can't read")).use { it.readNBytes(1_000_000).decodeToString() };
+            val text = (app.contentResolver.openInputStream(uri) ?: throw IOException("Can't read")).use { readText(it).text };
             { app.tell(shell.text(if (settings.import(text)) R.string.loaded else R.string.not_settings)) }
         }
     }

@@ -2,7 +2,9 @@ package files.app
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.pdf.PdfRenderer
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -20,18 +22,32 @@ import files.app.data.ArchiveWriter
 import files.app.data.Entry
 import files.app.data.NeedsPassword
 import java.io.File
+import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 
 // Android asks the user for this access on a page of its own, which a test doesn't have
 class TestApp : FilesApp() {
     override fun mayAll() = access
 
+    // Or it would be a folder in the pictures
+    override fun getExternalCacheDir() = File(cacheDir, "outside").apply { mkdirs() }
+
     companion object {
         var access = true
     }
+}
+
+// The one of Robolectric can't open anything
+@Implements(PdfRenderer::class)
+class NoPdf {
+    @Implementation
+    @Suppress("TestFunctionName", "UNUSED_PARAMETER")
+    protected fun __constructor__(file: ParcelFileDescriptor): Unit = throw IOException("No PDF in tests")
 }
 
 // The real one is native code for phones. These read and write normal ZIP files. A file called "locked…" needs the password "secret".
@@ -128,9 +144,11 @@ class Hands(private val rule: AndroidComposeTestRule<*, out ComponentActivity>) 
         tap(entry)
     }
 
-    fun type(label: String, text: String) {
-        waitFor(label) { rule.onAllNodes(hasContentDescription(label) and hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNode(hasContentDescription(label) and hasSetTextAction()).performTextReplacement(text)
+    // A field only has its label while it is empty. After that: which one of the page it is.
+    fun type(label: String, text: String, which: Int? = null) {
+        val field = if (which == null) hasContentDescription(label) and hasSetTextAction() else hasSetTextAction()
+        waitFor(label) { rule.onAllNodes(field).fetchSemanticsNodes().size > (which ?: 0) }
+        rule.onAllNodes(field)[which ?: 0].performTextReplacement(text)
         rule.waitForIdle()
     }
 
