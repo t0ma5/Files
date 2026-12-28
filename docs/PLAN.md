@@ -9,7 +9,7 @@ built, locally or on GitHub, before the owner says so.
 **28 December 2026:** the code of all steps is written and tested by programs on GitHub. Nothing was tried on a phone yet, and there is no APK. SD cards and
 USB drives are tried in January 2027.
 
-**Still to do:** the owner puts the signing key into the secrets (step 0), then a test version, then the three tests on a real phone from the steps below.
+**Still to do:** a test version (the signing key is in the secrets since today), then the three tests on a real phone from the steps below.
 
 ## Decided by the owner, 28 December 2026
 
@@ -71,7 +71,7 @@ eleven smaller problems. Those are fixed, with tests where a test can show it. L
 
 Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.
 
-0. **Key**: the signing key goes into the secrets of `t0ma5/Files`. They are not there yet. The owner runs the command.
+0. **Key**: the signing key goes into the secrets of `t0ma5/Files`. Done.
 1. **Look around**: project, look (dark and light), GitHub workflow with the check that the app can't go online, access to all files, folders, path row,
    sorting, small pictures, hidden files, stars, opening a file in another app, installing an APK, settings with About.
 2. **Change**: select, new folder and file, rename, copy, move, bin with undo, conflicts, progress in the background. **First test on a real phone,
