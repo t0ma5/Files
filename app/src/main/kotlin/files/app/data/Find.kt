@@ -1,0 +1,232 @@
+// Looking through many folders: search, new files, what needs the space, duplicates
+package files.app.data
+
+import android.content.ContentResolver
+import android.os.Bundle
+import android.provider.MediaStore
+import android.provider.MediaStore.Files.FileColumns
+import java.io.IOException
+import java.security.MessageDigest
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.ensureActive
+
+enum class Sort { NAME, NEWEST, LARGEST, KIND }
+
+// "Photo 9" before "Photo 10", and é like e
+private val byName = Comparator<Item> { a, b ->
+    val order = compareNames(simple(a.name), simple(b.name))
+    if (order != 0) order else a.name.compareTo(b.name)
+}
+
+fun compareNames(a: String, b: String): Int {
+    var i = 0
+    var j = 0
+    while (i < a.length && j < b.length) {
+        if (a[i] in '0'..'9' && b[j] in '0'..'9') {
+            val from = i
+            val start = j
+            while (i < a.length && a[i] in '0'..'9') i++
+            while (j < b.length && b[j] in '0'..'9') j++
+            val one = a.substring(from, i).trimStart('0')
+            val other = b.substring(start, j).trimStart('0')
+            val order = if (one.length != other.length) one.length - other.length else one.compareTo(other)
+            if (order != 0) return order
+        } else {
+            if (a[i] != b[j]) return a[i].compareTo(b[j])
+            i++
+            j++
+        }
+    }
+    return (a.length - i) - (b.length - j)
+}
+
+fun sorted(items: List<Item>, sort: Sort, foldersFirst: Boolean): List<Item> {
+    val order: Comparator<Item> = when (sort) {
+        Sort.NAME -> byName
+        Sort.NEWEST -> compareByDescending<Item> { it.changed }.then(byName)
+        Sort.LARGEST -> compareByDescending<Item> { it.size }.then(byName)
+        Sort.KIND -> compareBy<Item> { endingOf(it.name) }.then(byName)
+    }
+    return items.sortedWith(if (foldersFirst) compareByDescending<Item> { it.isFolder }.then(order) else order)
+}
+
+// Everything below a folder, folders before what is in them. What can't be read is left out. Links are not followed.
+suspend fun walk(place: Place, folder: String, hidden: Boolean, visit: suspend (Item) -> Unit) {
+    coroutineContext.ensureActive()
+    val items = try {
+        place.list(folder)
+    } catch (_: IOException) {
+        return
+    } catch (_: SecurityException) {
+        return
+    }
+    for (item in items) {
+        if (!hidden && item.name.startsWith(".")) continue
+        visit(item)
+        if (item.isFolder && !item.isLink) walk(place, item.path, hidden, visit)
+    }
+}
+
+private const val MOST_FOUND = 5_000
+
+class SearchFor(val words: String, val kind: Kind? = null, val largerThan: Long = 0, val since: Long = 0) {
+    val isEmpty get() = words.isBlank() && kind == null && largerThan == 0L && since == 0L
+    private val parts = words.trim().split(' ').filter { it.isNotEmpty() }
+
+    fun matches(item: Item) = parts.all { places(item.name, it).isNotEmpty() } &&
+        (kind == null || !item.isFolder && kindOf(item.name) == kind) &&
+        (largerThan == 0L || !item.isFolder && item.size > largerThan) &&
+        (since == 0L || item.changed >= since)
+}
+
+// onFound gets everything so far, now and then
+suspend fun search(place: Place, folders: List<String>, wanted: SearchFor, hidden: Boolean, onFound: suspend (List<Item>) -> Unit) {
+    val found = ArrayList<Item>()
+    var told = 0L
+    for (folder in folders) {
+        walk(place, folder, hidden) { item ->
+            if (found.size < MOST_FOUND && wanted.matches(item)) {
+                found += item
+                val now = System.nanoTime()
+                if (now - told > 200_000_000) {
+                    told = now
+                    onFound(found.toList())
+                }
+            }
+        }
+    }
+    onFound(found.toList())
+}
+
+private const val MOST_RECENT = 1_000
+
+// Android's index knows them at once. Without it (or in a test) the folders are looked through.
+suspend fun recent(resolver: ContentResolver, phone: PhonePlace, storages: List<String>, since: Long): List<Item> {
+    val paths = indexed(resolver, since)
+    val found = if (paths != null) {
+        paths.filter { path -> path.split('/').none { it.startsWith(".") } && "/Android/data/" !in path && "/Android/obb/" !in path }
+            .mapNotNull { phone.item(it) }.filter { !it.isFolder }
+    } else {
+        ArrayList<Item>().apply {
+            for (storage in storages) walk(phone, storage, hidden = false) { if (!it.isFolder && it.changed >= since) add(it) }
+        }
+    }
+    return found.sortedByDescending { it.changed }.take(MOST_RECENT)
+}
+
+private fun indexed(resolver: ContentResolver, since: Long): List<String>? {
+    @Suppress("DEPRECATION")
+    val data = FileColumns.DATA
+    val how = Bundle().apply {
+        putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${FileColumns.DATE_MODIFIED} >= ? AND ${FileColumns.MIME_TYPE} IS NOT NULL")
+        putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf((since / 1000).toString()))
+        putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "${FileColumns.DATE_MODIFIED} DESC")
+        putInt(ContentResolver.QUERY_ARG_LIMIT, 2 * MOST_RECENT)
+    }
+    return try {
+        resolver.query(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL), arrayOf(data), how, null)?.use { cursor ->
+            ArrayList<String>().apply { while (cursor.moveToNext()) cursor.getString(0)?.let { add(it) } }
+        }
+    } catch (_: RuntimeException) {
+        null
+    }
+}
+
+// Looked at once for "Used space", large files and duplicates
+class Scan(val files: List<Item>, val folders: List<Pair<Item, Long>>, val kinds: Map<Kind, Long>)
+
+private const val MOST_LARGE = 200
+
+suspend fun scan(place: Place, top: List<String>, onCount: (Int) -> Unit): Scan {
+    val files = ArrayList<Item>()
+    val folders = ArrayList<Pair<Item, Long>>()
+
+    suspend fun add(folder: String): Long {
+        coroutineContext.ensureActive()
+        val items = try {
+            place.list(folder)
+        } catch (_: IOException) {
+            return 0
+        } catch (_: SecurityException) {
+            return 0
+        }
+        var size = 0L
+        for (item in items) {
+            if (item.isLink) continue
+            size += if (item.isFolder) {
+                add(item.path).also { folders += item to it }
+            } else {
+                files += item
+                if (files.size % 500 == 0) onCount(files.size)
+                item.size
+            }
+        }
+        return size
+    }
+    for (folder in top) add(folder)
+    val kinds = files.groupingBy { kindOf(it.name) }.fold(0L) { sum, item -> sum + item.size }
+    return Scan(files, folders.sortedByDescending { it.second }.take(MOST_LARGE), kinds)
+}
+
+fun Scan.largest() = files.sortedByDescending { it.size }.take(MOST_LARGE)
+
+private const val SAMPLE = 8 * 1024
+
+// Files that are the same byte for byte, after the one of Gallery. Each group begins with the oldest.
+suspend fun findDuplicates(files: List<Item>, onProgress: (Float) -> Unit = {}): List<List<Item>> {
+    // Only files of the same size have to be read, and most of those only in part
+    val sameSize = files.filter { it.size > 0 }.groupBy { it.size }.values.filter { it.size > 1 }
+    val found = ArrayList<List<Item>>()
+    sameSize.forEachIndexed { i, group ->
+        onProgress(i.toFloat() / sameSize.size)
+        for (alike in splitBy(group, ::sampleOf)) found += splitBy(alike) { hashOf(it, "SHA-256") }
+    }
+    return found.map { group -> group.sortedWith(compareBy({ it.changed }, { it.path.length }, { it.path })) }.sortedByDescending { it[0].size * (it.size - 1) }
+}
+
+private suspend fun splitBy(items: List<Item>, key: suspend (Item) -> String): List<List<Item>> {
+    val groups = LinkedHashMap<String, ArrayList<Item>>()
+    for (item in items) {
+        coroutineContext.ensureActive()
+        try {
+            groups.getOrPut(key(item)) { ArrayList() } += item
+        } catch (_: IOException) {
+            // Can't be read, so nobody knows
+        }
+    }
+    return groups.values.filter { it.size > 1 }
+}
+
+// The beginning is enough to tell most apart
+private suspend fun sampleOf(item: Item): String = item.place.read(item.path).use { input ->
+    val digest = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(SAMPLE)
+    var length = 0
+    while (length < SAMPLE) {
+        val count = input.read(buffer, length, SAMPLE - length)
+        if (count < 0) break
+        length += count
+    }
+    digest.update(buffer, 0, length)
+    hex(digest)
+}
+
+suspend fun hashOf(item: Item, kind: String): String = item.place.read(item.path).use { input ->
+    val digest = MessageDigest.getInstance(kind)
+    val buffer = ByteArray(128 * 1024)
+    while (true) {
+        coroutineContext.ensureActive()
+        val count = input.read(buffer)
+        if (count < 0) break
+        digest.update(buffer, 0, count)
+    }
+    hex(digest)
+}
+
+fun hex(digest: MessageDigest) = digest.digest().joinToString("") { "%02x".format(it) }
+
+// Android/data and Android/obb: closed even with access to all files
+fun isClosed(path: String, storages: List<String>) = storages.any { storage ->
+    listOf("data", "obb").any { path.startsWith("$storage/Android/$it", ignoreCase = true) && (path.length == "$storage/Android/$it".length || path["$storage/Android/$it".length] == '/') }
+}
+

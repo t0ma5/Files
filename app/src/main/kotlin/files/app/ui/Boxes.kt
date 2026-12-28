@@ -1,0 +1,259 @@
+// Questions that lie over the pages
+package files.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import files.app.R
+import files.app.Running
+import files.app.data.ArchiveKind
+import files.app.data.Clash
+import files.app.data.Item
+import files.app.data.Lock
+import files.app.data.Sort
+import files.app.data.exactTime
+import files.app.data.identitiesIn
+import files.app.data.lockOf
+import files.app.data.passwordIdentity
+import files.app.data.problemWith
+import files.app.data.recipientsIn
+import files.app.data.sizeText
+import files.app.data.splitName
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+// Enough to make guessing slow, not so much that people write it down
+const val SHORTEST_PASSWORD = 8
+
+@Composable
+fun Boxes(shell: Shell) {
+    val close = { shell.ask = null }
+    when (val ask = shell.ask) {
+        null -> Unit
+        is Ask.NewFolder -> NameBox(R.string.new_folder, "", R.string.make, close) { shell.make(ask.spot, it, true) }
+        is Ask.NewFile -> NameBox(R.string.new_file, "", R.string.make, close) { shell.make(ask.spot, it, false) }
+        is Ask.Rename -> NameBox(R.string.rename, ask.item.name, R.string.rename, close) { if (it != ask.item.name) shell.rename(ask.item, it) }
+        is Ask.Delete -> Question(
+            pluralStringResource(R.plurals.delete_title, ask.items.size, ask.items.size), stringResource(R.string.delete_note), stringResource(R.string.delete), close,
+            {
+                close()
+                shell.deleteForGood(ask.items)
+            },
+            danger = true,
+        )
+        is Ask.Compress -> CompressBox(shell, ask.items, close)
+        is Ask.Encrypt -> EncryptBox(shell, ask.items, close)
+        is Ask.Decrypt -> DecryptBox(shell, ask, close)
+        is Ask.ArchivePassword -> {
+            var password by remember(ask) { mutableStateOf("") }
+            val done = {
+                if (password.isNotEmpty()) {
+                    close()
+                    ask.onPassword(password)
+                }
+            }
+            Question(ask.item.place.let { if (it is files.app.data.ArchivePlace) it.title else ask.item.name }, stringResource(R.string.archive_locked), stringResource(R.string.open), close, done) {
+                SecretField(password, { password = it }, stringResource(R.string.password), if (ask.isWrong) stringResource(R.string.password_wrong) else null, done)
+            }
+        }
+        is Ask.HideAway -> Question(
+            pluralStringResource(R.plurals.lock_title, ask.items.size, ask.items.size), stringResource(R.string.lock_note), stringResource(R.string.lock_away), close,
+            {
+                close()
+                shell.hideAway(ask.items)
+            },
+        )
+        Ask.Sorting -> SortBox(shell, close)
+    }
+    // A question of a running job goes last, so it lies on top
+    shell.app.jobs.running.firstOrNull { it.question != null }?.let { ClashBox(it) }
+}
+
+@Composable
+fun NameBox(title: Int, first: String, action: Int, onClose: () -> Unit, onName: (String) -> Unit) {
+    var name by remember { mutableStateOf(first) }
+    var isChecked by remember { mutableStateOf(false) }
+    val problem = problemWith(name.trim())
+    val done = {
+        isChecked = true
+        if (problem == null) {
+            onClose()
+            onName(name.trim())
+        }
+    }
+    Question(stringResource(title), null, stringResource(action), onClose, done) {
+        LineField(name, { name = it }, stringResource(R.string.name), problem = if (problem != null && (isChecked || name.isNotBlank())) stringResource(problem) else null, onDone = done)
+    }
+}
+
+// Password managers may fill it in, and nobody beside the user can read it
+@Composable
+fun SecretField(value: String, onChange: (String) -> Unit, label: String, problem: String? = null, onDone: () -> Unit = {}) {
+    var isShown by remember { mutableStateOf(false) }
+    LineField(
+        value, onChange, label, problem = problem, keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), onDone = onDone, isSecret = !isShown,
+    )
+    CheckRow(stringResource(R.string.show_password), isShown) { isShown = it }
+}
+
+@Composable
+fun CheckRow(text: String, isOn: Boolean, onChange: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().toggleable(isOn, role = Role.Checkbox, onValueChange = onChange).heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    Square(isOn)
+    Text(text, Modifier.weight(1f), MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+private fun OneOf(text: String, isChosen: Boolean, onChoose: () -> Unit) = Row(
+    Modifier.fillMaxWidth().selectable(isChosen, role = Role.RadioButton, onClick = onChoose).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    Text(text + if (isChosen) "  •" else "", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+}
+
+@Composable
+private fun SortBox(shell: Shell, onClose: () -> Unit) {
+    val settings = shell.app.settings
+    ActionBox(stringResource(R.string.sort_by), null, onClose, listOf(Action(stringResource(R.string.close), strong = true, onClick = onClose))) {
+        for ((sort, name) in listOf(Sort.NAME to R.string.name, Sort.NEWEST to R.string.newest_first, Sort.LARGEST to R.string.largest_first, Sort.KIND to R.string.kind)) {
+            OneOf(stringResource(name), settings.sorting == sort) { settings.sort = sort.name }
+        }
+    }
+}
+
+@Composable
+private fun ClashBox(job: Running) {
+    val question = job.question ?: return
+    var forAll by remember { mutableStateOf(false) }
+    val answer = { clash: Clash -> job.answer(clash, forAll) }
+    ActionBox(
+        stringResource(R.string.clash_title, question.item.name), stringResource(if (question.canUndo) R.string.clash_note else R.string.clash_note_no_bin), job::cancel,
+        listOf(
+            Action(stringResource(R.string.stop), onClick = job::cancel),
+            Action(stringResource(R.string.skip)) { answer(Clash.SKIP) },
+            Action(stringResource(R.string.replace), danger = !question.canUndo) { answer(Clash.REPLACE) },
+            Action(stringResource(R.string.keep_both), strong = true) { answer(Clash.KEEP_BOTH) },
+        ),
+    ) {
+        Text(stringResource(R.string.clash_new, about(question.item)), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.clash_old, about(question.old)), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
+        CheckRow(stringResource(R.string.same_for_all), forAll) { forAll = it }
+    }
+}
+
+private fun about(item: Item) = listOfNotNull(if (item.size >= 0) sizeText(item.size) else null, if (item.changed > 0) exactTime(item.changed) else null).joinToString(" · ")
+
+@Composable
+private fun CompressBox(shell: Shell, items: List<Item>, onClose: () -> Unit) {
+    val first = items.first()
+    var name by remember { mutableStateOf(if (items.size == 1) splitName(first.name, first.isFolder).first else first.place.parent(first.path)?.substringAfterLast('/')?.takeIf { it.isNotEmpty() && it != "0" } ?: shell.text(R.string.archive)) }
+    var kind by remember { mutableStateOf(ArchiveKind.ZIP) }
+    var password by remember { mutableStateOf("") }
+    val problem = problemWith(name.trim() + kind.ending).takeIf { name.isNotBlank() } ?: if (name.isBlank()) R.string.name_empty else null
+    val done = {
+        if (problem == null) {
+            onClose()
+            shell.pack(items, name.trim(), kind, password.takeIf { it.isNotEmpty() && kind == ArchiveKind.ZIP })
+        }
+    }
+    Question(stringResource(R.string.compress), null, stringResource(R.string.compress), onClose, done) {
+        LineField(name, { name = it }, stringResource(R.string.name), problem = problem?.let { stringResource(it) }, onDone = done)
+        Tabs(ArchiveKind.entries.map { it to it.ending.removePrefix(".") }, kind) { kind = it }
+        if (kind == ArchiveKind.ZIP) {
+            SecretField(password, { password = it }, stringResource(R.string.password_optional), onDone = done)
+            if (password.isNotEmpty()) Text(stringResource(R.string.zip_note), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun EncryptBox(shell: Shell, items: List<Item>, onClose: () -> Unit) {
+    var isKey by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
+    var key by remember { mutableStateOf("") }
+    var delete by remember { mutableStateOf(false) }
+    var isChecked by remember { mutableStateOf(false) }
+    val problem = if (isKey) R.string.key_wrong.takeIf { recipientsIn(key) == null } else passwordProblem(password, again)
+    val done = {
+        isChecked = true
+        if (problem == null) {
+            onClose()
+            shell.encrypt(items, if (isKey) key else password, isKey, delete)
+        }
+    }
+    Question(pluralStringResource(R.plurals.encrypt_title, items.size, items.size), stringResource(R.string.encrypt_note), stringResource(R.string.encrypt), onClose, done) {
+        Tabs(listOf(false to stringResource(R.string.password), true to stringResource(R.string.key)), isKey) {
+            isKey = it
+            isChecked = false
+        }
+        val shown = if (isChecked && problem != null) stringResource(problem) else null
+        if (isKey) {
+            LineField(key, { key = it }, stringResource(R.string.key_label), placeholder = "age1…", problem = shown, onDone = done)
+        } else {
+            SecretField(password, { password = it }, stringResource(R.string.password))
+            SecretField(again, { again = it }, stringResource(R.string.password_again), shown, done)
+        }
+        if (items.all { it.place.hasBin(it.path) }) CheckRow(stringResource(R.string.delete_original), delete) { delete = it }
+    }
+}
+
+fun passwordProblem(password: String, again: String): Int? = when {
+    password.length < SHORTEST_PASSWORD -> R.string.password_short
+    password != again -> R.string.password_differs
+    else -> null
+}
+
+@Composable
+private fun DecryptBox(shell: Shell, ask: Ask.Decrypt, onClose: () -> Unit) {
+    var secret by remember { mutableStateOf("") }
+    var isChecked by remember { mutableStateOf(false) }
+    val item = ask.item
+    // Password or key: the file says it
+    val lock by androidx.compose.runtime.produceState<Lock?>(null, item) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                item.place.read(item.path).use(::lockOf)
+            } catch (_: IOException) {
+                Lock.NONE
+            }
+        }
+    }
+    if (lock == Lock.NONE) {
+        ActionBox(item.name, stringResource(R.string.not_age), onClose, listOf(Action(stringResource(R.string.close), strong = true, onClick = onClose)))
+        return
+    }
+    val isKey = lock == Lock.KEY
+    val done = {
+        isChecked = true
+        val identities = if (isKey) identitiesIn(secret) else if (secret.isEmpty()) null else passwordIdentity(secret)
+        if (identities != null) {
+            onClose()
+            shell.decrypt(item, identities)
+        }
+    }
+    Question(item.name, stringResource(if (isKey) R.string.decrypt_key_note else R.string.decrypt_note), stringResource(R.string.decrypt), onClose, done) {
+        val problem = if (isChecked && isKey) R.string.secret_wrong else ask.problem.takeIf { !isChecked }
+        SecretField(secret, { secret = it }, stringResource(if (isKey) R.string.secret_label else R.string.password), problem?.let { stringResource(it) }, done)
+    }
+}

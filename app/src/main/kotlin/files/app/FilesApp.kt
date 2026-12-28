@@ -1,0 +1,174 @@
+package files.app
+
+import android.app.Activity
+import android.app.Application
+import android.os.Bundle
+import android.os.Environment
+import android.os.SystemClock
+import android.os.storage.StorageManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
+import files.app.closed.Closed
+import files.app.data.Bin
+import files.app.data.Locked
+import files.app.data.PhonePlace
+import files.app.data.SafPlace
+import files.app.data.Settings
+import files.app.data.Thumbs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+
+// name: null for the storage of the phone itself
+class Storage(val path: String, val name: String?)
+
+// A message at the bottom, also when the page that began the work is gone
+class News(val text: String, val undo: (() -> Unit)?)
+
+open class FilesApp : Application() {
+    // Work that goes on when a page is left
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    lateinit var settings: Settings
+        private set
+    lateinit var phone: PhonePlace
+        private set
+    lateinit var bin: Bin
+        private set
+    lateinit var jobs: Jobs
+        private set
+    lateinit var closed: Closed
+        private set
+    lateinit var locked: Locked
+        private set
+    lateinit var thumbs: Thumbs
+        private set
+
+    // The first one is the phone, the others are SD cards
+    var storages by mutableStateOf<List<Storage>>(emptyList())
+        private set
+    var hasAccess by mutableStateOf(false)
+        private set
+
+    // Goes up when files may have changed, so the pages look again
+    var version by mutableIntStateOf(0)
+        private set
+    val news = Channel<News>(4, BufferOverflow.DROP_OLDEST)
+
+    val main get() = storages.first().path
+    private var safPlaces = emptyMap<String, SafPlace>()
+
+    fun changed() {
+        version++
+    }
+
+    fun tell(text: String, undo: (() -> Unit)? = null) {
+        news.trySend(News(text, undo))
+    }
+
+    // Tests have no such access
+    protected open fun mayAll() = Environment.isExternalStorageManager()
+
+    private fun findStorages(): List<Storage> {
+        val first = Environment.getExternalStorageDirectory().path
+        val cards = getSystemService(StorageManager::class.java).storageVolumes
+            .filter { !it.isPrimary && (it.state == Environment.MEDIA_MOUNTED || it.state == Environment.MEDIA_MOUNTED_READ_ONLY) }
+            .mapNotNull { volume -> volume.directory?.path?.let { Storage(it, volume.getDescription(this)) } }
+        return listOf(Storage(first, null)) + cards.filter { it.path != first }
+    }
+
+    // Folders of other apps that Android still lets this app into
+    fun places(): List<SafPlace> {
+        val allowed = contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri.toString() }.toSet()
+        safPlaces = settings.places.filter { it in allowed }.sorted().associateWith { safPlaces[it] ?: SafPlace(contentResolver, it.toUri(), nameOf(it)) }
+        return safPlaces.values.toList()
+    }
+
+    private fun nameOf(tree: String): String {
+        val uri = tree.toUri()
+        val document = android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, android.provider.DocumentsContract.getTreeDocumentId(uri))
+        val name = try {
+            contentResolver.query(document, arrayOf(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+        } catch (_: RuntimeException) {
+            null
+        }
+        return name?.takeIf { it.isNotBlank() } ?: uri.authority.orEmpty()
+    }
+
+    // After coming back: an SD card may be gone, access may have been given
+    fun lookAgain() {
+        storages = findStorages()
+        hasAccess = mayAll()
+        changed()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        settings = Settings(this)
+        storages = findStorages()
+        val paths = { storages.map { it.path } }
+        phone = PhonePlace(paths)
+        bin = Bin(phone, paths)
+        jobs = Jobs(this, scope)
+        closed = Closed(this, paths)
+        locked = Locked(this, phone) { main }
+        thumbs = Thumbs(this)
+        hasAccess = mayAll()
+        registerActivityLifecycleCallbacks(Leaving())
+        // Copies of files from archives that were opened with another app
+        scope.launch(Dispatchers.IO) { externalCacheDir?.resolve("opened")?.deleteRecursively() }
+        if (hasAccess) scope.launch(Dispatchers.IO) { runCatching { bin.removeOld() } }
+    }
+
+    fun lock() {
+        locked.close()
+        OpenFiles.forgetLocked()
+    }
+
+    // The locked folder closes after a minute outside the app
+    private inner class Leaving : ActivityLifecycleCallbacks {
+        private var shown = 0
+        private var leftAt = 0L
+
+        private val close = object : Runnable {
+            override fun run() {
+                if (shown > 0 || !locked.isOpen) return
+                // Another app is still playing a film out of it, or files are going in
+                if (locked.reading.get() > 0 || jobs.running.isNotEmpty()) again() else lock()
+            }
+        }
+        private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+        private fun again() {
+            handler.removeCallbacks(close)
+            handler.postDelayed(close, LOCK_AFTER)
+        }
+
+        override fun onActivityStarted(activity: Activity) {
+            // Handlers stand still while the phone sleeps, so the clock is asked too
+            if (shown++ == 0 && leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > LOCK_AFTER && locked.reading.get() == 0 && jobs.running.isEmpty()) lock()
+        }
+
+        override fun onActivityStopped(activity: Activity) {
+            if (--shown == 0) {
+                leftAt = SystemClock.elapsedRealtime()
+                again()
+            }
+        }
+
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+        override fun onActivityResumed(activity: Activity) = Unit
+        override fun onActivityPaused(activity: Activity) = Unit
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+        override fun onActivityDestroyed(activity: Activity) = Unit
+    }
+
+    private companion object {
+        const val LOCK_AFTER = 60_000L
+    }
+}

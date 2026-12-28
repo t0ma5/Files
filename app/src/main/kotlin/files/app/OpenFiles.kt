@@ -1,0 +1,96 @@
+// Gives other apps files that are not simply on the phone: locked ones, and those in closed folders. Only for as long as this app runs.
+package files.app
+
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.net.Uri
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.ParcelFileDescriptor
+import android.os.ProxyFileDescriptorCallback
+import android.os.storage.StorageManager
+import android.provider.OpenableColumns
+import android.system.ErrnoException
+import android.system.OsConstants
+import files.app.data.Locked
+import files.app.data.mimeOf
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+class OpenFiles : ContentProvider() {
+    sealed class Source(val name: String, val size: Long)
+    class LockedSource(val id: String, name: String, size: Long) : Source(name, size)
+    class ClosedSource(val path: String, name: String, size: Long) : Source(name, size)
+
+    override fun onCreate() = true
+    private val app get() = context!!.applicationContext as FilesApp
+    private fun find(uri: Uri) = uri.pathSegments.firstOrNull()?.let { sources[it] }
+
+    override fun getType(uri: Uri): String? = find(uri)?.let { mimeOf(it.name) }
+
+    override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor? {
+        val source = find(uri) ?: return null
+        val columns = projection ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+        return MatrixCursor(columns).apply {
+            addRow(columns.map { if (it == OpenableColumns.DISPLAY_NAME) source.name else if (it == OpenableColumns.SIZE && source.size >= 0) source.size else null })
+        }
+    }
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        val source = find(uri) ?: throw FileNotFoundException("Not open any more")
+        if (mode != "r") throw FileNotFoundException("Can only be read")
+        return try {
+            when (source) {
+                is ClosedSource -> app.closed.place.open(source.path)
+                is LockedSource -> {
+                    val opened = app.locked.openToRead(source.id)
+                    val storage = context!!.getSystemService(StorageManager::class.java)
+                    app.locked.reading.incrementAndGet()
+                    storage.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, Reading(opened), handler)
+                }
+            }
+        } catch (e: IOException) {
+            throw FileNotFoundException(e.message)
+        }
+    }
+
+    private inner class Reading(private val opened: Locked.Opened) : ProxyFileDescriptorCallback() {
+        override fun onGetSize() = opened.size
+
+        override fun onRead(offset: Long, size: Int, data: ByteArray): Int = try {
+            opened.read(offset, size, data)
+        } catch (_: IOException) {
+            throw ErrnoException("read", OsConstants.EIO)
+        }
+
+        override fun onRelease() {
+            opened.close()
+            app.locked.reading.decrementAndGet()
+        }
+    }
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<String>?) = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<String>?) = 0
+
+    companion object {
+        private val sources = ConcurrentHashMap<String, Source>()
+        private val handler by lazy { Handler(HandlerThread("locked files").apply { start() }.looper) }
+
+        fun offer(context: Context, source: Source): Uri {
+            val key = UUID.randomUUID().toString()
+            sources[key] = source
+            return Uri.Builder().scheme("content").authority(context.packageName + ".open").appendPath(key).appendPath(source.name).build()
+        }
+
+        // What is open already can be read to its end
+        fun forgetLocked() {
+            sources.values.removeAll { it is LockedSource }
+        }
+    }
+}

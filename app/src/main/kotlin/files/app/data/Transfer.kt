@@ -1,0 +1,258 @@
+// Copying and moving. No file may be lost:
+// - A copy gets a temporary name, is written to the end and checked, and only then gets its real name.
+// - What is moved to another storage is deleted only after that.
+// - What is replaced goes to the bin.
+package files.app.data
+
+import files.app.R
+import java.io.IOException
+import java.io.InputStream
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+
+enum class Clash { REPLACE, KEEP_BOTH, SKIP }
+
+// The same name is there already. canUndo: what is replaced goes to the bin.
+class Clashing(val item: Item, val old: Item, val canUndo: Boolean)
+class Answer(val clash: Clash, val forAll: Boolean)
+class Failed(val item: Item, val why: Exception)
+
+// What was done, so it can be taken back
+sealed interface Step {
+    class Made(val place: Place, val path: String) : Step
+    class Moved(val place: Place, val from: String, val to: String) : Step
+    class Deleted(val thing: Binned) : Step
+}
+
+class Transfer(
+    private val bin: Bin,
+    private val isMove: Boolean,
+    private val ask: suspend (Clashing) -> Answer,
+    private val report: (Transfer) -> Unit = {},
+) {
+    var files = 0
+        private set
+    var allFiles = 0
+        private set
+    private var bytes = 0L
+    private var allBytes = 0L
+    val part get() = if (allBytes > 0) (bytes.toFloat() / allBytes).coerceIn(0f, 1f) else 0f
+    val failed = ArrayList<Failed>()
+    val steps = ArrayList<Step>()
+
+    // Something was moved to another storage: putting it back would be a new job
+    var canUndo = true
+        private set
+    private var forAll: Clash? = null
+
+    suspend fun run(items: List<Item>, target: Place, folder: String) {
+        for (item in items) count(item, target, folder)
+        val free = target.free(folder)
+        if (free in 0 until allBytes) throw Trouble(R.string.no_space)
+        report(this)
+        for (item in items) take(item, target, folder, isInNew = false)
+    }
+
+    private fun isRename(item: Item, target: Place, folder: String) = isMove && item.place === target && target.isSameStorage(item.path, folder)
+
+    private suspend fun count(item: Item, target: Place, folder: String) {
+        coroutineContext.ensureActive()
+        if (isRename(item, target, folder) || !item.isFolder || item.isLink) {
+            allFiles++
+            if (!isRename(item, target, folder)) allBytes += item.size.coerceAtLeast(0)
+        } else {
+            val inside = try {
+                item.place.list(item.path)
+            } catch (_: IOException) {
+                // Told when its turn comes
+                emptyList()
+            }
+            for (one in inside) count(one, target, folder)
+        }
+    }
+
+    // isInNew: the folder was made by this job, so taking the folder back is enough
+    private suspend fun take(item: Item, target: Place, folder: String, isInNew: Boolean) {
+        coroutineContext.ensureActive()
+        try {
+            if (item.isFolder && !item.isLink && item.place === target && target.isInside(folder, item.path)) throw Trouble(R.string.into_itself)
+            val wanted = target.child(folder, item.name)
+            val old = target.item(wanted)
+            when {
+                old == null -> put(item, target, folder, item.name, null, isInNew)
+                // It is there already
+                item.place === target && target.isSame(item.path, wanted) ->
+                    if (isMove) files++ else put(item, target, folder, target.freeName(folder, item.name, item.isFolder), null, isInNew)
+                old.isFolder && item.isFolder && !old.isLink && !item.isLink -> join(item, target, old)
+                else -> when (decide(item, old)) {
+                    Clash.SKIP -> files++
+                    Clash.KEEP_BOTH -> put(item, target, folder, target.freeName(folder, item.name, item.isFolder), null, isInNew)
+                    Clash.REPLACE -> {
+                        // The old one is a folder that holds the new one
+                        if (item.place === target && target.isInside(item.path, old.path)) throw Trouble(R.string.into_itself)
+                        put(item, target, folder, old.name, old, isInNew)
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            failed += Failed(item, e)
+        } catch (e: SecurityException) {
+            failed += Failed(item, e)
+        }
+        report(this)
+    }
+
+    private suspend fun decide(item: Item, old: Item): Clash {
+        forAll?.let { return it }
+        val answer = ask(Clashing(item, old, old.place.hasBin(old.path)))
+        if (answer.forAll) forAll = answer.clash
+        return answer.clash
+    }
+
+    private suspend fun join(item: Item, target: Place, old: Item) {
+        for (one in item.place.list(item.path)) take(one, target, old.path, isInNew = false)
+        if (isMove) removeIfEmpty(item)
+    }
+
+    private fun removeIfEmpty(folder: Item) {
+        // What failed or was skipped is still in it, and hidden things too: a folder that isn't empty can't be removed
+        if (folder.place.list(folder.path).isEmpty()) {
+            try {
+                folder.place.remove(folder.path)
+                canUndo = false
+            } catch (_: IOException) {
+            }
+        }
+    }
+
+    private suspend fun put(item: Item, target: Place, folder: String, name: String, old: Item?, isInNew: Boolean) {
+        val to = target.child(folder, name)
+        if (isRename(item, target, folder)) {
+            try {
+                // Between the two steps the job must not end
+                withContext(NonCancellable) { inPlaceOf(old) { target.rename(item.path, to) } }
+                steps += Step.Moved(target, item.path, to)
+                files++
+                return
+            } catch (_: OtherStorage) {
+                // Some folders lie elsewhere although they look like a part of the storage
+            }
+        }
+        if (item.isLink) throw Trouble(R.string.no_links)
+        if (item.isFolder) {
+            withContext(NonCancellable) { inPlaceOf(old) { target.makeFolder(to) } }
+            if (!isInNew) steps += Step.Made(target, to)
+            for (one in item.place.list(item.path)) take(one, target, to, isInNew = true)
+            // Last, as each new file in it changes the date
+            if (item.changed > 0) runCatching { target.setTime(to, item.changed) }
+            if (isMove) removeIfEmpty(item)
+            return
+        }
+        putFile(item, target, folder, name, old)
+        if (!isInNew) steps += Step.Made(target, to)
+        files++
+    }
+
+    private suspend fun putFile(item: Item, target: Place, folder: String, name: String, old: Item?) {
+        val to = target.child(folder, name)
+        // Without temporary names the old one stays until the new one is whole, so the new one needs another name
+        val first = when {
+            target.usesParts -> partName()
+            old != null -> target.freeName(folder, name, false)
+            else -> name
+        }
+        val between = target.child(folder, first)
+        val before = bytes
+        var isWhole = false
+        try {
+            // The source first: if it can't be opened, nothing is touched
+            val count = item.place.read(item.path).use { input ->
+                target.write(between, sync = isMove).use { output -> copy(input, output::write) }
+            }
+            // A file that grows meanwhile, such as a log, is copied as it was. One that got shorter is not whole.
+            if (count < item.size) throw Trouble(R.string.not_whole)
+            val written = target.item(between) ?: throw Trouble(R.string.not_whole)
+            if (written.size >= 0 && written.size != count) throw Trouble(R.string.not_whole)
+            if (item.changed > 0) runCatching { target.setTime(between, item.changed) }
+            isWhole = true
+        } finally {
+            if (!isWhole) {
+                bytes = before
+                withContext(NonCancellable) { runCatching { target.remove(between) } }
+            }
+        }
+        withContext(NonCancellable) {
+            try {
+                if (first != name) inPlaceOf(old) { target.rename(between, to) }
+            } catch (e: IOException) {
+                runCatching { target.remove(between) }
+                throw e
+            }
+            if (isMove) removeSource(item)
+        }
+    }
+
+    private suspend fun copy(input: InputStream, write: (ByteArray, Int, Int) -> Unit): Long {
+        val buffer = ByteArray(256 * 1024)
+        var count = 0L
+        while (true) {
+            coroutineContext.ensureActive()
+            val length = input.read(buffer)
+            if (length < 0) return count
+            write(buffer, 0, length)
+            count += length
+            bytes += length
+            report(this)
+        }
+    }
+
+    // The old one goes to the bin. If the new one can't take its place, it comes back.
+    private inline fun inPlaceOf(old: Item?, change: () -> Unit) {
+        if (old == null) return change()
+        if (!old.place.hasBin(old.path)) {
+            old.place.removeAll(old)
+            canUndo = false
+            return change()
+        }
+        val thing = bin.put(old)
+        try {
+            change()
+        } catch (e: IOException) {
+            bin.restore(thing)
+            throw e
+        }
+        steps += Step.Deleted(thing)
+    }
+
+    private fun removeSource(item: Item) {
+        val now = item.place.item(item.path) ?: return
+        canUndo = false
+        // Somebody wrote into it while it was copied
+        if (now.size != item.size || now.changed != item.changed) throw Trouble(R.string.changed_meanwhile)
+        item.place.remove(item.path)
+    }
+}
+
+// Takes back what was done, the last step first. Returns what couldn't be taken back.
+fun undo(steps: List<Step>, bin: Bin): Int {
+    var failed = 0
+    for (step in steps.asReversed()) {
+        try {
+            when (step) {
+                is Step.Made -> step.place.item(step.path)?.let { if (step.place.hasBin(step.path)) bin.put(it) else step.place.removeAll(it) }
+                is Step.Moved -> step.place.rename(step.to, step.from)
+                is Step.Deleted -> bin.restore(step.thing)
+            }
+        } catch (_: IOException) {
+            failed++
+        } catch (_: SecurityException) {
+            failed++
+        }
+    }
+    return failed
+}

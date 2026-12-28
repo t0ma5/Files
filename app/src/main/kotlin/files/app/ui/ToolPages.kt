@@ -1,0 +1,429 @@
+// Details, many names at once, used space, duplicates, the bin
+package files.app.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.graphics.ImageDecoder
+import android.media.MediaMetadataRetriever
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import files.app.R
+import files.app.data.BIN_DAYS
+import files.app.data.Binned
+import files.app.data.Item
+import files.app.data.Kind
+import files.app.data.NewNames
+import files.app.data.PhonePlace
+import files.app.data.exactTime
+import files.app.data.findDuplicates
+import files.app.data.hashOf
+import files.app.data.kindOf
+import files.app.data.largest
+import files.app.data.lengthText
+import files.app.data.newNames
+import files.app.data.problemWithAll
+import files.app.data.scan
+import files.app.data.sizeText
+import files.app.data.walk
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+private fun Fact(name: String, value: String, isCode: Boolean = false) = Column(Modifier.fillMaxWidth().padding(horizontal = SidePadding, vertical = 8.dp), Arrangement.spacedBy(2.dp)) {
+    Text(name, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    if (isCode) Code(value) else Text(value, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+}
+
+@Composable
+fun DetailsPage(shell: Shell, items: List<Item>) {
+    val app = shell.app
+    val one = items.singleOrNull()
+    // Counting goes on while the first numbers are shown
+    var files by remember { mutableIntStateOf(0) }
+    var size by remember { mutableStateOf(0L) }
+    var isCounting by remember { mutableStateOf(true) }
+    LaunchedEffect(items) {
+        withContext(Dispatchers.IO) {
+            var count = 0
+            var sum = 0L
+            suspend fun add(item: Item) {
+                if (item.isFolder) return
+                count++
+                sum += item.size.coerceAtLeast(0)
+                if (count % 200 == 0) {
+                    files = count
+                    size = sum
+                }
+            }
+            for (item in items) if (item.isFolder && !item.isLink) walk(item.place, item.path, hidden = true) { add(it) } else add(item)
+            files = count
+            size = sum
+        }
+        isCounting = false
+    }
+    val more by produceState(emptyList<Pair<Int, String>>(), one) { value = if (one != null && one.place is PhonePlace && !one.isFolder) withContext(Dispatchers.IO) { insideOf(one) } else emptyList() }
+    ToolScreen(stringResource(R.string.details), shell::closePage) {
+        Column(Modifier.page().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 32.dp)) {
+            SelectionContainer {
+                Column {
+                    if (one != null) {
+                        Fact(stringResource(R.string.name), one.name)
+                        Fact(stringResource(R.string.place), one.place.parent(one.path).orEmpty().ifEmpty { titleOf(app, Spot(one.place, "")) }, isCode = true)
+                    }
+                    val dots = if (isCounting) " …" else ""
+                    val exact = if (size >= 1000) stringResource(R.string.size_exact, sizeText(size), String.format(java.util.Locale.ENGLISH, "%,d", size)) else sizeText(size)
+                    Fact(stringResource(R.string.size), exact + dots)
+                    if (one == null || one.isFolder) Fact(stringResource(R.string.contents), pluralStringResource(R.plurals.files, files, files) + dots)
+                    if (one != null && one.changed > 0) Fact(stringResource(R.string.changed), exactTime(one.changed))
+                    for ((name, value) in more) Fact(stringResource(name), value)
+                }
+            }
+            if (one != null && !one.isFolder) Checksums(shell, one)
+        }
+    }
+}
+
+// What is known about a picture, a video or a song
+private fun insideOf(item: Item): List<Pair<Int, String>> {
+    val file = File(item.path)
+    val found = ArrayList<Pair<Int, String>>()
+    try {
+        when (kindOf(item.name)) {
+            Kind.PICTURE -> {
+                // Stops as soon as the size is known, nothing is drawn
+                class Enough : RuntimeException()
+                try {
+                    ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) { _, info, _ ->
+                        found += R.string.measures to "${info.size.width} × ${info.size.height}"
+                        throw Enough()
+                    }
+                } catch (_: Enough) {
+                }
+            }
+            Kind.VIDEO, Kind.MUSIC -> MediaMetadataRetriever().use { media ->
+                media.setDataSource(file.path)
+                fun get(key: Int) = media.extractMetadata(key)?.takeIf { it.isNotBlank() }
+                val width = get(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                val height = get(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                if (width != null && height != null) found += R.string.measures to "$width × $height"
+                get(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { found += R.string.length to lengthText(it) }
+                get(MediaMetadataRetriever.METADATA_KEY_TITLE)?.let { found += R.string.song to it }
+                get(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.let { found += R.string.artist to it }
+                get(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.let { found += R.string.album to it }
+            }
+            else -> Unit
+        }
+    } catch (_: IOException) {
+    } catch (_: RuntimeException) {
+        // A broken file has no details
+    }
+    return found
+}
+
+@Composable
+private fun Checksums(shell: Shell, item: Item) {
+    val kinds = listOf("SHA-256", "SHA-1", "MD5")
+    var sums by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var working by remember { mutableStateOf<Job?>(null) }
+    var other by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
+    Group(R.string.checksums)
+    if (sums.isEmpty()) {
+        Press(stringResource(R.string.work_out), stringResource(if (working == null) R.string.checksums_note else R.string.reading)) {
+            if (working == null) {
+                working = scope.launch {
+                    try {
+                        sums = withContext(Dispatchers.IO) { kinds.associateWith { hashOf(item, it) } }
+                    } catch (e: IOException) {
+                        shell.app.tell(shell.wordsFor(e))
+                    }
+                    working = null
+                }
+            }
+        }
+        return
+    }
+    for (kind in kinds) Press(kind, sums.getValue(kind)) {
+        clipboard.setPrimaryClip(ClipData.newPlainText(kind, sums.getValue(kind)))
+        shell.app.tell(shell.text(R.string.copied_text))
+    }
+    Column(Modifier.padding(horizontal = SidePadding, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
+        LineField(other, { other = it }, stringResource(R.string.compare))
+        val clean = other.filterNot { it.isWhitespace() }.lowercase()
+        if (clean.isNotEmpty()) {
+            val same = sums.entries.find { it.value == clean }
+            Text(if (same != null) stringResource(R.string.same_sum, same.key) else stringResource(R.string.other_sum), color = if (same != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+fun NewNamesPage(shell: Shell, items: List<Item>) {
+    var isNumbered by remember { mutableStateOf(true) }
+    var word by remember { mutableStateOf("") }
+    var first by remember { mutableStateOf("1") }
+    var find by remember { mutableStateOf("") }
+    var by by remember { mutableStateOf("") }
+    val names = newNames(items, if (isNumbered) NewNames.Numbered(word, first.toIntOrNull() ?: 1) else NewNames.Replaced(find, by))
+    val folders = items.map { it.place to it.place.parent(it.path).orEmpty() }.distinct()
+    // Names that are in the folder already and stay
+    val others by produceState(emptyList<String>(), items) {
+        value = withContext(Dispatchers.IO) {
+            val own = items.mapTo(HashSet()) { it.key }
+            folders.flatMap { (place, folder) -> runCatching { place.list(folder) }.getOrDefault(emptyList()) }.filter { it.key !in own }.map { it.name }
+        }
+    }
+    val problem = problemWithAll(names, others)
+    val isSame = names == items.map { it.name }
+    ToolScreen(stringResource(R.string.rename), shell::closePage, {
+        if (problem == null && !isSame) IconAction(R.drawable.ic_check, stringResource(R.string.rename), {
+            shell.closePage()
+            shell.renameAll(items, names)
+        })
+    }) {
+        Column(Modifier.page()) {
+            Tabs(listOf(true to stringResource(R.string.with_numbers), false to stringResource(R.string.find_replace)), isNumbered) { isNumbered = it }
+            Row(Modifier.padding(horizontal = SidePadding, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
+                if (isNumbered) {
+                    LineField(word, { word = it }, stringResource(R.string.word), Modifier.weight(2f))
+                    LineField(first, { new -> first = new.filter { it.isDigit() }.take(6) }, stringResource(R.string.from_number), Modifier.weight(1f), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done))
+                } else {
+                    LineField(find, { find = it }, stringResource(R.string.find), Modifier.weight(1f))
+                    LineField(by, { by = it }, stringResource(R.string.replace_by), Modifier.weight(1f))
+                }
+            }
+            if (problem != null && !isSame) Text(stringResource(problem), Modifier.padding(horizontal = SidePadding), MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            LazyColumn(Modifier.weight(1f)) {
+                items(items.zip(names), { it.first.key }) { (item, name) ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = SidePadding)) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(name, Modifier.padding(top = 10.dp), MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+                        Text(item.name, Modifier.padding(bottom = 10.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Looked through once, for both pages
+@Composable
+private fun scanned(shell: Shell): Int {
+    var count by remember { mutableIntStateOf(0) }
+    val app = shell.app
+    LaunchedEffect(app.version) { shell.scan = withContext(Dispatchers.IO) { scan(app.phone, app.storages.map { it.path }) { count = it } } }
+    return count
+}
+
+@Composable
+fun SpacePage(shell: Shell) {
+    val app = shell.app
+    val count = scanned(shell)
+    val found = shell.scan
+    var tab by remember { mutableIntStateOf(0) }
+    var chosen by remember { mutableStateOf<Set<String>>(emptySet()) }
+    ToolScreen(stringResource(R.string.used_space), shell::closePage, { DeleteChosen(shell, found?.files.orEmpty(), chosen) { chosen = emptySet() } }) {
+        Tabs(listOf(0 to stringResource(R.string.kinds), 1 to stringResource(R.string.large_files), 2 to stringResource(R.string.large_folders)), tab) { tab = it }
+        JobRows(app)
+        when {
+            tab == 0 -> Column(Modifier.page().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 32.dp)) {
+                for (storage in app.storages) {
+                    val file = File(storage.path)
+                    val all = file.totalSpace
+                    val used = all - file.usableSpace
+                    Column(Modifier.padding(horizontal = SidePadding, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
+                        Text(storage.name ?: stringResource(R.string.phone), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+                        Part(if (all > 0) used.toFloat() / all else 0f)
+                        Text(stringResource(R.string.used_of, sizeText(used), sizeText(all)), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Group(R.string.files_by_kind)
+                if (found == null) {
+                    Text(stringResource(R.string.looked_at, count), Modifier.padding(horizontal = SidePadding, vertical = 12.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    val most = found.kinds.values.maxOrNull() ?: 1
+                    for ((kind, size) in found.kinds.entries.sortedByDescending { it.value }) {
+                        Column(Modifier.padding(horizontal = SidePadding, vertical = 10.dp), Arrangement.spacedBy(8.dp)) {
+                            Row {
+                                Text(stringResource(kind.text), Modifier.weight(1f), MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+                                Text(sizeText(size), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Part(size.toFloat() / most.coerceAtLeast(1))
+                        }
+                    }
+                    Text(stringResource(R.string.space_note), Modifier.padding(horizontal = SidePadding, vertical = 12.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    Press(stringResource(R.string.duplicates), stringResource(R.string.duplicates_note)) { shell.show(Page.Duplicates) }
+                }
+            }
+            found == null -> Waiting(stringResource(R.string.looking))
+            tab == 1 -> {
+                val rows = remember(found) { found.largest().map { Shown.One(it, it.place.parent(it.path)?.substringAfterLast('/'), sizeText(it.size)) } }
+                if (rows.isEmpty()) Empty(stringResource(R.string.folder_empty)) else FileList(app, rows, rememberLazyListState(), chosen, { chosen = it }) { shell.open(it, null) }
+            }
+            else -> {
+                val rows = remember(found) { found.folders.map { (folder, size) -> Shown.One(folder, folder.place.parent(folder.path)?.substringAfterLast('/')?.takeIf { it != "0" }.orEmpty(), sizeText(size)) } }
+                if (rows.isEmpty()) Empty(stringResource(R.string.folder_empty)) else FileList(app, rows, rememberLazyListState(), null, {}) { shell.show(Page.Details(listOf(it))) }
+            }
+        }
+    }
+}
+
+// A thin line that is filled in part
+@Composable
+private fun Part(part: Float) = Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outlineVariant)) {
+    Box(Modifier.fillMaxWidth(part.coerceIn(0f, 1f)).height(2.dp).background(MaterialTheme.colorScheme.onSurface))
+}
+
+@Composable
+private fun DeleteChosen(shell: Shell, files: List<Item>, chosen: Set<String>, onDone: () -> Unit) {
+    if (chosen.isNotEmpty()) IconAction(R.drawable.ic_delete, pluralStringResource(R.plurals.delete_chosen, chosen.size, chosen.size), { shell.delete(files.filter { it.key in chosen }, onDone) })
+}
+
+@Composable
+fun DuplicatesPage(shell: Shell) {
+    val app = shell.app
+    val found = shell.scan
+    var groups by remember { mutableStateOf<List<List<Item>>?>(null) }
+    var part by remember { mutableFloatStateOf(0f) }
+    var chosen by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(found) { if (found != null) groups = withContext(Dispatchers.IO) { findDuplicates(found.files) { part = it } } }
+    val now = groups
+    ToolScreen(stringResource(R.string.duplicates), shell::closePage, {
+        if (!now.isNullOrEmpty()) {
+            MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) {
+                listOfNotNull(
+                    // One of each group always stays
+                    Choice(R.string.select_newer) { chosen = now.flatMap { it.drop(1) }.mapTo(HashSet()) { it.key } },
+                    if (chosen.isNotEmpty()) Choice(R.string.select_none) { chosen = emptySet() } else null,
+                )
+            }
+        }
+        DeleteChosen(shell, now.orEmpty().flatten(), chosen) {
+            groups = now.orEmpty().map { group -> group.filter { it.key !in chosen } }.filter { it.size > 1 }
+            chosen = emptySet()
+        }
+    }) {
+        when {
+            now == null -> Waiting(stringResource(R.string.compared, (part * 100).toInt()))
+            now.isEmpty() -> Empty(stringResource(R.string.no_duplicates))
+            else -> {
+                val rows = now.flatMapIndexed { i, group ->
+                    listOf(Shown.Head(stringResource(R.string.duplicate_group, i + 1, group.size, sizeText(group[0].size)))) + group.map { Shown.One(it, it.place.parent(it.path)?.removePrefix(app.main)?.trim('/').orEmpty().ifEmpty { shell.text(R.string.phone) }) }
+                }
+                // The last one of a group can't be chosen, or all of them would be gone
+                FileList(app, rows, rememberLazyListState(), chosen, { new ->
+                    val whole = now.filter { group -> group.all { it.key in new } }
+                    if (whole.isNotEmpty()) app.tell(shell.text(R.string.one_stays))
+                    chosen = new - whole.map { it[0].key }.toSet()
+                }) { shell.open(it, null) }
+            }
+        }
+    }
+}
+
+@Composable
+fun BinPage(shell: Shell) {
+    val app = shell.app
+    var things by remember { mutableStateOf<List<Binned>?>(null) }
+    var chosen by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var asks by remember { mutableStateOf<List<Binned>?>(null) }
+    LaunchedEffect(app.version) { things = withContext(Dispatchers.IO) { app.bin.list() } }
+    val now = things.orEmpty()
+    val picked = now.filter { it.item.key in chosen }
+    BackHandler(chosen.isNotEmpty()) { chosen = emptySet() }
+    val restore = { all: List<Binned> ->
+        chosen = emptySet()
+        shell.quickly {
+            var done = 0
+            var error: IOException? = null
+            for (one in all) {
+                try {
+                    app.bin.restore(one)
+                    done++
+                } catch (e: IOException) {
+                    error = e
+                }
+            }
+            val why = error;
+            { app.tell(if (why == null) shell.count(R.plurals.restored, done) else shell.wordsFor(why)) }
+        }
+    }
+    ToolScreen(if (chosen.isEmpty()) stringResource(R.string.bin) else pluralStringResource(R.plurals.selected, chosen.size, chosen.size), { if (chosen.isNotEmpty()) chosen = emptySet() else shell.closePage() }, {
+        if (picked.isNotEmpty()) {
+            IconAction(R.drawable.ic_restore, stringResource(R.string.restore), { restore(picked) })
+            IconAction(R.drawable.ic_delete, stringResource(R.string.delete_for_good), { asks = picked })
+        } else if (now.isNotEmpty()) {
+            MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) {
+                listOf(Choice(R.string.select_all) { chosen = now.mapTo(HashSet()) { it.item.key } }, Choice(R.string.empty_bin) { asks = now })
+            }
+        }
+    }) {
+        JobRows(app)
+        when {
+            things == null -> Waiting()
+            now.isEmpty() -> Empty(stringResource(R.string.bin_empty))
+            else -> {
+                Text(stringResource(R.string.bin_note, BIN_DAYS), Modifier.padding(horizontal = SidePadding).padding(bottom = 12.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                val time = System.currentTimeMillis()
+                val rows = now.map { Shown.One(it.item, app.phone.parent(it.from).orEmpty().removePrefix(app.main).trim('/').ifEmpty { stringResource(R.string.phone) }, pluralStringResource(R.plurals.days_left, it.daysLeft(time), it.daysLeft(time))) }
+                // What is in the bin isn't opened, only chosen
+                FileList(app, rows, rememberLazyListState(), chosen, { chosen = it }) { chosen = setOf(it.key) }
+            }
+        }
+    }
+    asks?.let { all ->
+        Question(pluralStringResource(R.plurals.delete_title, all.size, all.size), stringResource(R.string.delete_note), stringResource(R.string.delete), { asks = null }, {
+            asks = null
+            chosen = emptySet()
+            var done = 0
+            app.jobs.start(R.string.deleting, { running ->
+                for (one in all) {
+                    kotlinx.coroutines.currentCoroutineContext().let { if (it[Job]?.isActive == false) throw kotlinx.coroutines.CancellationException() }
+                    app.bin.deleteForGood(one)
+                    done++
+                    running.tell(done.toFloat() / all.size, shell.text(R.string.deleting_of, done, all.size))
+                }
+            }) { error -> app.tell(if (error is IOException) shell.wordsFor(error) else shell.count(R.plurals.deleted, done)) }
+        }, danger = true)
+    }
+}

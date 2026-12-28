@@ -1,0 +1,459 @@
+// Which page is shown, and the first one with its lists
+package files.app.ui
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.ManagedActivityResultLauncher
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import files.app.FilesApp
+import files.app.R
+import files.app.closed.ClosedPlace
+import files.app.data.ArchivePlace
+import files.app.data.Item
+import files.app.data.Kind
+import files.app.data.PhonePlace
+import files.app.data.SafPlace
+import files.app.data.SearchFor
+import files.app.data.dayOf
+import files.app.data.dayText
+import files.app.data.isArchive
+import files.app.data.isClosed
+import files.app.data.recent
+import files.app.data.search
+import files.app.data.hidesArchive
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+// Something covers it: a screen reader must not read it
+fun Modifier.quietIf(isCovered: Boolean) = if (isCovered) clearAndSetSemantics { } else this
+
+// Around everything: messages, questions, and the pages that cover the lists
+@Composable
+fun Frame(app: FilesApp, shell: Shell, content: @Composable () -> Unit) {
+    val messages = rememberMessages()
+    LaunchedEffect(messages) { for (news in app.news) messages.show(news.text, news.undo) }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().quietIf(shell.pages.isNotEmpty())) { content() }
+            shell.pages.forEachIndexed { i, page ->
+                // Touches where the page has nothing must not reach what is under it
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) { }.quietIf(i < shell.pages.lastIndex)) { PageOf(shell, page) }
+            }
+            Boxes(shell)
+            MessageBar(messages, Modifier.align(Alignment.BottomCenter))
+        }
+    }
+}
+
+@Composable
+private fun PageOf(shell: Shell, page: Page) = when (page) {
+    is Page.Text -> TextPage(shell, page.item, shell::closePage)
+    is Page.Details -> DetailsPage(shell, page.items)
+    is Page.Choose -> ChoosePage(shell, stringResource(page.title), stringResource(page.action), page.start, shell::closePage, page.onChoose)
+    is Page.NewNamesOf -> NewNamesPage(shell, page.items)
+    Page.Space -> SpacePage(shell)
+    Page.Duplicates -> DuplicatesPage(shell)
+    Page.Bin -> BinPage(shell)
+    Page.Locked -> LockedPage(shell)
+    Page.Settings -> SettingsPage(shell)
+}
+
+@Composable
+fun rememberShell(app: FilesApp): Shell {
+    val activity = LocalActivity.current!!
+    val resources = LocalResources.current
+    return remember(app) { Shell(app, activity, resources) }
+}
+
+@Composable
+fun FilesScreens(app: FilesApp, start: String?, onStarted: () -> Unit) {
+    val shell = rememberShell(app)
+    Frame(app, shell) { if (app.hasAccess) Browse(shell, start, onStarted) else AskAccess(shell) }
+}
+
+@Composable
+fun AskAccess(shell: Shell) = Column(Modifier.fillMaxSize().statusBarsPadding().padding(SidePadding), Arrangement.spacedBy(24.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+    Text(stringResource(R.string.access_note), Modifier.widthIn(max = 320.dp), MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+    LineButton(stringResource(R.string.give_access), shell::askForAccess, strong = true)
+}
+
+private enum class Tab { FOLDERS, RECENT }
+
+@Composable
+private fun Browse(shell: Shell, start: String?, onStarted: () -> Unit) {
+    val app = shell.app
+    // After Android ended the app the same folder is open again
+    var kept by rememberSaveable { mutableStateOf(app.settings.startFolder) }
+    val panes = remember { mutableStateOf(listOf(Pane(Spot(app.phone, app.main)).apply { if (kept != app.main && File(kept).isDirectory && app.phone.storageOf(kept) != null) open(Spot(app.phone, kept)) })) }
+    var active by remember { mutableStateOf(0) }
+    val pane = panes.value[active.coerceAtMost(panes.value.lastIndex)]
+    var tab by rememberSaveable { mutableStateOf(Tab.FOLDERS) }
+    var words by rememberSaveable { mutableStateOf<String?>(null) }
+    var isSelecting by remember { mutableStateOf(false) }
+    // What the open list shows, for "Select all"
+    var shown by remember { mutableStateOf<List<Item>>(emptyList()) }
+    val here = pane.here
+    LaunchedEffect(here) { if (here.place is PhonePlace) kept = here.path }
+    LaunchedEffect(start) {
+        if (start != null) {
+            words = null
+            tab = Tab.FOLDERS
+            while (shell.pages.isNotEmpty()) shell.closePage()
+            if (File(start).isDirectory && app.phone.storageOf(start) != null) pane.open(Spot(app.phone, start)) else app.tell(shell.text(R.string.folder_gone))
+            onStarted()
+        }
+    }
+    val chosen = shown.filter { it.key in pane.chosen }
+    val selecting = isSelecting || pane.chosen.isNotEmpty()
+    val clear = {
+        pane.chosen = emptySet()
+        isSelecting = false
+    }
+    LaunchedEffect(here, tab, words == null, active) { isSelecting = false }
+    val isHome = pane.trail.size == 1
+    val hasTwo = panes.value.size > 1
+    BackHandler(selecting || words != null || !isHome || tab != Tab.FOLDERS || hasTwo) {
+        when {
+            selecting -> clear()
+            words != null -> words = null
+            pane.back() -> Unit
+            tab != Tab.FOLDERS -> tab = Tab.FOLDERS
+            hasTwo -> {
+                panes.value = panes.value.take(1)
+                active = 0
+            }
+        }
+    }
+    val addPlace = rememberAddPlace(shell)
+    Column(Modifier.fillMaxSize().statusBarsPadding().besideCutout()) {
+        when {
+            selecting -> ChosenRow(shell, chosen, shown, pane, panes.value.getOrNull(1 - active)?.takeIf { hasTwo }, clear)
+            words != null -> SearchRow(words.orEmpty(), { words = it }, stringResource(R.string.search), stringResource(R.string.close_search)) { words = null }
+            else -> Top(shell, pane, isHome, tab == Tab.RECENT, { words = "" }, { isSelecting = true }, addPlace, hasTwo) {
+                if (hasTwo) {
+                    panes.value = listOf(pane)
+                    active = 0
+                } else {
+                    panes.value = panes.value + Pane(Spot(app.phone, app.main)).apply { if (here != Spot(app.phone, app.main) && here.place !is ArchivePlace) open(here) }
+                    active = 1
+                    tab = Tab.FOLDERS
+                }
+            }
+        }
+        JobRows(app)
+        when {
+            words != null -> SearchBody(shell, pane, words.orEmpty()) { shown = it }
+            hasTwo -> TwoFolders(shell, panes.value, active, isSelecting, { active = it }) { shown = it }
+            else -> {
+                if (isHome && !selecting) Tabs(listOf(Tab.FOLDERS to stringResource(R.string.folders), Tab.RECENT to stringResource(R.string.recent)), tab) {
+                    pane.chosen = emptySet()
+                    tab = it
+                }
+                if (isHome && tab == Tab.RECENT) RecentBody(shell, pane) { shown = it } else OneFolder(shell, pane, isSelecting) { shown = it }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.OneFolder(shell: Shell, pane: Pane, isSelecting: Boolean, onRows: (List<Item>) -> Unit) {
+    if (pane.trail.size > 1) PathRow(shell.app, pane.here, pane::upTo)
+    Box(Modifier.weight(1f)) { FolderBody(shell, pane, pane.here, isSelecting, onRows) }
+}
+
+// Upright one of them, on its side both
+@Composable
+private fun ColumnScope.TwoFolders(shell: Shell, panes: List<Pane>, active: Int, isSelecting: Boolean, onActive: (Int) -> Unit, onRows: (List<Item>) -> Unit) = BoxWithConstraints(Modifier.weight(1f)) {
+    if (maxWidth < 600.dp) {
+        Column {
+            Tabs(panes.indices.map { it to titleOf(shell.app, panes[it].here) }, active, onActive)
+            val pane = panes[active]
+            PathRow(shell.app, pane.here, pane::upTo)
+            // The two may show the same folder, and still are two lists
+            androidx.compose.runtime.key(active) { FolderBody(shell, pane, pane.here, isSelecting, onRows) }
+        }
+    } else {
+        Row(Modifier.fillMaxSize()) {
+            panes.forEachIndexed { i, pane ->
+                if (i > 0) VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                // A touch anywhere in it makes it the one that search, plus and menu are for
+                Column(Modifier.weight(1f).fillMaxHeight().activeOnTouch { onActive(i) }) {
+                    Box(Modifier.clickable { onActive(i) }.heightIn(min = 40.dp).padding(horizontal = SidePadding), Alignment.CenterStart) {
+                        Caps(titleOf(shell.app, pane.here), color = if (i == active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    PathRow(shell.app, pane.here) {
+                        onActive(i)
+                        pane.upTo(it)
+                    }
+                    var rows by remember { mutableStateOf<List<Item>>(emptyList()) }
+                    LaunchedEffect(active, rows) { if (active == i) onRows(rows) }
+                    FolderBody(shell, pane, pane.here, isSelecting && i == active) { rows = it }
+                }
+            }
+        }
+    }
+}
+
+private fun Modifier.activeOnTouch(onTouch: () -> Unit) = pointerInput(onTouch) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Press) onTouch()
+        }
+    }
+}
+
+@Composable
+private fun rememberAddPlace(shell: Shell): ManagedActivityResultLauncher<Uri?, Uri?> = rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
+    if (uri != null) {
+        val app = shell.app
+        try {
+            app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            app.settings.places = app.settings.places + uri.toString()
+        } catch (_: SecurityException) {
+            app.tell(shell.text(R.string.not_allowed))
+        }
+    }
+}
+
+@Composable
+private fun Top(
+    shell: Shell, pane: Pane, isHome: Boolean, isRecent: Boolean, onSearch: () -> Unit, onSelect: () -> Unit,
+    addPlace: ManagedActivityResultLauncher<Uri?, Uri?>, hasTwo: Boolean, onSecond: () -> Unit,
+) {
+    val app = shell.app
+    val here = pane.here
+    val real = realSpot(app, here)
+    val icons: @Composable RowScope.() -> Unit = {
+        IconAction(R.drawable.ic_search, stringResource(R.string.search), onSearch)
+        val canMake = !isRecent && real.place.canChange(real.path) && (real.place !is ClosedPlace || app.closed.isOpen)
+        if (canMake) {
+            MenuAction(R.drawable.ic_add, stringResource(R.string.new_thing)) {
+                listOfNotNull(
+                    Choice(R.string.new_folder) { shell.ask = Ask.NewFolder(real) },
+                    Choice(R.string.new_file) { shell.ask = Ask.NewFile(real) },
+                    if (isHome) Choice(R.string.add_place) {
+                        try {
+                            addPlace.launch(null)
+                        } catch (_: ActivityNotFoundException) {
+                            app.tell(shell.text(R.string.no_app))
+                        }
+                    } else null,
+                )
+            }
+        }
+        MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) {
+            listOfNotNull(
+                Choice(R.string.select, action = onSelect),
+                if (isRecent) null else Choice(R.string.sort_by) { shell.ask = Ask.Sorting },
+                if (isRecent) null else Choice(if (hasTwo) R.string.close_second else R.string.second_folder, action = onSecond),
+                (here.place as? ArchivePlace)?.let { archive ->
+                    Choice(R.string.extract_all) {
+                        shell.show(Page.Choose(R.string.extract_to, R.string.extract_here, Spot(app.phone, app.phone.parent(archive.file.path)?.takeIf { app.phone.storageOf(it) != null && "/Android/data/" !in it } ?: app.main)) { to ->
+                            shell.closePage()
+                            shell.takeOut(archive, archive.list("").map { it.path }, "", to, inNewFolder = true)
+                        })
+                    }
+                },
+                (here.place as? SafPlace)?.takeIf { here.path.isEmpty() }?.let { place ->
+                    Choice(R.string.remove_place) {
+                        app.settings.places -= place.tree.toString()
+                        runCatching { app.contentResolver.releasePersistableUriPermission(place.tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+                        while (pane.back()) Unit
+                    }
+                },
+                if (real.place is ClosedPlace && app.closed.isOpen && !isClosed(real.path, app.storages.map { it.path })) Choice(R.string.allow_changes, app.closed.canChangeSystem) { app.closed.canChangeSystem = !app.closed.canChangeSystem } else null,
+                Choice(R.string.used_space) { shell.show(Page.Space) },
+                Choice(R.string.bin) { shell.show(Page.Bin) },
+                Choice(R.string.settings, divider = true) { shell.show(Page.Settings) },
+            )
+        }
+    }
+    if (isHome) {
+        TitleRow(stringResource(R.string.app_name), icons = icons)
+    } else {
+        TopRow {
+            IconAction(R.drawable.ic_back, stringResource(R.string.back), { pane.back() }, Modifier.padding(start = 6.dp))
+            Text(titleOf(app, here), Modifier.weight(1f).padding(start = 6.dp, end = 12.dp).semantics { heading() }, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            icons()
+        }
+    }
+}
+
+// In the place of the title while files are chosen
+@Composable
+private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, pane: Pane, other: Pane?, onClear: () -> Unit) {
+    val app = shell.app
+    val inArchive = chosen.any { it.place is ArchivePlace }
+    SelectionRow(pluralStringResource(R.plurals.selected, chosen.size, chosen.size), stringResource(R.string.cancel), onClear) {
+        if (chosen.isNotEmpty()) {
+            IconAction(R.drawable.ic_copy, stringResource(if (inArchive) R.string.extract else R.string.copy), { shell.chooseAndTransfer(chosen, false, onClear) })
+            if (!inArchive) {
+                IconAction(R.drawable.ic_move, stringResource(R.string.move), { shell.chooseAndTransfer(chosen, true, onClear) })
+                IconAction(R.drawable.ic_share, stringResource(R.string.share), { shell.share(chosen) })
+                IconAction(R.drawable.ic_delete, stringResource(R.string.delete), { shell.delete(chosen, onClear) })
+            }
+        }
+        MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) {
+            val one = chosen.singleOrNull()
+            val isOnPhone = chosen.isNotEmpty() && chosen.all { it.place is PhonePlace }
+            val to = other?.let { realSpot(app, it.here) }?.takeIf { it.place.canChange(it.path) }
+            listOfNotNull(
+                Choice(R.string.select_all) { pane.chosen = shown.mapTo(HashSet()) { it.key } },
+                if (chosen.size == 2) Choice(R.string.select_between) {
+                    val places = chosen.map { shown.indexOf(it) }
+                    pane.chosen = shown.subList(places.min(), places.max() + 1).mapTo(HashSet()) { it.key }
+                } else null,
+                if (to != null && chosen.isNotEmpty()) Choice(R.string.copy_to_other) {
+                    shell.transfer(chosen, false, to)
+                    onClear()
+                } else null,
+                if (to != null && chosen.isNotEmpty() && !inArchive) Choice(R.string.move_to_other) {
+                    shell.transfer(chosen, true, to)
+                    onClear()
+                } else null,
+                if (chosen.isEmpty() || inArchive) null else Choice(R.string.rename) { if (one != null) shell.ask = Ask.Rename(one) else shell.show(Page.NewNamesOf(chosen)) },
+                if (one != null && !one.isFolder && !inArchive) Choice(R.string.open_with) { shell.openWith(one, choose = true) } else null,
+                if (one != null && !one.isFolder && !inArchive && isArchive(one.name)) Choice(R.string.extract) {
+                    onClear()
+                    shell.show(Page.Choose(R.string.extract_to, R.string.extract_here, pane.here) { to ->
+                        shell.closePage()
+                        shell.extractAll(one, to)
+                    })
+                } else null,
+                if (one != null && !one.isFolder && !inArchive && hidesArchive(one.name)) Choice(R.string.look_inside) { shell.openArchive(one, onOpen = pane::open) } else null,
+                if (chosen.isEmpty() || inArchive) null else Choice(R.string.compress) { shell.ask = Ask.Compress(chosen) },
+                if (chosen.isNotEmpty() && !inArchive && chosen.none { it.isFolder }) Choice(R.string.encrypt) { shell.ask = Ask.Encrypt(chosen) } else null,
+                if (isOnPhone) Choice(R.string.lock_away) { if (app.locked.isOpen) shell.ask = Ask.HideAway(chosen) else shell.show(Page.Locked) } else null,
+                if (one != null && one.isFolder && isOnPhone) Choice(R.string.star, one.path in app.settings.stars) { shell.star(one) } else null,
+                if (one != null && one.isFolder && isOnPhone) Choice(R.string.add_to_home) { shell.addToHome(one) } else null,
+                if (chosen.isEmpty()) null else Choice(R.string.details, divider = true) { shell.show(Page.Details(chosen)) },
+            )
+        }
+    }
+}
+
+@Composable
+fun JobRows(app: FilesApp) {
+    for (job in app.jobs.running) JobRow(job.text, (job.part * 1000).toInt(), 1000, stringResource(R.string.cancel), job::cancel)
+}
+
+@Composable
+private fun ColumnScope.RecentBody(shell: Shell, pane: Pane, onRows: (List<Item>) -> Unit) {
+    val app = shell.app
+    val resources = LocalResources.current
+    var files by remember { mutableStateOf<List<Item>?>(null) }
+    LaunchedEffect(app.version) {
+        val since = System.currentTimeMillis() - 30L * 24 * 3600_000
+        files = withContext(Dispatchers.IO) { recent(app.contentResolver, app.phone, app.storages.map { it.path }, since) }
+    }
+    val rows = remember(files) {
+        val rows = ArrayList<Shown>()
+        var day: java.time.LocalDate? = null
+        for (file in files.orEmpty()) {
+            val own = dayOf(file.changed)
+            if (own != day) rows += Shown.Head(dayText(resources, own))
+            day = own
+            // Where it is says more than its size
+            rows += Shown.One(file, app.phone.parent(file.path)!!.let { folder -> if (app.storages.any { it.path == folder }) resources.getString(R.string.phone) else folder.substringAfterLast('/') })
+        }
+        rows
+    }
+    LaunchedEffect(files) { onRows(files.orEmpty()) }
+    val state = rememberLazyListState()
+    Box(Modifier.weight(1f)) {
+        when {
+            files == null -> Waiting()
+            rows.isEmpty() -> Empty(stringResource(R.string.nothing_recent))
+            else -> FileList(app, rows, state, pane.chosen, { pane.chosen = it }) { shell.open(it, pane) }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.SearchBody(shell: Shell, pane: Pane, words: String, onRows: (List<Item>) -> Unit) {
+    val app = shell.app
+    var kind by rememberSaveable { mutableStateOf<Kind?>(null) }
+    var isLarge by rememberSaveable { mutableStateOf(false) }
+    var isNew by rememberSaveable { mutableStateOf(false) }
+    var found by remember { mutableStateOf<List<Item>?>(null) }
+    var isLooking by remember { mutableStateOf(false) }
+    val spot = realSpot(app, pane.here)
+    val wanted = SearchFor(words, kind, if (isLarge) 10_000_000 else 0, if (isNew) System.currentTimeMillis() / 60_000 * 60_000 - 7L * 24 * 3600_000 else 0)
+    LaunchedEffect(words, kind, isLarge, isNew, spot, app.version, app.settings.hidden) {
+        if (wanted.isEmpty) {
+            found = null
+            isLooking = false
+            return@LaunchedEffect
+        }
+        // Not with each letter while somebody types fast
+        delay(150)
+        isLooking = true
+        // On the first page everywhere, in a folder below it
+        val top = if (pane.trail.size == 1) app.storages.map { it.path } else listOf(spot.path)
+        withContext(Dispatchers.IO) { search(spot.place, top, wanted, app.settings.hidden) { withContext(Dispatchers.Main) { found = it } } }
+        isLooking = false
+    }
+    val rows = remember(found) { found.orEmpty().map { Shown.One(it, it.place.parent(it.path)?.substringAfterLast('/')?.takeIf { name -> name.isNotEmpty() && name != "0" }) } }
+    LaunchedEffect(found) { onRows(found.orEmpty()) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            Tabs(listOf<Pair<Kind?, String>>(null to stringResource(R.string.all)) + Kind.entries.filter { it != Kind.OTHER }.map { it to stringResource(it.text) }, kind) { kind = it }
+        }
+        MenuAction(R.drawable.ic_filter, stringResource(R.string.filter)) {
+            listOf(Choice(R.string.only_large, isLarge) { isLarge = !isLarge }, Choice(R.string.only_new, isNew) { isNew = !isNew })
+        }
+    }
+    val state = rememberLazyListState()
+    Box(Modifier.weight(1f)) {
+        when {
+            wanted.isEmpty -> Unit
+            rows.isEmpty() -> if (isLooking || found == null) Waiting(stringResource(R.string.looking)) else Empty(stringResource(R.string.nothing_found))
+            else -> FileList(app, rows, state, pane.chosen, { pane.chosen = it }, words) { shell.open(it, pane) }
+        }
+    }
+}

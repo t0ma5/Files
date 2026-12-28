@@ -1,0 +1,198 @@
+// What is in a folder, and the row with the path
+package files.app.ui
+
+import android.content.Intent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import files.app.FilesApp
+import files.app.R
+import files.app.closed.ClosedPlace
+import files.app.closed.SHIZUKU
+import files.app.data.ArchivePlace
+import files.app.data.Item
+import files.app.data.PhonePlace
+import files.app.data.SafPlace
+import files.app.data.isClosed
+import files.app.data.sizeText
+import files.app.data.sorted
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+// items: null while it is not known. ways: rows that are only on the first page
+class Listing(val items: List<Item>? = null, val error: Exception? = null)
+
+// Android/data is on the phone, but only Shizuku or root can open it
+fun realSpot(app: FilesApp, spot: Spot): Spot = if (spot.place is PhonePlace && isClosed(spot.path, app.storages.map { it.path })) Spot(app.closed.place, spot.path) else spot
+
+@Composable
+fun rememberListing(app: FilesApp, spot: Spot, onlyFolders: Boolean = false): Listing {
+    val settings = app.settings
+    var listing by remember(spot, onlyFolders) { mutableStateOf(Listing()) }
+    LaunchedEffect(spot, app.version, settings.sorting, settings.foldersFirst, settings.hidden, app.closed.isOpen, onlyFolders) {
+        val sort = settings.sorting
+        val foldersFirst = settings.foldersFirst
+        val hidden = settings.hidden
+        listing = withContext(Dispatchers.IO) {
+            try {
+                Listing(sorted(spot.place.list(spot.path).filter { (hidden || !it.name.startsWith(".")) && (!onlyFolders || it.isFolder) }, sort, foldersFirst))
+            } catch (e: IOException) {
+                Listing(error = e)
+            } catch (e: SecurityException) {
+                Listing(error = e)
+            }
+        }
+    }
+    return listing
+}
+
+// Name of a folder for the title
+@Composable
+fun titleOf(app: FilesApp, spot: Spot): String {
+    val storage = app.storages.find { it.path == spot.path }
+    return when {
+        spot.place is PhonePlace && storage != null -> storage.name ?: stringResource(R.string.phone)
+        spot.path.isEmpty() -> (spot.place as? SafPlace)?.title ?: (spot.place as? ArchivePlace)?.title.orEmpty()
+        spot.path == "/" -> stringResource(R.string.system)
+        else -> spot.path.substringAfterLast('/')
+    }
+}
+
+// Each part of the path, from the top
+@Composable
+private fun partsOf(app: FilesApp, spot: Spot): List<Pair<String, Spot>> {
+    val storage = app.storages.filter { spot.path == it.path || spot.path.startsWith(it.path + "/") }.maxByOrNull { it.path.length }
+    val isStorage = storage != null && (spot.place is PhonePlace || spot.place is ClosedPlace)
+    val top = if (isStorage) storage!!.path else if (spot.place is ClosedPlace) "/" else ""
+    val place = if (isStorage) app.phone else spot.place
+    var path = top
+    return listOf(titleOf(app, Spot(place, top)) to Spot(place, top)) + spot.path.removePrefix(top).split('/').filter { it.isNotEmpty() }.map { name ->
+        path = place.child(path, name)
+        name to Spot(place, path)
+    }
+}
+
+@Composable
+fun PathRow(app: FilesApp, spot: Spot, onOpen: (Spot) -> Unit) {
+    val scroll = rememberScrollState()
+    val colors = MaterialTheme.colorScheme
+    LaunchedEffect(spot, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = SidePadding - 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val parts = partsOf(app, spot)
+        parts.forEachIndexed { i, (name, to) ->
+            if (i > 0) Code("/", color = colors.onSurfaceVariant)
+            Box(Modifier.clickable { onOpen(to) }.heightIn(min = 48.dp).padding(horizontal = 6.dp), Alignment.Center) {
+                Code(name, color = if (i == parts.lastIndex) colors.onSurface else colors.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+// The rows above the main folder: cards, folders of other apps, the locked folder, starred folders
+@Composable
+private fun waysOf(shell: Shell, pane: Pane): List<Shown> {
+    val app = shell.app
+    var places by remember { mutableStateOf<List<SafPlace>>(emptyList()) }
+    var hasLocked by remember { mutableStateOf(false) }
+    LaunchedEffect(app.version, app.settings.places) {
+        withContext(Dispatchers.IO) { app.places() to app.locked.exists() }.let {
+            places = it.first
+            hasLocked = it.second
+        }
+    }
+    val rows = ArrayList<Shown>()
+    for (card in app.storages.drop(1)) {
+        rows += Shown.Way(card.path, card.name.orEmpty(), R.drawable.ic_card, freeText(File(card.path))) { pane.open(Spot(app.phone, card.path)) }
+    }
+    for (place in places) rows += Shown.Way(place.id, place.title, R.drawable.ic_place, stringResource(R.string.other_app)) { pane.open(Spot(place, "")) }
+    if (hasLocked) rows += Shown.Way("locked", stringResource(R.string.locked_folder), R.drawable.ic_lock, null) { shell.show(Page.Locked) }
+    if (app.settings.system) rows += Shown.Way("system", stringResource(R.string.system), R.drawable.ic_folder, null) { pane.open(Spot(app.closed.place, "/")) }
+    for (path in app.settings.stars.sorted()) {
+        // Gone, or on a card that is not in the phone
+        if (app.storages.none { path.startsWith(it.path + "/") } || !File(path).isDirectory) continue
+        rows += Shown.Way("star:$path", path.substringAfterLast('/'), R.drawable.ic_star_filled, null) { pane.open(Spot(app.phone, path)) }
+    }
+    return rows
+}
+
+@Composable
+private fun freeText(storage: File): String = stringResource(R.string.free_of, sizeText(storage.usableSpace), sizeText(storage.totalSpace))
+
+@Composable
+fun FolderBody(shell: Shell, pane: Pane, spot: Spot, isSelecting: Boolean, onRows: (List<Item>) -> Unit) {
+    val app = shell.app
+    val real = realSpot(app, spot)
+    if (real.place is ClosedPlace && !app.closed.isOpen) {
+        ClosedPage(app)
+        return
+    }
+    val listing = rememberListing(app, real)
+    val items = listing.items
+    val isHome = pane.trail.size == 1
+    val ways = if (isHome) waysOf(shell, pane) else emptyList()
+    val rows = remember(items, ways) { ways + items.orEmpty().map { Shown.One(it) } }
+    LaunchedEffect(items) {
+        onRows(items.orEmpty())
+        // What is gone is no longer chosen, also when it comes back
+        if (items != null) items.mapTo(HashSet()) { it.key }.let { there -> if (!there.containsAll(pane.chosen)) pane.chosen = pane.chosen.filterTo(HashSet()) { it in there } }
+    }
+    when {
+        listing.error != null -> FailedPage(shell.wordsFor(listing.error), Action(stringResource(R.string.try_again)) { app.lookAgain() })
+        items == null -> Waiting()
+        rows.isEmpty() -> Empty(stringResource(R.string.folder_empty))
+        else -> FileList(app, rows, pane.listOf(spot), pane.chosen, { pane.chosen = it }, isSelecting = isSelecting || pane.chosen.isNotEmpty()) { shell.open(it, pane) }
+    }
+}
+
+// Nothing for the first half second, then one quiet word
+@Composable
+fun Waiting(text: String = stringResource(R.string.loading)) {
+    var isLong by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(500)
+        isLong = true
+    }
+    if (isLong) Empty(text)
+}
+
+@Composable
+private fun ClosedPage(app: FilesApp) {
+    val context = LocalContext.current
+    val problem = app.closed.problem
+    Column(Modifier.page().verticalScroll(rememberScrollState()).padding(SidePadding), Arrangement.spacedBy(20.dp)) {
+        Text(stringResource(R.string.closed_note), style = MaterialTheme.typography.bodyMedium)
+        if (problem != null) Text(stringResource(problem), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LineButton(stringResource(R.string.use_shizuku), app.closed::openWithShizuku, strong = true)
+            LineButton(stringResource(R.string.use_root), app.closed::openWithRoot)
+            val shizuku = remember(problem) { context.packageManager.getLaunchIntentForPackage(SHIZUKU) }
+            if (problem == R.string.shizuku_stopped && shizuku != null) LineButton(stringResource(R.string.open_shizuku), { context.startActivity(shizuku.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
+        }
+        Text(stringResource(R.string.closed_help), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    }
+}

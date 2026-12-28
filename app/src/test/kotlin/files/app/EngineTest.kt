@@ -1,0 +1,544 @@
+package files.app
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import files.app.data.Answer
+import files.app.data.ArchiveKind
+import files.app.data.ArchivePlace
+import files.app.data.Bin
+import files.app.data.Clash
+import files.app.data.Clashing
+import files.app.data.Item
+import files.app.data.Kind
+import files.app.data.Locked
+import files.app.data.NeedsPassword
+import files.app.data.NewNames
+import files.app.data.PhonePlace
+import files.app.data.SearchFor
+import files.app.data.Settings
+import files.app.data.Sort
+import files.app.data.Transfer
+import files.app.data.Trouble
+import files.app.data.bytesOf
+import files.app.data.compareNames
+import files.app.data.compress
+import files.app.data.findDuplicates
+import files.app.data.freeName
+import files.app.data.hashOf
+import files.app.data.identitiesIn
+import files.app.data.kindOf
+import files.app.data.newNames
+import files.app.data.passwordIdentity
+import files.app.data.passwordRecipient
+import files.app.data.problemWith
+import files.app.data.problemWithAll
+import files.app.data.recipientsIn
+import files.app.data.safePath
+import files.app.data.scan
+import files.app.data.seal
+import files.app.data.search
+import files.app.data.sizeText
+import files.app.data.sorted
+import files.app.data.splitName
+import files.app.data.textOf
+import files.app.data.undo
+import files.app.data.unseal
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+private const val DAY = 24 * 3600_000L
+
+// What must never lose a file, with real files in a temporary folder
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = Application::class)
+class EngineTest {
+    @get:Rule
+    val temporary = TemporaryFolder()
+
+    private lateinit var inside: File
+    private lateinit var card: File
+    private lateinit var phone: PhonePlace
+    private lateinit var bin: Bin
+    private var now = System.currentTimeMillis()
+
+    @Before
+    fun before() {
+        inside = temporary.newFolder("phone")
+        card = temporary.newFolder("card")
+        val storages = { listOf(inside.path, card.path) }
+        phone = PhonePlace(storages)
+        bin = Bin(phone, storages) { now }
+        ZipTools.use()
+    }
+
+    private fun item(file: File): Item = phone.item(file.path)!!
+    private fun answer(clash: Clash, forAll: Boolean = false): suspend (Clashing) -> Answer = { Answer(clash, forAll) }
+    private val never: suspend (Clashing) -> Answer = { throw AssertionError("Asked about ${it.item.path}") }
+
+    private fun transfer(isMove: Boolean, items: List<File>, to: File, ask: suspend (Clashing) -> Answer = never) = runBlocking {
+        Transfer(bin, isMove, ask).apply { run(items.map(::item), phone, to.path) }
+    }
+
+    // Everything below a folder, without the bin
+    private fun tree(folder: File) = folder.walkTopDown().onEnter { it.name != ".files-bin" }.filter { it != folder }.map { it.relativeTo(folder).path.replace('\\', '/') + if (it.isFile) "=" + it.readText() else "" }.sorted().toList()
+
+    // Copying and moving
+
+    @Test
+    fun copyKeepsEverything() {
+        val old = inside.with("a/b/one.txt", "1", age = 5 * DAY)
+        inside.with("a/two.txt", "2")
+        val to = File(inside, "to").apply { mkdir() }
+        val done = transfer(false, listOf(File(inside, "a")), to)
+        assertEquals(emptyList<Any>(), done.failed)
+        assertEquals(listOf("a", "a/b", "a/b/one.txt=1", "a/two.txt=2"), tree(to))
+        assertEquals(old.lastModified() / 1000, File(to, "a/b/one.txt").lastModified() / 1000)
+        assertEquals(0, undo(done.steps, bin))
+        assertEquals(emptyList<String>(), tree(to))
+        assertTrue(old.exists())
+    }
+
+    @Test
+    fun copyBesideItselfGetsAnotherName() {
+        val file = inside.with("one.txt")
+        transfer(false, listOf(file), inside)
+        assertEquals(2, inside.list()!!.size)
+        // Moving to where it is does nothing
+        transfer(true, listOf(file), inside)
+        assertEquals(2, inside.list()!!.size)
+    }
+
+    @Test
+    fun moveInsideOneStorageCanBeUndone() {
+        inside.with("a/one.txt")
+        val to = File(inside, "to").apply { mkdir() }
+        val done = transfer(true, listOf(File(inside, "a")), to)
+        assertTrue(done.canUndo)
+        assertEquals(listOf("a", "a/one.txt=a/one.txt"), tree(to))
+        assertEquals(0, undo(done.steps, bin))
+        assertTrue(File(inside, "a/one.txt").exists())
+    }
+
+    @Test
+    fun moveToTheCard() {
+        inside.with("a/b/one.txt", "1")
+        inside.with("a/.hidden", "h")
+        transfer(true, listOf(File(inside, "a")), card)
+        assertFalse(File(inside, "a").exists())
+        assertEquals(listOf("a", "a/.hidden=h", "a/b", "a/b/one.txt=1"), tree(card))
+    }
+
+    @Test
+    fun replacedGoesToTheBinAndComesBack() {
+        val new = inside.with("a/one.txt", "new")
+        val old = inside.with("to/one.txt", "old")
+        for (isMove in listOf(false, true)) {
+            val done = transfer(isMove, listOf(new), old.parentFile!!, answer(Clash.REPLACE))
+            assertEquals("new", old.readText())
+            assertEquals("old", File(bin.list().first().item.path).readText())
+            assertEquals(0, undo(done.steps, bin))
+            assertEquals("old", old.readText())
+            assertEquals("new", new.readText())
+        }
+    }
+
+    @Test
+    fun keepBothAndSkip() {
+        val new = inside.with("a/one.txt", "new")
+        val old = inside.with("to/one.txt", "old")
+        transfer(true, listOf(new), old.parentFile!!, answer(Clash.SKIP))
+        assertEquals("new", new.readText())
+        transfer(true, listOf(new), old.parentFile!!, answer(Clash.KEEP_BOTH))
+        assertFalse(new.exists())
+        assertEquals("old", old.readText())
+        assertEquals(2, old.parentFile!!.list()!!.size)
+    }
+
+    @Test
+    fun foldersAreJoined() {
+        inside.with("a/x/one.txt", "new")
+        inside.with("a/x/two.txt", "new")
+        inside.with("to/x/one.txt", "old")
+        inside.with("to/x/three.txt", "old")
+        var asked = 0
+        transfer(true, listOf(File(inside, "a/x")), File(inside, "to")) {
+            asked++
+            Answer(Clash.SKIP, false)
+        }
+        assertEquals(1, asked)
+        assertEquals(listOf("x", "x/one.txt=old", "x/three.txt=old", "x/two.txt=new"), tree(File(inside, "to")))
+        // What was skipped is still in the old place
+        assertEquals(listOf("x", "x/one.txt=new"), tree(File(inside, "a")))
+    }
+
+    @Test
+    fun oneAnswerForAll() {
+        for (name in listOf("1", "2", "3")) {
+            inside.with("a/$name", "new")
+            inside.with("to/$name", "old")
+        }
+        var asked = 0
+        transfer(false, File(inside, "a").listFiles()!!.toList(), File(inside, "to")) {
+            asked++
+            Answer(Clash.REPLACE, true)
+        }
+        assertEquals(1, asked)
+        assertTrue(File(inside, "to").listFiles()!!.all { it.readText() == "new" })
+    }
+
+    @Test
+    fun notIntoItself() {
+        inside.with("a/b/one.txt")
+        val done = transfer(true, listOf(File(inside, "a")), File(inside, "a/b"))
+        assertEquals(1, done.failed.size)
+        assertTrue(File(inside, "a/b/one.txt").exists())
+        // Replacing the folder that holds it would delete both
+        inside.with("c/c/deep.txt")
+        val inner = transfer(true, listOf(File(inside, "c/c")), inside, answer(Clash.REPLACE))
+        assertEquals(0, inner.steps.size)
+        assertTrue(File(inside, "c/c/deep.txt").exists())
+    }
+
+    @Test
+    fun stoppedMoveLosesNothing() {
+        repeat(5) { inside.with("a/$it.txt", "x".repeat(300_000)) }
+        runBlocking {
+            var reports = 0
+            val transfer = Transfer(bin, true, never) { if (++reports == 6) throw CancellationException("stopped") }
+            try {
+                transfer.run(listOf(item(File(inside, "a"))), phone, card.path)
+                fail("Not stopped")
+            } catch (_: CancellationException) {
+            }
+        }
+        val all = (inside.walk() + card.walk()).filter { it.isFile }.toList()
+        assertEquals((0 until 5).map { "$it.txt" }, all.map { it.name }.sorted())
+        assertTrue(all.all { it.length() == 300_000L })
+    }
+
+    @Test
+    fun linksAreNotFollowed() {
+        val outside = temporary.newFolder("outside").with("keep.txt")
+        val folder = File(inside, "a").apply { mkdir() }
+        Files.createSymbolicLink(File(folder, "link").toPath(), outside.parentFile!!.toPath())
+        val done = transfer(false, listOf(folder), card)
+        assertEquals(1, done.failed.size)
+        val thing = bin.put(item(folder))
+        bin.deleteForGood(thing)
+        assertTrue(outside.exists())
+    }
+
+    // The bin
+
+    @Test
+    fun binGivesBack() {
+        val file = inside.with("a/one.txt")
+        val thing = bin.put(item(file))
+        assertFalse(file.exists())
+        assertEquals(listOf("one.txt"), bin.list().map { it.item.name })
+        // The folder is gone, and is made again
+        File(inside, "a").delete()
+        assertEquals(file.path, bin.restore(thing))
+        assertTrue(bin.list().isEmpty())
+        // Somebody took the name meanwhile
+        val again = bin.put(item(file))
+        inside.with("a/one.txt", "other")
+        assertFalse(file.path == bin.restore(again))
+        assertEquals("other", file.readText())
+    }
+
+    @Test
+    fun binForgetsAfterThirtyDays() {
+        bin.put(item(inside.with("old.txt")))
+        now += 20 * DAY
+        bin.put(item(card.with("new.txt")))
+        assertEquals(listOf(30, 10), bin.list().map { it.daysLeft(now) })
+        now += 11 * DAY
+        bin.removeOld()
+        assertEquals(listOf("new.txt"), bin.list().map { it.item.name })
+    }
+
+    @Test
+    fun binRefusesTheMainFolders() {
+        for (file in listOf(inside, File(inside, "Android").apply { mkdir() })) {
+            try {
+                bin.put(item(file))
+                fail(file.path)
+            } catch (_: Trouble) {
+            }
+            assertTrue(file.exists())
+        }
+        // Its own folder is not shown
+        inside.with("x").let { bin.put(item(it)) }
+        assertEquals(listOf("Android"), phone.list(inside.path).map { it.name })
+    }
+
+    // Names
+
+    @Test
+    fun names() {
+        assertNotNull(problemWith(""))
+        assertNotNull(problemWith("a/b"))
+        assertNotNull(problemWith(".."))
+        assertNotNull(problemWith("ä".repeat(128)))
+        assertNull(problemWith("ä".repeat(127)))
+        assertEquals("backup" to ".tar.gz", splitName("backup.tar.gz"))
+        assertEquals(".nomedia" to "", splitName(".nomedia"))
+        val taken = hashSetOf("a.txt")
+        val free = freeName("a.txt", false) { it in taken }
+        assertTrue(free, free != "a.txt" && free.endsWith(".txt"))
+        assertTrue(freeName("ä".repeat(125) + ".txt", false) { it.length > 120 && it == "ä".repeat(125) + ".txt" }.toByteArray().size <= 255)
+    }
+
+    @Test
+    fun manyNamesAtOnce() {
+        val items = (1..10).map { item(inside.with("IMG_$it.jpg")) }
+        val names = newNames(items, NewNames.Numbered("Lapland", 1))
+        assertEquals("Lapland 01.jpg", names.first())
+        assertEquals("Lapland 10.jpg", names.last())
+        assertNull(problemWithAll(names, listOf("other.jpg")))
+        assertNotNull(problemWithAll(names, listOf("lapland 03.jpg")))
+        assertEquals("photo_1.jpg", newNames(items, NewNames.Replaced("img", "photo")).first())
+        assertNotNull(problemWithAll(listOf("a", "A"), emptyList()))
+    }
+
+    @Test
+    fun orders() {
+        assertEquals(listOf("a1", "a2", "a10", "B"), listOf("a10", "B", "a2", "a1").sortedWith(::compareNames))
+        inside.with("z/x")
+        inside.with("a.txt", "12345", age = DAY)
+        inside.with("b.jpg", "1")
+        val items = phone.list(inside.path)
+        assertEquals(listOf("z", "a.txt", "b.jpg"), sorted(items, Sort.NAME, true).map { it.name })
+        assertEquals(listOf("a.txt", "b.jpg", "z"), sorted(items, Sort.NAME, false).map { it.name })
+        assertEquals(listOf("z", "b.jpg", "a.txt"), sorted(items, Sort.NEWEST, true).map { it.name })
+        assertEquals(listOf("z", "a.txt", "b.jpg"), sorted(items, Sort.LARGEST, true).map { it.name })
+        assertEquals("5 kB", sizeText(5_000))
+        assertEquals("393.0 MB", sizeText(393_000_000))
+    }
+
+    // Looking for things
+
+    @Test
+    fun searching() = runBlocking {
+        inside.with("Documents/Äiti letter.txt")
+        inside.with("Documents/deep/aiti.jpg")
+        inside.with(".hidden/aiti.txt")
+        var found = emptyList<Item>()
+        search(phone, listOf(inside.path), SearchFor("aiti"), false) { found = it }
+        assertEquals(setOf("Äiti letter.txt", "aiti.jpg"), found.map { it.name }.toSet())
+        search(phone, listOf(inside.path), SearchFor("aiti", Kind.PICTURE), true) { found = it }
+        assertEquals(listOf("aiti.jpg"), found.map { it.name })
+        search(phone, listOf(inside.path), SearchFor("aiti"), true) { found = it }
+        assertEquals(3, found.size)
+    }
+
+    @Test
+    fun duplicates() = runBlocking {
+        val same = "x".repeat(200_000)
+        inside.with("a.bin", same, age = 2 * DAY)
+        inside.with("deep/b.bin", same)
+        inside.with("c.bin", "y" + same.drop(1))
+        // Different only in the middle
+        inside.with("d.bin", same.replaceRange(77_000, 77_001, "y"))
+        inside.with("empty1", "")
+        inside.with("empty2", "")
+        val scan = scan(phone, listOf(inside.path)) {}
+        assertEquals(6, scan.files.size)
+        val groups = findDuplicates(scan.files)
+        assertEquals(listOf(listOf("a.bin", "b.bin")), groups.map { group -> group.map { it.name } })
+        assertEquals("900150983cd24fb0d6963f7d28e17f72", hashOf(item(inside.with("abc", "abc")), "MD5"))
+    }
+
+    // Archives
+
+    @Test
+    fun archiveNamesStayInside() {
+        assertNull(safePath("../evil"))
+        assertNull(safePath("a/../../evil"))
+        assertNull(safePath("a\\..\\..\\evil"))
+        assertNull(safePath("/"))
+        assertEquals("etc/passwd", safePath("/etc/passwd"))
+        assertEquals("a/b", safePath("./a//b"))
+        assertFalse(safePath(".files-bin/x")!!.startsWith(".files-bin"))
+    }
+
+    @Test
+    fun archiveIsATree() = runBlocking {
+        val file = File(inside, "a.zip")
+        ZipTools.make(file, "one.txt" to "1", "deep/er/two.txt" to "2", "../evil.txt" to "x", "deep/three.txt" to "3")
+        val archive = ArchivePlace(file, "a.zip", null)
+        archive.open()
+        assertEquals(1, archive.leftOut)
+        assertEquals(setOf("one.txt", "deep"), archive.list("").map { it.name }.toSet())
+        assertEquals("2", archive.read("deep/er/two.txt").use { it.readBytes().decodeToString() })
+        val to = File(inside, "to").apply { mkdir() }
+        archive.extract(listOf("deep"), "", phone, to.path) {}
+        assertEquals(listOf("deep", "deep/er", "deep/er/two.txt=2", "deep/three.txt=3"), tree(to))
+        assertFalse(File(inside, "evil.txt").exists())
+    }
+
+    @Test
+    fun compressAndBack() = runBlocking {
+        inside.with("a/one.txt", "1")
+        inside.with("a/deep/two.txt", "2")
+        val path = compress(listOf(item(File(inside, "a"))), ArchiveKind.ZIP, null, phone, inside.path, "a.zip") {}
+        assertEquals(File(inside, "a.zip").path, path)
+        val archive = ArchivePlace(File(path), "a.zip", null).apply { open() }
+        val to = File(inside, "to").apply { mkdir() }
+        archive.extract(listOf("a"), "", phone, to.path) {}
+        assertEquals(tree(File(inside, "a")), tree(File(to, "a")))
+    }
+
+    @Test
+    fun lockedArchiveAsksForThePassword() = runBlocking {
+        val file = File(inside, "locked.zip")
+        ZipTools.make(file, "one.txt" to "1")
+        val archive = ArchivePlace(file, "locked.zip", null).apply { open() }
+        assertTrue(archive.hasEncrypted)
+        for (password in listOf(null, "wrong")) {
+            archive.password = password
+            try {
+                archive.read("one.txt").use { it.read() }
+                fail("Opened")
+            } catch (e: NeedsPassword) {
+                assertEquals(password != null, e.isWrong)
+            }
+        }
+        archive.password = "secret"
+        assertEquals("1", archive.read("one.txt").use { it.readBytes().decodeToString() })
+    }
+
+    // Encryption
+
+    @Test
+    fun passwordAndBack() = runBlocking {
+        val file = inside.with("one.txt", "hello")
+        val sealed = seal(item(file), passwordRecipient("correct horse"))
+        assertEquals("one.txt.age", File(sealed).name)
+        assertFalse("hello" in File(sealed).readText(Charsets.ISO_8859_1))
+        try {
+            unseal(item(File(sealed)), passwordIdentity("wrong"))
+            fail("Opened")
+        } catch (e: Trouble) {
+            assertEquals(R.string.wrong_key, e.text)
+        }
+        assertEquals(setOf("one.txt", "one.txt.age"), inside.list()!!.toSet())
+        val open = unseal(item(File(sealed)), passwordIdentity("correct horse"))
+        assertEquals("hello", File(open).readText())
+        assertTrue(file.exists() && open != file.path)
+    }
+
+    @Test
+    fun brokenFileIsNotOpened() = runBlocking {
+        val file = inside.with("one.txt", "hello".repeat(50_000))
+        val sealed = File(seal(item(file), passwordRecipient("correct horse")))
+        val bytes = sealed.readBytes()
+        for (bad in listOf(bytes.copyOf(bytes.size - 100), bytes.clone().also { it[it.size / 2] = (it[it.size / 2] + 1).toByte() })) {
+            sealed.writeBytes(bad)
+            try {
+                unseal(item(sealed), passwordIdentity("correct horse"))
+                fail("Opened")
+            } catch (_: IOException) {
+            }
+            assertEquals(2, inside.list()!!.size)
+        }
+    }
+
+    @Test
+    fun keysOfOthers() {
+        assertNull(recipientsIn("nonsense"))
+        assertNull(identitiesIn("age1nonsense"))
+        assertNull(recipientsIn(""))
+    }
+
+    // The locked folder
+
+    @Test
+    fun lockedFolder() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val locked = Locked(context, phone) { inside.path }
+        locked.make("correct horse")
+        assertTrue(locked.isOpen)
+        val text = "secret".repeat(30_000)
+        val file = inside.with("diary.txt", text, age = 3 * DAY)
+        val time = file.lastModified()
+        locked.add(item(file))
+        locked.refresh()
+        assertEquals(listOf("diary.txt"), locked.files.map { it.name })
+        // Neither the name nor the text can be read by others
+        for (one in File(locked.folder).listFiles()!!) assertFalse(one.name, "diary" in one.name || "secretsecret" in one.readText(Charsets.ISO_8859_1) || "diary" in one.readText(Charsets.ISO_8859_1))
+        // Any part of it
+        val opened = locked.openToRead(locked.files[0].id)
+        val part = ByteArray(12)
+        assertEquals(text.length.toLong(), opened.size)
+        assertEquals(12, opened.read(100_002, 12, part))
+        assertEquals(text.substring(100_002, 100_014), part.decodeToString())
+        opened.close()
+
+        locked.changePassword("battery staple")
+        locked.close()
+        assertTrue(locked.files.isEmpty())
+        try {
+            locked.open("correct horse")
+            fail("Opened")
+        } catch (e: Trouble) {
+            assertEquals(R.string.wrong_key, e.text)
+        }
+        assertFalse(locked.isOpen)
+        locked.open("battery staple")
+        val back = locked.takeOut(locked.files[0], card.path)
+        assertEquals(text, File(back).readText())
+        assertEquals(time / 1000, File(back).lastModified() / 1000)
+        locked.refresh()
+        assertTrue(locked.files.isEmpty())
+    }
+
+    // Texts
+
+    @Test
+    fun textStaysAsItWas() {
+        for (bytes in listOf("one\r\ntwo\r\n".toByteArray(), "äö\nü".toByteArray(), byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "x\n".toByteArray(), byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + "ä\r\n".toByteArray(Charsets.UTF_16LE), "ä\n".toByteArray(Charsets.ISO_8859_1))) {
+            val text = textOf(bytes)
+            assertTrue(text.canEdit)
+            assertArrayEquals(bytes, bytesOf(text.text, text))
+        }
+        assertFalse(textOf("a\r\nb\n".toByteArray()).canEdit)
+        assertFalse(textOf(byteArrayOf(0, 1, 2)).canEdit)
+        // Cut in the middle of a letter
+        assertEquals("aä", textOf("aää".toByteArray().copyOf(4), isWhole = false).text)
+        assertEquals(Kind.PICTURE, kindOf("a.JPG"))
+    }
+
+    @Test
+    fun settingsGoToAFileAndBack() {
+        val settings = Settings(ApplicationProvider.getApplicationContext())
+        settings.hidden = true
+        settings.stars = setOf("/storage/emulated/0/DCIM")
+        val text = settings.export()
+        settings.hidden = false
+        settings.stars = emptySet()
+        assertTrue(settings.import(text))
+        assertTrue(settings.hidden)
+        assertEquals(setOf("/storage/emulated/0/DCIM"), settings.stars)
+        for (bad in listOf("", "[]", "{}", "{\"hidden\": 3}")) settings.import(bad)
+        assertTrue(settings.hidden)
+    }
+}

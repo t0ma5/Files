@@ -1,0 +1,280 @@
+# Plan
+
+Files (`files.app`) is a new file manager for Android 11 and up, arm64. It takes its features from Material Files and Fossify File Manager and
+its look from Gallery and NoteSync. English only, dark by default. No internet permission, no Google Play services, no ads, no tracking.
+
+A step is done when its tests are green. Steps 2, 7 and 8 are only done when they were tried on a real phone too: they can lose files. Nothing is
+built, locally or on GitHub, before the owner says so.
+
+**28 December 2026:** only this plan exists. No code yet.
+
+## Decided by the owner, 28 December 2026
+
+- A file manager based on [Material Files](https://github.com/zhanghai/MaterialFiles) and
+  [Fossify File Manager](https://github.com/FossifyOrg/File-Manager), arm64 only.
+- Planned like the other apps: Notes, Contacts, Gallery, Messages. The look is that of the skill `minimalist-dark-design`.
+- The repository is [t0ma5/Files](https://github.com/t0ma5/Files), public. Signed with the same key as the other apps.
+- **No internet.** Cloud and network folders come through other apps that offer them to Android.
+- **`Android/data` and `Android/obb`** open with Shizuku or root.
+- First page: tabs Folders and Recent.
+- Extras: age encryption, two folders at once, duplicates and large files, locked folder.
+
+Taken over from the other apps, not asked again: the name of the package, Android 11 and up, AGPL-3.0, tests and builds on GitHub, and **new code in
+Kotlin and Compose instead of a fork**.
+
+Why not a fork:
+
+- **Material Files** is about 2.2 MB of Kotlin in Views. Its look is in every page, and a large part of the rest is what is left out here: SMB, SFTP,
+  FTP, WebDAV, an FTP server. Its own layer for files exists because it also runs on Android 6. From Android 8 on, `java.nio.file` is part of Android.
+- **Fossify** is small (270 kB of Kotlin), but sits on the shared library Commons, which brings colors, dialogs and file code along.
+
+What is worth having is the knowledge in them: how conflicts, archives, Shizuku and root behave. They are read for that, and named where code
+follows them.
+
+## Proposed, please object
+
+These were not asked. They are the choices with the most effect:
+
+1. **The bin is one of its own**, not Android's. Android's way to ask for it takes only media items, and it has no place for whole folders. The price:
+   a photo deleted in Files is not in the bin of Gallery, and the other way round.
+2. **The locked folder is made of normal `.age` files** with a password, and the fingerprint is only a shortcut. So removing the app or
+   losing the phone's key loses nothing, and Sage opens the files on a computer. See below.
+3. **Shizuku before root.** Both use the same code. Root is only published after somebody tried it on a rooted phone.
+
+## Steps
+
+Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.
+
+0. **Key**: the signing key goes into the secrets of `t0ma5/Files`. They are not there yet. The owner runs the command.
+1. **Look around**: project, look (dark and light), GitHub workflow with the check that the app can't go online, access to all files, folders, path row,
+   sorting, small pictures, hidden files, stars, opening a file in another app, installing an APK, settings with About.
+2. **Change**: select, new folder and file, rename, copy, move, bin with undo, conflicts, progress in the background. **First test on a real phone,
+   with copies of files.**
+3. **Every day**: Recent, search, share, "Save to Files" from other apps, choosing a file for other apps, details with checksums, text editor.
+4. **Archives**: look into ZIP, 7z, tar, RAR and others, take out all or some, make ZIP (also with a password), 7z and tar.
+5. **Places**: SD card, USB drives, folders of other apps (Nextcloud, DAVx5, Termux and others).
+6. **Tools**: two folders at once, many names at once, used space, large files, duplicates.
+7. **Secrets**: age encryption, then the locked folder. **Second test on a real phone.**
+8. **Closed folders**: `Android/data` and `Android/obb` with Shizuku, then root. **Third test on a real phone.**
+9. **Release**: icon, README with pictures, first release for others, as a test version.
+
+After step 3 it can replace the file manager for daily use. A test version for the owner makes sense there already, not only after step 9.
+
+The settings page grows: each setting comes with the step it belongs to.
+
+## Pages
+
+| Page | What is there |
+|---|---|
+| Files | Title row with search, plus and menu. Tabs: Folders, Recent |
+| Folders | Opens in the main folder of the phone. Starred folders first, then folders, then files. Rows: small square picture, name, at the right the date or the number of things in it, below it the size. Long press selects |
+| Inside a folder | Back arrow, name as title. Below it the path as a row that scrolls, each part can be pressed. Back goes one folder up |
+| Recent | What was added or changed in the last 30 days, by day: "Today", "Yesterday". Without hidden files. "Show in folder" in the menu of a file |
+| Search | In the place of the title row. Below the folder that is open, or everywhere. Results come while it is still looking. Filter: kind, size, date |
+| Selecting | Cross, "3 selected", then Copy, Move, Share, Delete. The menu has the rest: Rename, Compress, Encrypt, Details, Star, Add to home screen, Select all, Select range |
+| Choose a folder | The same list with only folders, "Copy here" at the bottom, a plus for a new one. The last three folders first |
+| Two folders | Upright: two names as tabs, one press to change. On its side: next to each other with a thin line. "Copy to the other", "Move to the other", or hold and drag |
+| Archive | Looks like a folder. "Extract all", or select some |
+| Text | The text, search, save. "Save changes?" when leaving. Files over 2 MB can only be read |
+| Details | Place, size, dates, kind. For pictures, videos and music what is known about them. Checksums (MD5, SHA-1, SHA-256) when pressed, with a field to paste one and compare |
+| Used space | Free and used, by kind, the largest files, the largest folders |
+| Duplicates | As in Gallery: groups, the oldest stays, nothing is chosen for the user |
+| Locked folder | Asks who it is first, then a list like any other |
+| Bin | The newest first, with the days that are left. Restore, delete for good, empty |
+| Settings | Folders first, hidden files, small pictures, list or grid, two lines for long names, sorting, start folder, bin (30 days), locked folder, Shizuku and root, light theme, export and import of settings, licences, About |
+
+Main menu: Select, Sort by, Second folder, Used space, Bin, Settings. Places and the locked folder are rows above the main folder, only if there are any.
+
+The square in a row shows the picture for photos, videos, PDFs, music and APKs. For other files it shows the ending in small capitals ("TXT", "ZIP"), for
+folders a line icon. No colors for kinds of files.
+
+A tap on a photo opens Gallery, on a video or song the app that is set for it. Files gets no viewer of its own.
+
+## How the hard parts work
+
+**No file may be lost.** This comes before everything else. Rules for copying and moving (`data/Work.kt`), each with a test:
+
+- A copy gets a temporary name first, is written to the end, its size is checked, then it gets its real name. A copy that was cut off never looks like a whole file.
+- Moving on the same storage is only a change of name. To another storage it is copied, checked, and only then the old one goes.
+- "Replace" puts the old file into the bin. So replacing can be undone too.
+- The source is opened before the target is touched. Material Files can lose a file when it is saved over itself (pull request 1676).
+- Refused with a sentence: a folder into itself, not enough space, a file over 4 GB on a drive with FAT32, a name that the drive doesn't allow.
+- "photo.jpg" to "Photo.jpg" works (pull request 1700 there).
+- Links are never followed while deleting. The link goes, not what it points to.
+- Dates of files stay, also from archives, or Gallery would sort photos wrongly.
+- After moving folders inside folders nothing empty is left behind (Fossify, issue 102).
+- Cancel and errors leave what is done, remove the half file, and say how far it came: "37 copied, 3 not", with "Try again".
+
+**The same name is there already.** One box: Replace, Keep both, Skip, and "The same for all". Folders are joined, and the question comes for the files in them.
+
+**Long work** runs in a foreground service (`dataSync`) with a notification. Android 15 and up stops such services after 6 hours a day. The app
+then says what is done, and goes on when it is opened.
+
+**The bin** is a hidden folder on each storage (`.files-bin`), so deleting is only a change of name and works at once for whole folders. Each entry has a small
+file with the old place and the day. The bin therefore survives removing the app. After 30 days things go, looked at when the app starts. A `.nomedia` file keeps
+the photos in it out of galleries; our Gallery would show them if "Folders hidden by apps" is on, so it needs a small exception.
+Where there is no bin (folders of other apps, `Android/data`, some USB drives) the app asks first: "Delete 3 files for good?"
+
+**Access.** Without "access to all files" a file manager can do almost nothing on Android 11 and up. The first page then has one sentence and one button that opens the right
+page of Android. Gallery already asks for the same access.
+
+**Four kinds of places, one list.** The pages only know `Place`: list, open, write, rename, delete, and what is possible there. Behind it:
+
+| Place | How | Step |
+|---|---|---|
+| Phone and SD card | `java.nio.file` | 1 |
+| Archive, only for reading | libarchive | 4 |
+| Folders of other apps, USB drives | Android's document providers | 5 |
+| Closed folders | A small service with the rights of Shizuku or root | 8 |
+
+It is there from step 1, or steps 4, 5 and 8 would mean writing the list again.
+
+**USB drives.** By Android's source only fixed disks and SD cards are visible as normal folders. USB drives go through Android's own page, where the user
+chooses the drive once. Each drive is remembered on its own: Fossify mixes up two drives (issue 53).
+
+**Archives** use libarchive, by the author of Material Files. Fossify uses zip4j and fails with some ZIP files (issue 87). An archive comes from strangers, so:
+
+- Names with `..` or a full path never leave the chosen folder, links in it neither.
+- The app stops when it gets far larger than it says, or the storage is nearly full.
+- Names that aren't Unicode are guessed, and can be changed.
+- 7z and RAR files with a password: tried in step 4. If the library can't, the app says so instead of writing empty files.
+
+**age.** Files ending in `.age` open with a password or a key, and any file can be made into one, by kage (Kotlin, Apache-2.0). The same format as Sage, page and wsage, and tests
+open files made by them. "Encrypt" keeps the original unless "Delete the original" is checked. It says honestly that what is deleted can sometimes be brought back from storage.
+
+**The locked folder.** The usual way keeps the key only in the phone and the files inside the app. Then removing the app, or a broken phone, loses everything. So here:
+
+- The folder is in the normal storage and holds only `.age` files. Their names are encrypted as well.
+- The first time, the app makes a key and asks for a password. The key is in the folder as `key.age`, locked with that password.
+- The fingerprint opens a copy of the key that Android guards. If Android throws that copy away, because of a new finger for example, the password still works.
+- Who forgets the password and loses the phone loses the files. The app says that before the first file goes in.
+- Copying the folder to a computer is a backup. Sage opens it there with the password.
+- Files are opened in pieces, without writing a readable copy to the storage. Other apps get the open file only for as long as it takes.
+- Others can still see that the folder exists, how many files it has and how large they are, and could delete it.
+- It locks after a minute in the background. No screenshots while it is open.
+
+**Shizuku and root.** Both start the same small service, which does only what `Place` can do.
+
+- Shizuku must be installed and started again after each restart of the phone. If it isn't running, the closed folder shows one sentence and "Open Shizuku".
+- On a rooted phone Shizuku can also run with root rights and starts by itself. Direct root (libsu) is for people who don't want Shizuku.
+- `Android/data`: what the app copies there must belong to the right app afterwards, or that app can't read it. This is the main thing to try in step 8.
+- System folders can only be read, until "Allow changes" is turned on. That goes off again when the app is closed.
+- Never asked for at the start. Only where it is needed, or in the settings.
+
+**Other apps.** Files takes shared files ("Save to Files", also many at once), offers files to apps that ask for one, and opens folders, archives and text.
+Android's own window for choosing files can't be replaced by any app. The README says so.
+
+**Installing APKs** needs a permission (`REQUEST_INSTALL_PACKAGES`), and Android asks once whether Files may do it. Android's installer does the work.
+
+**Speed.** A folder with 10,000 files is on the page at once with its names; sizes, dates and pictures follow for what can be seen. Fossify is reported slow and unstable
+there (issues 45 and 157).
+
+## Technology
+
+- The versions of Gallery: Kotlin 2.5.0, AGP 9.5.3, Compose BOM 2026.12.00, `minSdk` 30, `targetSdk` 37, one module, no Hilt, no Room. To be looked up again when the work starts.
+- Added, each only in its step:
+
+| Library | For | Licence | Step |
+|---|---|---|---|
+| `me.zhanghai.android.libarchive` 1.1.7 | Archives. Native, 4.7 MB for all kinds of phones, only arm64 goes in | Apache-2.0 | 4 |
+| `kage` 0.8.0 | age | Apache-2.0 | 7 |
+| Shizuku API | Closed folders | MIT | 8 |
+| `libsu` | Root | Apache-2.0 | 8 |
+
+- Not added: Coil (Android makes small pictures itself), Media3, anything for the network.
+- Native code must fit phones with 16 kB memory pages. Checked in the workflow.
+- Permissions: all files, install packages, notifications, foreground service (data sync), fingerprint. `INTERNET` and `ACCESS_NETWORK_STATE` are removed in the manifest, and the
+  workflow fails if they come back.
+- Taken from the sister apps:
+
+| What | From |
+|---|---|
+| `Theme`, `Controls`, `Parts`, `Lists`, `Messages` (undo, job row, notice) | The skill, compared with Messages |
+| Asking for access to all files, app lock, duplicates, large files, many names at once | Gallery |
+| Search without accents (`Letters.kt`) | Messages |
+| Workflow, `RELEASE.md`, manifest without internet, check of the signature | Messages |
+
+- `data/` for places, copying, bin, archives and settings, `ui/` for the pages, `service/` for long work and closed folders.
+- The workflow only starts by hand, as in Messages. Its check for `READ_SMS` becomes one for `MANAGE_EXTERNAL_STORAGE`.
+
+## Tests
+
+- Copying, moving, bin and archives run on real temporary folders, without a pretend phone. They are the most important tests here.
+- Each rule under "No file may be lost" has a test that breaks off in the middle: storage full, source gone, cancelled, app killed.
+- Archives made by other programs, with bad names, wrong sizes and passwords. `.age` files made by Sage.
+- Robolectric for the pages. Screenshots in dark and light, at normal and largest font, 360 dp wide.
+
+## Only a real phone can show
+
+- Access to all files, installing an APK, USB drives, folders of other apps, Shizuku, root, fingerprint.
+- What OnePlus does with long work in the background.
+- Speed with a full phone, and of the locked folder with long videos.
+- SD cards, if no phone at hand has a slot for one.
+
+**By hand, before each version that changes copying, the bin or the locked folder**, with copies of files:
+
+1. Copy a folder of a few GB, turn the screen off, look at the result. Cancel another one in the middle.
+2. Move a folder with folders in it to another place and back. Dates are the same, nothing empty is left.
+3. Delete a folder, undo. Delete it again, restore it from the bin.
+4. Replace a file, undo.
+5. Lock a video, play it, remove the app, install it again, open it with the password.
+
+## Most wanted features
+
+Looked at on 28 December 2026: the 60 open issues with the most votes at Fossify (of 101) and the top of the list at Material Files, and the open pull requests of
+both. Votes are thumbs up.
+
+**Fossify File Manager:**
+
+| Wish | Votes | Issue | Here |
+|---|---|---|---|
+| Recycle bin | 38 | 89 | Step 2 |
+| Remote storage through document providers | 33 | 50 | Step 5 |
+| `Android/data` and `Android/obb` | 8 | 16 | Step 8 |
+| Previews of JPEG XL | 5 | 400 | No. Gallery shows them, and it needs another native library |
+| Favorite folders in a tab | 4 | 117 | Step 1, as stars on top of the list |
+| Two panels | 4 | 17 | Step 6 |
+| Look into archives without extracting | 3 | 92 | Step 4 |
+| More kinds of archives | 3 | 59 | Step 4 |
+| SFTP, Samba | 3 | 480 | Only through other apps |
+| Find duplicates | 2 | 19 | Step 6 |
+| Slow in large folders | 2 | 157 | Step 1 |
+| Nested folders left after moving | 2 | 102 | Step 2 |
+| Files between main and work profile | 2 | 116 | No. Android allows it only through its share menu |
+| Turn off animations | 2 | 411 | Nearly none here, and Android's own setting counts |
+| SD card on its own | 2 | 508 | Step 5, as a place |
+| Thumbnails of PDFs | 1 | 406 | Step 1 |
+| Ask before leaving an edited file | 1 | 487 | Step 3 |
+| "Save as" for several shared files | 1 | 345 | Step 3 |
+| Export and import of settings | 1 | 155 | Step 9 |
+| Compare checksums | 1 | 404 | Step 3 |
+| Install XAPK files | 1 | 452 | Later, only if missed |
+| Long names in two lines | 0 | 451 | Step 1 |
+
+**Material Files**, what isn't in the list above:
+
+| Wish | Votes | Issue | Here |
+|---|---|---|---|
+| Recycle bin | 43 | 276 | Step 2 |
+| Compact view | 21 | 236 | Rows without pictures are lower. No setting at first |
+| NFS, rclone, Google Drive, S3 | 20 and less | 286, 215, 930, 1325 | Only through other apps |
+| Two panels, tabs | 16, 11, 10 | 181, 747, 993 | Step 6. Two folders, no more tabs |
+| Open in Termux | 12 | 901 | Later, only if missed |
+| Make a symbolic link | 11 | 702 | No. The normal storage of Android has none |
+| Recent files | 9 | 146 | Step 3 |
+| Many names at once | 9 | 278 | Step 6 |
+| Encrypt files | 8 | 267 | Step 7 |
+| Save shared files | 6 | 976 | Step 3 |
+| Search in the text of files | 5 | 373 | Later, only if missed |
+| Select many by dragging | 5 | 369, 481 | Step 2 |
+| Manage apps | 5 | 192 | No. That is another app |
+
+## Left out
+
+SMB, SFTP, FTP, WebDAV and an FTP server, viewers for pictures and videos, colors and themes, a task manager, tags, ads, statistics. If network folders are missed later, a small
+second app can offer them to Android, and Files shows them as a place, without going online itself.
+
+## Licence
+
+AGPL-3.0 like the sister apps. Material Files and Fossify are GPL-3.0: parts that follow their code stay GPL-3.0 and are named in the code and in the app, with the text of
+the licence in `docs/`. Their names, icons and pictures are not used. Montserrat: OFL.

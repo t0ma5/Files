@@ -1,0 +1,398 @@
+// Looking into archives, taking files out and making new ones. How libarchive is opened follows Material Files (GPL-3.0).
+//
+// An archive comes from strangers: its names may point elsewhere, and it may be far larger than it says.
+package files.app.data
+
+import android.system.OsConstants
+import files.app.R
+import java.io.Closeable
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.ensureActive
+import me.zhanghai.android.libarchive.Archive
+import me.zhanghai.android.libarchive.ArchiveEntry
+import me.zhanghai.android.libarchive.ArchiveException
+
+// path: as it is in the archive
+class Entry(val path: String, val isFolder: Boolean, val isLink: Boolean, val size: Long, val changed: Long, val isEncrypted: Boolean)
+
+interface ArchiveReader : Closeable {
+    // null: that was the last one
+    fun next(): Entry?
+
+    // Of the entry that came last. -1 at its end.
+    fun read(buffer: ByteArray): Int
+}
+
+interface ArchiveWriter : Closeable {
+    fun add(entry: Entry)
+    fun write(buffer: ByteArray, length: Int)
+
+    // Without it the archive is not whole
+    fun finish()
+}
+
+enum class ArchiveKind(val ending: String) { ZIP(".zip"), SEVEN(".7z"), TAR(".tar.gz") }
+
+// The password is missing or wrong
+class NeedsPassword(val isWrong: Boolean) : IOException("Password")
+
+// Tests have no native code and put others here
+object ArchiveTools {
+    var reader: (File, String?) -> ArchiveReader = ::LibReader
+    var writer: (File, ArchiveKind, String?) -> ArchiveWriter = ::LibWriter
+}
+
+private fun IOException.inPlainWords(hasPassword: Boolean): IOException {
+    val text = message.orEmpty()
+    return when {
+        this !is ArchiveException -> this
+        text.contains("passphrase", ignoreCase = true) -> NeedsPassword(hasPassword)
+        text.contains("encrypt", ignoreCase = true) || text.contains("crypto", ignoreCase = true) -> Trouble(R.string.archive_encrypted, this)
+        else -> Trouble(R.string.archive_broken, this)
+    }
+}
+
+private class LibReader(file: File, private val password: String?) : ArchiveReader {
+    private val archive = Archive.readNew()
+    private val block = ByteBuffer.allocateDirect(64 * 1024)
+    private var isOpen = true
+
+    init {
+        try {
+            Archive.setCharset(archive, "UTF-8".toByteArray())
+            Archive.readSupportFilterAll(archive)
+            Archive.readSupportFormatAll(archive)
+            if (password != null) Archive.readAddPassphrase(archive, password.toByteArray())
+            Archive.readOpenFileName(archive, file.path.toByteArray(), 64 * 1024)
+        } catch (e: ArchiveException) {
+            close()
+            throw e.inPlainWords(password != null)
+        }
+    }
+
+    override fun next(): Entry? = try {
+        val entry = Archive.readNextHeader(archive)
+        if (entry == 0L) {
+            null
+        } else {
+            val type = ArchiveEntry.filetype(entry)
+            val name = ArchiveEntry.pathnameUtf8(entry) ?: ArchiveEntry.pathname(entry)?.let(::guess).orEmpty()
+            Entry(
+                name,
+                type == ArchiveEntry.AE_IFDIR,
+                // Links and devices are left out
+                type != ArchiveEntry.AE_IFDIR && type != ArchiveEntry.AE_IFREG && type != 0 || ArchiveEntry.hardlinkIsSet(entry),
+                if (ArchiveEntry.sizeIsSet(entry)) ArchiveEntry.size(entry) else -1,
+                if (ArchiveEntry.mtimeIsSet(entry)) ArchiveEntry.mtime(entry) * 1000 else -1,
+                ArchiveEntry.isEncrypted(entry),
+            )
+        }
+    } catch (e: ArchiveException) {
+        throw e.inPlainWords(password != null)
+    }
+
+    override fun read(buffer: ByteArray): Int = try {
+        block.clear()
+        block.limit(minOf(buffer.size, block.capacity()))
+        Archive.readData(archive, block)
+        block.flip()
+        val length = block.remaining()
+        block.get(buffer, 0, length)
+        if (length == 0) -1 else length
+    } catch (e: ArchiveException) {
+        throw e.inPlainWords(password != null)
+    }
+
+    override fun close() {
+        if (isOpen) {
+            isOpen = false
+            Archive.readFree(archive)
+        }
+    }
+}
+
+private class LibWriter(file: File, private val kind: ArchiveKind, password: String?) : ArchiveWriter {
+    private val archive = Archive.writeNew()
+    private var isOpen = true
+
+    init {
+        try {
+            Archive.setCharset(archive, "UTF-8".toByteArray())
+            when (kind) {
+                ArchiveKind.ZIP -> Archive.writeSetFormatZip(archive)
+                ArchiveKind.SEVEN -> Archive.writeSetFormat7zip(archive)
+                ArchiveKind.TAR -> {
+                    Archive.writeSetFormatPaxRestricted(archive)
+                    Archive.writeAddFilterGzip(archive)
+                }
+            }
+            if (password != null) {
+                require(kind == ArchiveKind.ZIP)
+                Archive.writeSetPassphrase(archive, password.toByteArray())
+                Archive.writeSetFormatOption(archive, null, "encryption".toByteArray(), "aes256".toByteArray())
+            }
+            Archive.writeOpenFileName(archive, file.path.toByteArray())
+        } catch (e: ArchiveException) {
+            close()
+            throw e
+        }
+    }
+
+    override fun add(entry: Entry) {
+        val native = ArchiveEntry.new2(archive)
+        try {
+            ArchiveEntry.setPathname(native, (if (entry.isFolder) entry.path + "/" else entry.path).toByteArray())
+            ArchiveEntry.setFiletype(native, if (entry.isFolder) ArchiveEntry.AE_IFDIR else ArchiveEntry.AE_IFREG)
+            ArchiveEntry.setPerm(native, if (entry.isFolder) OsConstants.S_IRWXU else OsConstants.S_IRUSR or OsConstants.S_IWUSR)
+            ArchiveEntry.setSize(native, if (entry.isFolder) 0 else entry.size)
+            if (entry.changed > 0) ArchiveEntry.setMtime(native, entry.changed / 1000, 0)
+            Archive.writeHeader(archive, native)
+        } finally {
+            ArchiveEntry.free(native)
+        }
+    }
+
+    override fun write(buffer: ByteArray, length: Int) {
+        val data = ByteBuffer.wrap(buffer, 0, length)
+        while (data.hasRemaining()) {
+            val before = data.remaining()
+            Archive.writeData(archive, data)
+            // More than the size that was promised: the file grew
+            if (data.remaining() == before) throw Trouble(R.string.changed_meanwhile)
+        }
+    }
+
+    override fun finish() = Archive.writeClose(archive)
+
+    override fun close() {
+        if (isOpen) {
+            isOpen = false
+            Archive.writeFree(archive)
+        }
+    }
+}
+
+// Old ZIP files don't say how their names are written
+private fun guess(name: ByteArray): String {
+    for (set in listOf("UTF-8", "IBM437")) {
+        try {
+            return Charset.forName(set).newDecoder().decode(ByteBuffer.wrap(name)).toString()
+        } catch (_: CharacterCodingException) {
+        } catch (_: IllegalArgumentException) {
+            // This phone doesn't know it
+        }
+    }
+    return String(name, Charsets.ISO_8859_1)
+}
+
+// An archive as a place that can only be read. Its files are inside a tree of folders, also when the archive doesn't name those.
+class ArchivePlace(val file: File, val title: String, var password: String?) : Place {
+    override val id = "archive:${file.path}"
+    private val folders = LinkedHashMap<String, LinkedHashMap<String, Item>>().apply { put("", LinkedHashMap()) }
+
+    // Clean path to the one in the archive
+    private val names = HashMap<String, String>()
+
+    // Names that would have led out of the folder, and links
+    var leftOut = 0
+        private set
+    var hasEncrypted = false
+        private set
+
+    // Reads the whole table once
+    suspend fun open() {
+        ArchiveTools.reader(file, password).use { reader ->
+            while (true) {
+                coroutineContext.ensureActive()
+                val entry = reader.next() ?: break
+                val path = safePath(entry.path)
+                if (entry.isEncrypted) hasEncrypted = true
+                if (path == null || entry.isLink) {
+                    // "./" is the folder itself
+                    if (entry.path.trim('.', '/').isNotEmpty() || ".." in entry.path) leftOut++
+                    continue
+                }
+                addFolder(parent(path)!!)
+                if (entry.isFolder) {
+                    addFolder(path, entry.changed)
+                } else if (path !in folders) {
+                    folders.getValue(parent(path)!!)[path] = Item(this, path, path.substringAfterLast('/'), false, entry.size, entry.changed)
+                    names[path] = entry.path
+                }
+            }
+        }
+    }
+
+    private fun addFolder(path: String, changed: Long = -1) {
+        if (path in folders) return
+        val parent = parent(path)!!
+        addFolder(parent)
+        folders[path] = LinkedHashMap()
+        folders.getValue(parent)[path] = Item(this, path, path.substringAfterLast('/'), true, -1, changed)
+    }
+
+    override fun canChange(path: String) = false
+    override fun parent(path: String): String? = if (path.isEmpty()) null else path.substringBeforeLast('/', "")
+    override fun list(path: String): List<Item> = folders[path]?.values?.toList() ?: throw Trouble(R.string.folder_gone)
+    override fun item(path: String): Item? = if (path.isEmpty()) Item(this, "", title, true, -1, -1) else folders[parent(path)]?.get(path)
+
+    // From the beginning of the archive to this file: for one file only
+    override fun read(path: String): InputStream {
+        val wanted = names[path] ?: throw Trouble(R.string.file_gone)
+        val reader = ArchiveTools.reader(file, password)
+        try {
+            while (true) {
+                val entry = reader.next() ?: throw Trouble(R.string.file_gone)
+                if (entry.path == wanted && !entry.isFolder) break
+            }
+        } catch (e: IOException) {
+            reader.close()
+            throw e
+        }
+        return object : InputStream() {
+            private val block = ByteArray(64 * 1024)
+            private var at = 0
+            private var end = 0
+
+            private fun fill(): Boolean {
+                if (at < end) return true
+                at = 0
+                end = reader.read(block)
+                return end > 0
+            }
+
+            override fun read(): Int = if (fill()) block[at++].toInt() and 0xFF else -1
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (len == 0) return 0
+                if (!fill()) return -1
+                val length = minOf(len, end - at)
+                block.copyInto(b, off, at, at + length)
+                at += length
+                return length
+            }
+
+            override fun close() = reader.close()
+        }
+    }
+
+    private fun never(): Nothing = throw Trouble(R.string.read_only)
+    override fun write(path: String, sync: Boolean): OutputStream = never()
+    override fun makeFolder(path: String): Unit = never()
+    override fun rename(from: String, to: String): Unit = never()
+    override fun remove(path: String): Unit = never()
+    override fun setTime(path: String, time: Long): Unit = never()
+
+    // So much must stay free, or the phone itself gets into trouble
+    private val reserve = 100_000_000L
+
+    // Takes out what is below these paths, into a folder on the phone that is new and empty. onFile: how many are done
+    suspend fun extract(wanted: List<String>, from: String, phone: PhonePlace, to: String, onFile: (Int) -> Unit) {
+        val base = if (from.isEmpty()) "" else "$from/"
+        fun isWanted(path: String) = wanted.any { path == it || path.startsWith("$it/") }
+        val times = ArrayList<Pair<String, Long>>()
+
+        fun folder(path: String) {
+            if (path.isEmpty()) return
+            folder(path.substringBeforeLast('/', ""))
+            val full = phone.child(to, path)
+            if (phone.item(full) == null) phone.makeFolder(full)
+        }
+        var done = 0
+        var free = phone.free(to)
+        var sinceLook = 0L
+        val buffer = ByteArray(64 * 1024)
+        ArchiveTools.reader(file, password).use { reader ->
+            while (true) {
+                coroutineContext.ensureActive()
+                val entry = reader.next() ?: break
+                val path = safePath(entry.path) ?: continue
+                if (entry.isLink || !isWanted(path) || !path.startsWith(base)) continue
+                val inside = path.removePrefix(base)
+                val full = phone.child(to, inside)
+                if (entry.isFolder) {
+                    folder(inside)
+                    if (entry.changed > 0) times += full to entry.changed
+                    continue
+                }
+                folder(inside.substringBeforeLast('/', ""))
+                // Twice in the archive: the later one counts, as with other programs
+                phone.item(full)?.let { if (it.isFolder) null else it }?.let { phone.remove(it.path) }
+                var size = 0L
+                phone.write(full).use { output ->
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val length = reader.read(buffer)
+                        if (length < 0) break
+                        size += length
+                        if (entry.size in 0 until size) throw Trouble(R.string.archive_broken)
+                        sinceLook += length
+                        if (sinceLook > 50_000_000) {
+                            free = phone.free(to)
+                            sinceLook = 0
+                        }
+                        if (free - sinceLook < reserve) throw Trouble(R.string.no_space)
+                        output.write(buffer, 0, length)
+                    }
+                }
+                if (entry.size > size) throw Trouble(R.string.archive_broken)
+                if (entry.changed > 0) runCatching { phone.setTime(full, entry.changed) }
+                onFile(++done)
+            }
+        }
+        // Folders last, the inner ones first
+        for ((path, time) in times.asReversed()) runCatching { phone.setTime(path, time) }
+    }
+}
+
+// The archive gets a temporary name until it is whole
+suspend fun compress(items: List<Item>, kind: ArchiveKind, password: String?, phone: PhonePlace, folder: String, name: String, onFile: (Int) -> Unit): String {
+    val between = phone.child(folder, partName())
+    var isWhole = false
+    var done = 0
+    val buffer = ByteArray(64 * 1024)
+    try {
+        ArchiveTools.writer(File(between), kind, password).use { writer ->
+            suspend fun add(item: Item, path: String) {
+                coroutineContext.ensureActive()
+                if (item.isLink) throw Trouble(R.string.no_links)
+                if (item.isFolder) {
+                    writer.add(Entry(path, true, false, 0, item.changed, false))
+                    for (one in item.place.list(item.path)) add(one, "$path/${one.name}")
+                    return
+                }
+                // The size is written first, so it must be right
+                val now = item.place.item(item.path) ?: throw Trouble(R.string.file_gone)
+                writer.add(Entry(path, false, false, now.size, now.changed, false))
+                var size = 0L
+                item.place.read(item.path).use { input ->
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val length = input.read(buffer)
+                        if (length < 0) break
+                        size += length
+                        if (size > now.size) throw Trouble(R.string.changed_meanwhile)
+                        writer.write(buffer, length)
+                    }
+                }
+                if (size != now.size) throw Trouble(R.string.changed_meanwhile)
+                onFile(++done)
+            }
+            for (item in items) add(item, item.name)
+            writer.finish()
+        }
+        val to = phone.child(folder, phone.freeName(folder, name, false))
+        phone.rename(between, to)
+        isWhole = true
+        return to
+    } finally {
+        if (!isWhole) runCatching { phone.remove(between) }
+    }
+}

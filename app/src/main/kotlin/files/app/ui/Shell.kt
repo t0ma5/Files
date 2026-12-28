@@ -1,0 +1,572 @@
+// What the pages have in common: which folder is open, what is chosen, and what can be done with it
+package files.app.ui
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.content.res.Resources
+import android.graphics.drawable.Icon
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
+import files.app.EXTRA_FOLDER
+import files.app.FilesApp
+import files.app.MainActivity
+import files.app.OpenFiles
+import files.app.R
+import files.app.closed.ClosedPlace
+import files.app.data.ArchiveKind
+import files.app.data.ArchivePlace
+import files.app.data.Failed
+import files.app.data.Item
+import files.app.data.NeedsPassword
+import files.app.data.PhonePlace
+import files.app.data.Place
+import files.app.data.SafPlace
+import files.app.data.Scan
+import files.app.data.SEALED_ENDING
+import files.app.data.Step
+import files.app.data.Transfer
+import files.app.data.Trouble
+import files.app.data.compress
+import files.app.data.freeName
+import files.app.data.isArchive
+import files.app.data.isText
+import files.app.data.mimeOf
+import files.app.data.partName
+import files.app.data.recipientsIn
+import files.app.data.passwordRecipient
+import files.app.data.removeAll
+import files.app.data.seal
+import files.app.data.splitName
+import files.app.data.undo
+import files.app.data.unseal
+import java.io.File
+import java.io.IOException
+import java.nio.file.AccessDeniedException
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.NoSuchFileException
+import kage.Identity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class Spot(val place: Place, val path: String)
+
+// One folder page with the way back. Two of them when two folders are open.
+class Pane(first: Spot) {
+    var trail by mutableStateOf(listOf(first))
+        private set
+    val here get() = trail.last()
+    var chosen by mutableStateOf<Set<String>>(emptySet())
+
+    // Going back shows each folder at the place where it was
+    private val lists = HashMap<Spot, LazyListState>()
+    fun listOf(spot: Spot) = lists.getOrPut(spot) { LazyListState() }
+
+    fun open(spot: Spot) {
+        chosen = emptySet()
+        if (spot != here) trail = trail + spot
+    }
+
+    fun back(): Boolean {
+        chosen = emptySet()
+        if (trail.size < 2) return false
+        trail = trail.dropLast(1)
+        return true
+    }
+
+    fun goTo(spot: Spot) {
+        chosen = emptySet()
+        trail = listOf(spot)
+    }
+
+    // One of the folders in the path row
+    fun upTo(spot: Spot) {
+        chosen = emptySet()
+        val at = trail.indexOf(spot)
+        trail = if (at >= 0) trail.take(at + 1) else trail + spot
+    }
+}
+
+// A page that covers the lists
+sealed interface Page {
+    class Text(val item: Item) : Page
+    class Details(val items: List<Item>) : Page
+    class Choose(val title: Int, val action: Int, val start: Spot?, val onChoose: (Spot) -> Unit) : Page
+    class NewNamesOf(val items: List<Item>) : Page
+    data object Space : Page
+    data object Duplicates : Page
+    data object Bin : Page
+    data object Locked : Page
+    data object Settings : Page
+}
+
+// A question in a box
+sealed interface Ask {
+    class NewFolder(val spot: Spot) : Ask
+    class NewFile(val spot: Spot) : Ask
+    class Rename(val item: Item) : Ask
+    class Delete(val items: List<Item>) : Ask
+    class Compress(val items: List<Item>) : Ask
+    class Encrypt(val items: List<Item>) : Ask
+    class Decrypt(val item: Item, val problem: Int? = null) : Ask
+    class ArchivePassword(val item: Item, val isWrong: Boolean, val onPassword: (String) -> Unit) : Ask
+    class HideAway(val items: List<Item>) : Ask
+    data object Sorting : Ask
+}
+
+class Shell(val app: FilesApp, val activity: Activity, private val resources: Resources) {
+    var pages by mutableStateOf<List<Page>>(emptyList())
+        private set
+    var ask by mutableStateOf<Ask?>(null)
+
+    // Kept while the pages of "Used space" and "Duplicates" are open
+    var scan by mutableStateOf<Scan?>(null)
+
+    fun show(page: Page) {
+        pages = pages + page
+    }
+
+    fun closePage() {
+        pages = pages.dropLast(1)
+        if (pages.isEmpty()) scan = null
+    }
+
+    fun text(id: Int, vararg values: Any) = resources.getString(id, *values)
+    fun count(id: Int, number: Int, vararg values: Any): String = if (values.isEmpty()) resources.getQuantityString(id, number, number) else resources.getQuantityString(id, number, *values)
+
+    // What went wrong, in words that help
+    fun wordsFor(error: Throwable): String = when (error) {
+        is Trouble -> text(error.text)
+        is NeedsPassword -> text(R.string.password_wrong)
+        is AccessDeniedException, is SecurityException -> text(R.string.not_allowed)
+        is FileAlreadyExistsException -> text(R.string.name_taken)
+        is NoSuchFileException, is java.io.FileNotFoundException -> text(R.string.file_gone)
+        else -> if (error.message.orEmpty().contains("ENOSPC") || error.message.orEmpty().contains("No space left")) text(R.string.no_space) else text(R.string.went_wrong)
+    }
+
+    // Quick things: not in the line of the long jobs
+    fun quickly(work: suspend () -> (() -> Unit)?) {
+        app.scope.launch {
+            try {
+                withContext(Dispatchers.IO) { work() }?.invoke()
+            } catch (e: IOException) {
+                app.tell(wordsFor(e))
+            } catch (e: SecurityException) {
+                app.tell(wordsFor(e))
+            }
+            app.changed()
+        }
+    }
+
+    private fun undoing(steps: List<Step>): (() -> Unit) = {
+        quickly {
+            val failed = undo(steps, app.bin);
+            { if (failed > 0) app.tell(count(R.plurals.undo_failed, failed)) }
+        }
+    }
+
+    // Copying and moving
+
+    fun transfer(items: List<Item>, isMove: Boolean, to: Spot) {
+        if (to.place is PhonePlace) app.settings.remember(to.path)
+        val archive = items.firstOrNull()?.place as? ArchivePlace
+        if (archive != null) {
+            takeOut(archive, items.map { it.path }, archive.parent(items[0].path).orEmpty(), to)
+            return
+        }
+        var work: Transfer? = null
+        app.jobs.start(if (isMove) R.string.moving else R.string.copying, { running ->
+            val transfer = Transfer(app.bin, isMove, running::ask) { running.tell(it.part, text(if (isMove) R.string.moving_of else R.string.copying_of, it.files, it.allFiles)) }
+            work = transfer
+            transfer.run(items, to.place, to.path)
+        }) { error ->
+            tellAbout(work, error, isMove)
+        }
+    }
+
+    private fun tellAbout(work: Transfer?, error: Exception?, isMove: Boolean) {
+        val steps = work?.steps.orEmpty()
+        val undo = undoing(steps).takeIf { steps.isNotEmpty() && work?.canUndo == true }
+        val failed: List<Failed> = work?.failed.orEmpty()
+        val done = work?.files ?: 0
+        when {
+            error is CancellationException -> app.tell(count(if (isMove) R.plurals.stopped_moved else R.plurals.stopped_copied, done), undo)
+            error != null -> app.tell(wordsFor(error), undo)
+            failed.size == 1 -> app.tell(text(R.string.one_failed, failed[0].item.name, wordsFor(failed[0].why)), undo)
+            failed.isNotEmpty() -> app.tell(text(R.string.some_failed, done, failed.size, wordsFor(failed[0].why)), undo)
+            else -> app.tell(count(if (isMove) R.plurals.moved else R.plurals.copied, done), undo)
+        }
+    }
+
+    fun chooseAndTransfer(items: List<Item>, isMove: Boolean, onDone: () -> Unit) {
+        val from = items.first().let { Spot(it.place, it.place.parent(it.path).orEmpty()) }.takeIf { it.place !is ArchivePlace }
+        show(Page.Choose(if (isMove) R.string.move_to else R.string.copy_to, if (isMove) R.string.move_here else R.string.copy_here, from) { to ->
+            closePage()
+            transfer(items, isMove, to)
+            onDone()
+        })
+    }
+
+    // Deleting
+
+    fun delete(items: List<Item>, onDone: () -> Unit = {}) {
+        if (items.all { it.place.hasBin(it.path) }) {
+            onDone()
+            quickly {
+                val steps = ArrayList<Step>()
+                var error: Exception? = null
+                for (item in items) {
+                    try {
+                        steps += Step.Deleted(app.bin.put(item))
+                    } catch (e: IOException) {
+                        error = e
+                    } catch (e: SecurityException) {
+                        error = e
+                    }
+                }
+                {
+                    val why = error
+                    if (steps.isNotEmpty()) {
+                        val done = count(R.plurals.in_bin, steps.size)
+                        app.tell(if (why == null) done else done + ". " + wordsFor(why), undoing(steps))
+                    } else if (why != null) {
+                        app.tell(wordsFor(why))
+                    }
+                }
+            }
+        } else {
+            onDone()
+            ask = Ask.Delete(items)
+        }
+    }
+
+    fun deleteForGood(items: List<Item>) {
+        var done = 0
+        app.jobs.start(R.string.deleting, { running ->
+            var failed: IOException? = null
+            for (item in items) {
+                try {
+                    val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+                    item.place.removeAll(item) { if (job?.isActive == false) throw CancellationException() }
+                    done++
+                    running.tell(done.toFloat() / items.size, text(R.string.deleting_of, done, items.size))
+                } catch (e: IOException) {
+                    failed = e
+                }
+            }
+            failed?.let { throw it }
+        }) { error ->
+            app.tell(if (error == null || error is CancellationException) count(R.plurals.deleted, done) else wordsFor(error))
+        }
+    }
+
+    // Names
+
+    fun make(spot: Spot, name: String, isFolder: Boolean) = quickly {
+        val path = spot.place.child(spot.path, name)
+        if (spot.place.item(path) != null) throw Trouble(R.string.name_taken)
+        if (isFolder) spot.place.makeFolder(path) else spot.place.write(path).close()
+        null
+    }
+
+    fun rename(item: Item, name: String) = quickly {
+        val to = item.place.child(item.place.parent(item.path).orEmpty(), name)
+        item.place.rename(item.path, to);
+        {
+            follow(item, to)
+            app.tell(text(R.string.renamed), undoing(listOf(Step.Moved(item.place, item.path, to))))
+        }
+    }
+
+    // A star belongs to the place of a folder
+    private fun follow(item: Item, to: String) {
+        val stars = app.settings.stars
+        if (item.place is PhonePlace && item.path in stars) app.settings.stars = stars - item.path + to
+    }
+
+    // Through names nobody has, so that two can change places
+    fun renameAll(items: List<Item>, names: List<String>) = quickly {
+        val steps = ArrayList<Step>()
+        val changing = items.zip(names).filter { (item, name) -> item.name != name }
+        try {
+            val between = changing.map { (item, name) ->
+                val folder = item.place.parent(item.path).orEmpty()
+                val first = item.place.child(folder, partName())
+                item.place.rename(item.path, first)
+                steps += Step.Moved(item.place, item.path, first)
+                Triple(item, first, item.place.child(folder, name))
+            }
+            for ((item, first, to) in between) {
+                item.place.rename(first, to)
+                steps += Step.Moved(item.place, first, to)
+            }
+        } catch (e: IOException) {
+            undo(steps, app.bin)
+            throw e
+        };
+        {
+            for ((item, name) in changing) follow(item, item.place.child(item.place.parent(item.path).orEmpty(), name))
+            app.tell(count(R.plurals.renamed_many, changing.size), undoing(steps))
+        }
+    }
+
+    fun star(item: Item) {
+        val stars = app.settings.stars
+        app.settings.stars = if (item.path in stars) stars - item.path else stars + item.path
+    }
+
+    // Archives
+
+    // Archives that are not simply on the phone are copied first
+    private suspend fun onPhone(item: Item): File {
+        if (item.place is PhonePlace) return File(item.path)
+        val folder = File(app.cacheDir, "archives").apply { mkdirs() }
+        val copy = File(folder, item.key.hashCode().toUInt().toString(16) + "-" + item.name.takeLast(80))
+        if (copy.length() == item.size && item.size > 0 && copy.lastModified() >= item.changed) return copy
+        // Only the last one is kept
+        folder.listFiles()?.forEach { it.delete() }
+        if (item.size > folder.usableSpace) throw Trouble(R.string.no_space)
+        item.place.read(item.path).use { input -> copy.outputStream().use { input.copyTo(it) } }
+        return copy
+    }
+
+    fun openArchive(item: Item, password: String? = null, onOpen: (Spot) -> Unit) {
+        var place: ArchivePlace? = null
+        app.jobs.start(R.string.opening, {
+            place = ArchivePlace(onPhone(item), item.name, password).also { it.open() }
+        }) { error ->
+            val opened = place
+            when {
+                error is NeedsPassword -> ask = Ask.ArchivePassword(item, error.isWrong) { openArchive(item, it, onOpen) }
+                error is CancellationException -> Unit
+                error != null -> app.tell(wordsFor(error))
+                opened != null -> {
+                    onOpen(Spot(opened, ""))
+                    if (opened.leftOut > 0) app.tell(count(R.plurals.left_out, opened.leftOut))
+                }
+            }
+        }
+    }
+
+    // Into a hidden folder first, then moved: so names that are taken are asked about as everywhere else
+    fun takeOut(archive: ArchivePlace, paths: List<String>, from: String, to: Spot, inNewFolder: Boolean = false) {
+        var work: Transfer? = null
+        app.jobs.start(R.string.extracting, { running ->
+            val base = if (to.place is PhonePlace) to.path else app.main
+            val between = app.phone.child(base, partName())
+            app.phone.makeFolder(between)
+            try {
+                archive.extract(paths, from, app.phone, between) { running.tell(0f, text(R.string.extracting_file, it)) }
+                val items = app.phone.list(between)
+                val transfer = Transfer(app.bin, isMove = true, running::ask) { running.tell(it.part, text(R.string.extracting)) }
+                work = transfer
+                val folder = if (inNewFolder) {
+                    val name = to.place.freeName(to.path, splitName(archive.title).first, true)
+                    to.place.child(to.path, name).also(to.place::makeFolder)
+                } else {
+                    to.path
+                }
+                transfer.run(items, to.place, folder)
+            } finally {
+                app.phone.item(between)?.let { runCatching { app.phone.removeAll(it) } }
+            }
+        }) { error ->
+            when {
+                error is NeedsPassword -> ask = Ask.ArchivePassword(Item(app.phone, archive.file.path, archive.title, false, -1, -1), error.isWrong) {
+                    archive.password = it
+                    takeOut(archive, paths, from, to, inNewFolder)
+                }
+                error is CancellationException -> app.tell(text(R.string.stopped))
+                error != null -> app.tell(wordsFor(error))
+                work?.failed.orEmpty().isNotEmpty() -> work!!.failed.let { app.tell(text(R.string.one_failed, it[0].item.name, wordsFor(it[0].why))) }
+                else -> app.tell(text(R.string.extracted))
+            }
+        }
+    }
+
+    fun extractAll(item: Item, to: Spot) {
+        openArchive(item) { spot ->
+            val archive = spot.place as ArchivePlace
+            takeOut(archive, archive.list("").map { it.path }, "", to, inNewFolder = true)
+        }
+    }
+
+    fun pack(items: List<Item>, name: String, kind: ArchiveKind, password: String?) {
+        val folder = items.first().let { it.place.parent(it.path).orEmpty() }
+        // Archives are written on the phone, so from elsewhere they go to its main folder
+        val to = if (items.first().place is PhonePlace) folder else app.main
+        app.jobs.start(R.string.compressing, { running ->
+            compress(items, kind, password, app.phone, to, name + kind.ending) { running.tell(0f, text(R.string.compressing_file, it)) }
+        }) { error ->
+            app.tell(if (error == null) text(R.string.compressed, name + kind.ending) else if (error is CancellationException) text(R.string.stopped) else wordsFor(error))
+        }
+    }
+
+    // age
+
+    // key: "age1..." of somebody, otherwise a password
+    fun encrypt(items: List<Item>, secret: String, isKey: Boolean, deleteOriginal: Boolean) {
+        val recipients = if (isKey) recipientsIn(secret) ?: return else passwordRecipient(secret)
+        val steps = ArrayList<Step>()
+        app.jobs.start(R.string.encrypting, { running ->
+            items.forEachIndexed { i, item ->
+                running.tell(i.toFloat() / items.size, text(R.string.encrypting_of, i + 1, items.size))
+                steps += Step.Made(item.place, seal(item, recipients))
+                if (deleteOriginal) steps += Step.Deleted(app.bin.put(item))
+            }
+        }) { error -> tellSealed(error, steps, count(R.plurals.encrypted, items.size)) }
+    }
+
+    private fun tellSealed(error: Exception?, steps: List<Step>, done: String) {
+        app.tell(if (error == null) done else if (error is CancellationException) text(R.string.stopped) else wordsFor(error), undoing(steps).takeIf { steps.isNotEmpty() })
+    }
+
+    fun decrypt(item: Item, identities: List<Identity>) {
+        val steps = ArrayList<Step>()
+        app.jobs.start(R.string.decrypting, {
+            steps += Step.Made(item.place, unseal(item, identities))
+        }) { error ->
+            if (error is Trouble && error.text == R.string.wrong_key) ask = Ask.Decrypt(item, R.string.wrong_key) else tellSealed(error, steps, text(R.string.decrypted))
+        }
+    }
+
+    // The locked folder
+
+    fun hideAway(items: List<Item>) {
+        var done = 0
+        app.jobs.start(R.string.locking, { running ->
+            suspend fun add(item: Item) {
+                if (item.isLink) throw Trouble(R.string.no_links)
+                if (item.isFolder) {
+                    for (one in item.place.list(item.path)) add(one)
+                    // Something may have been added meanwhile
+                    if (item.place.list(item.path).isEmpty()) item.place.remove(item.path)
+                    return
+                }
+                running.tell(0f, text(R.string.locking_file, done + 1))
+                app.locked.add(item)
+                val now = item.place.item(item.path)
+                if (now != null && (now.size != item.size || now.changed != item.changed)) throw Trouble(R.string.changed_meanwhile)
+                item.place.remove(item.path)
+                done++
+            }
+            try {
+                for (item in items) add(item)
+            } finally {
+                app.locked.refresh()
+            }
+        }) { error ->
+            app.tell(if (error == null) count(R.plurals.locked_away, done) else if (error is CancellationException) count(R.plurals.locked_away, done) else wordsFor(error))
+        }
+    }
+
+    // Opening and sharing
+
+    fun open(item: Item, pane: Pane?) {
+        when {
+            item.isFolder -> pane?.open(Spot(item.place, item.path))
+            item.name.endsWith(SEALED_ENDING, ignoreCase = true) && item.place !is ArchivePlace -> ask = Ask.Decrypt(item)
+            isArchive(item.name) && item.place !is ArchivePlace && pane != null -> openArchive(item, onOpen = pane::open)
+            isText(item.name) -> show(Page.Text(item))
+            else -> openWith(item)
+        }
+    }
+
+    // Files in an archive are copied to the cache for this, one at a time
+    private suspend fun addressOf(item: Item): Uri = when (val place = item.place) {
+        is PhonePlace -> FileProvider.getUriForFile(app, app.packageName + ".files", File(item.path))
+        is SafPlace -> place.uriOf(item.path)
+        is ClosedPlace -> OpenFiles.offer(app, OpenFiles.ClosedSource(item.path, item.name, item.size))
+        else -> {
+            // One folder for each, so two files with one name don't meet. The app empties it when it starts.
+            val folder = File(app.externalCacheDir ?: throw IOException("No cache"), "opened/${System.nanoTime()}")
+            if (!folder.mkdirs()) throw IOException("No cache")
+            val copy = File(folder, item.name)
+            place.read(item.path).use { input -> copy.outputStream().use { input.copyTo(it) } }
+            FileProvider.getUriForFile(app, app.packageName + ".files", copy)
+        }
+    }
+
+    fun openWith(item: Item, choose: Boolean = false) {
+        app.jobs.start(R.string.opening, {
+            val uri = addressOf(item)
+            withContext(Dispatchers.Main) { view(uri, mimeOf(item.name), choose, item.place is PhonePlace || item.place is SafPlace) }
+        }) { error ->
+            val archive = item.place as? ArchivePlace
+            when {
+                error == null || error is CancellationException -> Unit
+                // Many archives show their names to everyone, but not what is in the files
+                error is NeedsPassword && archive != null -> ask = Ask.ArchivePassword(item, error.isWrong) {
+                    archive.password = it
+                    openWith(item, choose)
+                }
+                else -> app.tell(wordsFor(error))
+            }
+        }
+    }
+
+    fun view(uri: Uri, type: String, choose: Boolean, canWrite: Boolean) {
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (canWrite) intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        start(if (choose) Intent.createChooser(intent, null) else intent)
+    }
+
+    fun share(items: List<Item>) {
+        val files = items.filter { !it.isFolder }
+        if (files.isEmpty()) {
+            app.tell(text(R.string.no_folders_shared))
+            return
+        }
+        app.jobs.start(R.string.opening, {
+            val uris = ArrayList(files.map { addressOf(it) })
+            withContext(Dispatchers.Main) {
+                val intent = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0]) else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                intent.type = mimeOf(files.map { it.name })
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                // The permission to read goes with this one
+                intent.clipData = ClipData.newRawUri(null, uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+                start(Intent.createChooser(intent, null))
+            }
+        }) { error -> if (error != null && error !is CancellationException) app.tell(wordsFor(error)) }
+    }
+
+    fun start(intent: Intent) {
+        try {
+            activity.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            app.tell(if (intent.data?.scheme == "https") text(R.string.no_browser, intent.data.toString()) else text(R.string.no_app))
+        } catch (_: SecurityException) {
+            app.tell(text(R.string.not_allowed))
+        }
+    }
+
+    fun askForAccess() {
+        val own = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.fromParts("package", app.packageName, null))
+        try {
+            activity.startActivity(own)
+        } catch (_: ActivityNotFoundException) {
+            // Some phones only have the list of all apps
+            start(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+        }
+    }
+
+    fun addToHome(item: Item) {
+        val manager = app.getSystemService(ShortcutManager::class.java)
+        if (!manager.isRequestPinShortcutSupported) {
+            app.tell(text(R.string.no_home))
+            return
+        }
+        val open = Intent(app, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_FOLDER, item.path)
+        manager.requestPinShortcut(ShortcutInfo.Builder(app, item.path).setShortLabel(item.name).setIcon(Icon.createWithResource(app, R.mipmap.ic_folder)).setIntent(open).build(), null)
+    }
+}

@@ -1,0 +1,120 @@
+package files.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.os.Environment
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import java.io.File
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+// The pictures of the README: the real app with files that nobody owns. They are saved in build/screenshots.
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", application = TestApp::class)
+class ReadmeTest {
+    @get:Rule(order = 0)
+    val phone = object : ExternalResource() {
+        override fun before() {
+            TestApp.access = true
+            ZipTools.use()
+            val main = Environment.getExternalStorageDirectory()
+            fun put(name: String, size: Int, days: Int) = main.with(name, "x".repeat(size), age = days * 86_400_000L + 3_600_000L)
+            for (name in listOf("Alarms", "Movies", "Music", "Notifications", "Podcasts", "Ringtones")) File(main, name).mkdirs()
+            put("Documents/Lease 2026.pdf", 2_410_000, 12)
+            put("Documents/Packing list.txt", 640, 1)
+            put("Documents/Budget.ods", 48_000, 3)
+            put("Documents/Letter to the landlord.odt", 31_000, 30)
+            put("Documents/Recipes.md", 5_200, 45)
+            put("Documents/Taxes/2025.pdf", 910_000, 200)
+            put("Documents/Travel/Tickets.pdf", 380_000, 2)
+            put("Documents/Travel/Route.gpx", 122_000, 2)
+            put("Documents/House/Boiler manual.pdf", 6_900_000, 400)
+            put("Download/Invoice 1042.pdf", 188_000, 0)
+            put("Download/Map of the islands.pdf", 7_800_000, 1)
+            put("Download/Talk.mp3", 9_400_000, 1)
+            put("Download/Invoice 1042 (1).pdf", 188_000, 0)
+            ZipTools.make(File(main, "Download/Summer.zip"), "Summer/Harbor.txt" to "1", "Summer/Notes.txt" to "2")
+            put("Music/Rain.flac", 14_000_000, 90)
+            put("Movies/First snow.mp4", 24_000_000, 60)
+            listOf(0xFF3E5C76, 0xFF748CAB, 0xFFB08968, 0xFF7F5539, 0xFF588157, 0xFFA3B18A).forEachIndexed { i, color ->
+                val file = File(main, "Pictures/Lapland ${i + 1}.png").apply { parentFile!!.mkdirs() }
+                file.outputStream().use { landscape(color.toInt()).compress(Bitmap.CompressFormat.PNG, 100, it) }
+                file.setLastModified(System.currentTimeMillis() - 86_400_000L * (i / 3) - 7_200_000)
+            }
+        }
+    }
+
+    // Hills under a sky
+    private fun landscape(color: Int): Bitmap {
+        val image = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(image)
+        canvas.drawColor(color)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = 0x55FFFFFF
+        canvas.drawCircle(230f, 90f, 34f, paint)
+        paint.color = 0x55000000
+        canvas.drawCircle(80f, 360f, 190f, paint)
+        canvas.drawCircle(290f, 380f, 180f, paint)
+        return image
+    }
+
+    @get:Rule(order = 1)
+    val rule = createAndroidComposeRule<MainActivity>()
+    private val hands by lazy { Hands(rule) }
+    private val app get() = rule.activity.application as FilesApp
+
+    @Test
+    fun folders() = with(hands) {
+        waitForText("Documents")
+        waitFor("counts") { sees("8 things") }
+        picture("readme-folders")
+        tap("Documents")
+        waitForText("Budget.ods")
+        select("Budget.ods")
+        select("Recipes.md")
+        picture("readme-selected")
+    }
+
+    @Test
+    fun recentAndSearch() = with(hands) {
+        tap("Recent")
+        waitForText("Lapland 1.png")
+        // The pictures come a moment later
+        Thread.sleep(1_500)
+        picture("readme-recent")
+        press("Search")
+        type("Search", "la")
+        waitForText("Lapland 1.png")
+        rule.runOnUiThread { app.settings.light = true }
+        Thread.sleep(500)
+        picture("readme-search-light")
+    }
+
+    @Test
+    fun space() = with(hands) {
+        waitForText("Documents")
+        menu("Used space")
+        waitForText("Videos")
+        picture("readme-space")
+    }
+
+    @Test
+    fun locked() = with(hands) {
+        app.locked.make("correct horse")
+        for (name in listOf("Lease 2026.pdf", "Taxes/2025.pdf", "Travel/Tickets.pdf")) {
+            kotlinx.coroutines.runBlocking { app.locked.add(app.phone.item(File(app.main, "Documents/$name").path)!!) }
+        }
+        app.locked.refresh()
+        rule.runOnUiThread { app.changed() }
+        tap("Locked folder")
+        waitForText("Tickets.pdf")
+        picture("readme-locked")
+    }
+}

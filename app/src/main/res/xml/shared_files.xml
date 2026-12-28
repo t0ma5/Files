@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- All storages: the phone, SD cards. Only what the user opens or shares is given to other apps. -->
+    <root-path
+        name="storage"
+        path="storage/" />
+</paths>
