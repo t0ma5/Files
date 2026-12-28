@@ -70,7 +70,7 @@ class Pane(first: Spot) {
 
     // Going back shows each folder at the place where it was
     private val lists = HashMap<Spot, LazyListState>()
-    fun listOf(spot: Spot) = lists.getOrPut(spot) { LazyListState() }
+    fun scrollOf(spot: Spot) = lists.getOrPut(spot) { LazyListState() }
 
     fun open(spot: Spot) {
         chosen = emptySet()

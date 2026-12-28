@@ -171,7 +171,14 @@ private fun Browse(shell: Shell, start: String?, onStarted: () -> Unit) {
     val addPlace = rememberAddPlace(shell)
     Column(Modifier.fillMaxSize().statusBarsPadding().besideCutout()) {
         when {
-            selecting -> ChosenRow(shell, chosen, shown, pane, panes.value.getOrNull(1 - active)?.takeIf { hasTwo }, clear)
+            selecting -> ChosenRow(shell, chosen, shown, pane, panes.value.getOrNull(1 - active)?.takeIf { hasTwo }, clear, if (words != null || isHome && tab == Tab.RECENT) { item ->
+                item.place.parent(item.path)?.let { folder ->
+                    clear()
+                    words = null
+                    tab = Tab.FOLDERS
+                    pane.open(Spot(item.place, folder))
+                }
+            } else null)
             words != null -> SearchRow(words.orEmpty(), { words = it }, stringResource(R.string.search), stringResource(R.string.close_search)) { words = null }
             else -> Top(shell, pane, isHome, tab == Tab.RECENT, { words = "" }, { isSelecting = true }, addPlace, hasTwo) {
                 if (hasTwo) {
@@ -326,7 +333,7 @@ private fun Top(
 
 // In the place of the title while files are chosen
 @Composable
-private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, pane: Pane, other: Pane?, onClear: () -> Unit) {
+private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, pane: Pane, other: Pane?, onClear: () -> Unit, onShow: ((Item) -> Unit)?) {
     val app = shell.app
     val inArchive = chosen.any { it.place is ArchivePlace }
     SelectionRow(pluralStringResource(R.plurals.selected, chosen.size, chosen.size), stringResource(R.string.cancel), onClear) {
@@ -343,6 +350,7 @@ private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, pane:
             val isOnPhone = chosen.isNotEmpty() && chosen.all { it.place is PhonePlace }
             val to = other?.let { realSpot(app, it.here) }?.takeIf { it.place.canChange(it.path) }
             listOfNotNull(
+                if (one != null && onShow != null) Choice(R.string.show_in_folder) { onShow(one) } else null,
                 Choice(R.string.select_all) { pane.chosen = shown.mapTo(HashSet()) { it.key } },
                 if (chosen.size == 2) Choice(R.string.select_between) {
                     val places = chosen.map { shown.indexOf(it) }

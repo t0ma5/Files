@@ -73,6 +73,7 @@
     <string name="add_to_home">Add to home screen</string>
     <string name="open_with">Open with</string>
     <string name="look_inside">Look inside</string>
+    <string name="show_in_folder">Show in folder</string>
     <string name="details">Details</string>
 
     <string name="access_note">To show and sort your files, this app needs access to all files. Nothing leaves the phone: the app can’t go online.</string>
@@ -319,7 +320,7 @@
     <string name="long_work">Long work</string>
     <string name="waits_for_answer">Waits for an answer</string>
     <string name="work_too_long">Android stopped this after six hours. What is done stays.</string>
-    <string name="licences_text">Files is free software under the GNU Affero General Public License 3.0, without any warranty.\n\nIdeas and parts come from Material Files by Hai Zhang (GPL 3.0) and Fossify File Manager (GPL 3.0).\n\nlibarchive-android by Hai Zhang (LGPL 2.1 or later), with libarchive (BSD).\n\nkage by Filippo Valsorda and others (Apache 2.0 and MIT). Shizuku by RikkaApps (Apache 2.0). libsu by John Wu (Apache 2.0). Jetpack Compose and Kotlin (Apache 2.0).\n\nMontserrat by The Montserrat Project Authors (SIL Open Font License 1.1).</string>
+    <string name="licences_text">Files is free software under the GNU Affero General Public License 3.0, without any warranty.\n\nIdeas and parts come from Material Files by Hai Zhang (GPL 3.0) and Fossify File Manager (GPL 3.0).\n\nlibarchive-android by Hai Zhang (Apache 2.0), with libarchive (BSD).\n\nkage by the Android Password Store Authors (Apache 2.0). Shizuku API by RikkaApps (MIT). libsu by John Wu (Apache 2.0). Jetpack Compose and Kotlin (Apache 2.0).\n\nMontserrat by The Montserrat Project Authors (SIL Open Font License 1.1).</string>
 
     <plurals name="things">
         <item quantity="one">%1$d thing</item>

@@ -102,7 +102,7 @@ class SafPlace(private val resolver: ContentResolver, val tree: Uri, val title: 
 
     override fun remove(path: String) = safely {
         // These apps delete a folder with everything in it, so look first
-        val item = item(path) ?: return
+        val item = item(path) ?: return@safely
         if (item.isFolder && list(path).isNotEmpty()) throw IOException("Not empty")
         if (!DocumentsContract.deleteDocument(resolver, uriOf(path))) throw IOException("Not deleted")
         ids.remove(path)

@@ -6,7 +6,10 @@ its look from Gallery and NoteSync. English only, dark by default. No internet p
 A step is done when its tests are green. Steps 2, 7 and 8 are only done when they were tried on a real phone too: they can lose files. Nothing is
 built, locally or on GitHub, before the owner says so.
 
-**28 December 2026:** only this plan exists. No code yet.
+**28 December 2026:** the code of all steps is written and tested by programs on GitHub. Nothing was tried on a phone yet, and there is no APK. SD cards and
+USB drives are tried in January 2027.
+
+**Still to do:** the owner puts the signing key into the secrets (step 0), then a test version, then the three tests on a real phone from the steps below.
 
 ## Decided by the owner, 28 December 2026
 
@@ -31,15 +34,27 @@ Why not a fork:
 What is worth having is the knowledge in them: how conflicts, archives, Shizuku and root behave. They are read for that, and named where code
 follows them.
 
-## Proposed, please object
+## Also decided
 
-These were not asked. They are the choices with the most effect:
+Proposed in this plan, and accepted by the owner on 28 December 2026:
 
 1. **The bin is one of its own**, not Android's. Android's way to ask for it takes only media items, and it has no place for whole folders. The price:
    a photo deleted in Files is not in the bin of Gallery, and the other way round.
 2. **The locked folder is made of normal `.age` files** with a password, and the fingerprint is only a shortcut. So removing the app or
    losing the phone's key loses nothing, and Sage opens the files on a computer. See below.
-3. **Shizuku before root.** Both use the same code. Root is only published after somebody tried it on a rooted phone.
+3. **Shizuku before root.** Both use the same code. Root stays in. It was not tried on a rooted phone, and the README will say so until somebody did.
+
+## Different from the first plan
+
+Found out while the code was written:
+
+- No choice between list and grid. Rows show enough, and Gallery is there for pictures.
+- Files can't be dragged from one folder to the other. "Copy to the other" and "Move to the other" do the same.
+- Texts can be changed up to 500 kB, not 2 MB: a text field for more is too slow on a phone. Up to 5 MB they can be read.
+- Names in archives that aren't Unicode are guessed, but the guess can't be changed.
+- The start folder and long names are settings, sorting is only in the menu.
+- Work that Android stops after six hours is not continued by itself. What is done stays.
+- libarchive is native code and can't run in the tests. They use ZIP files made by Java instead, so 7z, RAR, tar and passwords of archives need the phone.
 
 ## Steps
 
@@ -73,15 +88,15 @@ The settings page grows: each setting comes with the step it belongs to.
 | Search | In the place of the title row. Below the folder that is open, or everywhere. Results come while it is still looking. Filter: kind, size, date |
 | Selecting | Cross, "3 selected", then Copy, Move, Share, Delete. The menu has the rest: Rename, Compress, Encrypt, Details, Star, Add to home screen, Select all, Select range |
 | Choose a folder | The same list with only folders, "Copy here" at the bottom, a plus for a new one. The last three folders first |
-| Two folders | Upright: two names as tabs, one press to change. On its side: next to each other with a thin line. "Copy to the other", "Move to the other", or hold and drag |
+| Two folders | Upright: two names as tabs, one press to change. On its side: next to each other with a thin line. "Copy to the other", "Move to the other" |
 | Archive | Looks like a folder. "Extract all", or select some |
-| Text | The text, search, save. "Save changes?" when leaving. Files over 2 MB can only be read |
+| Text | The text, search, save. "Save changes?" when leaving. Files over 500 kB can only be read |
 | Details | Place, size, dates, kind. For pictures, videos and music what is known about them. Checksums (MD5, SHA-1, SHA-256) when pressed, with a field to paste one and compare |
 | Used space | Free and used, by kind, the largest files, the largest folders |
 | Duplicates | As in Gallery: groups, the oldest stays, nothing is chosen for the user |
 | Locked folder | Asks who it is first, then a list like any other |
 | Bin | The newest first, with the days that are left. Restore, delete for good, empty |
-| Settings | Folders first, hidden files, small pictures, list or grid, two lines for long names, sorting, start folder, bin (30 days), locked folder, Shizuku and root, light theme, export and import of settings, licences, About |
+| Settings | Folders first, hidden files, small pictures, two lines for long names, sorting, start folder, bin (30 days), locked folder, Shizuku and root, light theme, export and import of settings, licences, About |
 
 Main menu: Select, Sort by, Second folder, Used space, Bin, Settings. Places and the locked folder are rows above the main folder, only if there are any.
 
@@ -92,7 +107,7 @@ A tap on a photo opens Gallery, on a video or song the app that is set for it. F
 
 ## How the hard parts work
 
-**No file may be lost.** This comes before everything else. Rules for copying and moving (`data/Work.kt`), each with a test:
+**No file may be lost.** This comes before everything else. Rules for copying and moving (`data/Transfer.kt`), each with a test:
 
 - A copy gets a temporary name first, is written to the end, its size is checked, then it gets its real name. A copy that was cut off never looks like a whole file.
 - Moving on the same storage is only a change of name. To another storage it is copied, checked, and only then the old one goes.
@@ -103,12 +118,12 @@ A tap on a photo opens Gallery, on a video or song the app that is set for it. F
 - Links are never followed while deleting. The link goes, not what it points to.
 - Dates of files stay, also from archives, or Gallery would sort photos wrongly.
 - After moving folders inside folders nothing empty is left behind (Fossify, issue 102).
-- Cancel and errors leave what is done, remove the half file, and say how far it came: "37 copied, 3 not", with "Try again".
+- Cancel and errors leave what is done, remove the half file, and say how far it came: "37 done, 3 not", with the reason.
 
 **The same name is there already.** One box: Replace, Keep both, Skip, and "The same for all". Folders are joined, and the question comes for the files in them.
 
 **Long work** runs in a foreground service (`dataSync`) with a notification. Android 15 and up stops such services after 6 hours a day. The app
-then says what is done, and goes on when it is opened.
+then says what is done.
 
 **The bin** is a hidden folder on each storage (`.files-bin`), so deleting is only a change of name and works at once for whole folders. Each entry has a small
 file with the old place and the day. The bin therefore survives removing the app. After 30 days things go, looked at when the app starts. A `.nomedia` file keeps
@@ -136,7 +151,7 @@ chooses the drive once. Each drive is remembered on its own: Fossify mixes up tw
 
 - Names with `..` or a full path never leave the chosen folder, links in it neither.
 - The app stops when it gets far larger than it says, or the storage is nearly full.
-- Names that aren't Unicode are guessed, and can be changed.
+- Names that aren't Unicode are guessed.
 - 7z and RAR files with a password: tried in step 4. If the library can't, the app says so instead of writing empty files.
 
 **age.** Files ending in `.age` open with a password or a key, and any file can be made into one, by kage (Kotlin, Apache-2.0). The same format as Sage, page and wsage, and tests
@@ -194,7 +209,7 @@ there (issues 45 and 157).
 | Search without accents (`Letters.kt`) | Messages |
 | Workflow, `RELEASE.md`, manifest without internet, check of the signature | Messages |
 
-- `data/` for places, copying, bin, archives and settings, `ui/` for the pages, `service/` for long work and closed folders.
+- `data/` for places, copying, bin, archives and settings, `ui/` for the pages, `closed/` for Shizuku and root.
 - The workflow only starts by hand, as in Messages. Its check for `READ_SMS` becomes one for `MANAGE_EXTERNAL_STORAGE`.
 
 ## Tests

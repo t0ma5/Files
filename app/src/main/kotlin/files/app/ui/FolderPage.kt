@@ -165,7 +165,7 @@ fun FolderBody(shell: Shell, pane: Pane, spot: Spot, isSelecting: Boolean, onRow
         listing.error != null -> FailedPage(shell.wordsFor(listing.error), Action(stringResource(R.string.try_again)) { app.lookAgain() })
         items == null -> Waiting()
         rows.isEmpty() -> Empty(stringResource(R.string.folder_empty))
-        else -> FileList(app, rows, pane.listOf(spot), pane.chosen, { pane.chosen = it }, isSelecting = isSelecting || pane.chosen.isNotEmpty()) { shell.open(it, pane) }
+        else -> FileList(app, rows, pane.scrollOf(spot), pane.chosen, { pane.chosen = it }, isSelecting = isSelecting || pane.chosen.isNotEmpty()) { shell.open(it, pane) }
     }
 }
 
