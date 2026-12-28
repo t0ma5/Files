@@ -58,11 +58,12 @@ import files.app.data.SafPlace
 import files.app.data.SearchFor
 import files.app.data.dayOf
 import files.app.data.dayText
+import files.app.data.hidesArchive
 import files.app.data.isArchive
 import files.app.data.isClosed
+import files.app.data.quietly
 import files.app.data.recent
 import files.app.data.search
-import files.app.data.hidesArchive
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -309,8 +310,8 @@ private fun Top(
                 (here.place as? SafPlace)?.takeIf { here.path.isEmpty() }?.let { place ->
                     Choice(R.string.remove_place) {
                         app.settings.places -= place.tree.toString()
-                        runCatching { app.contentResolver.releasePersistableUriPermission(place.tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-                        while (pane.back()) Unit
+                        quietly { app.contentResolver.releasePersistableUriPermission(place.tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+                        while (pane.back()) { }
                     }
                 },
                 if (real.place is ClosedPlace && app.closed.isOpen && !isClosed(real.path, app.storages.map { it.path })) Choice(R.string.allow_changes, app.closed.canChangeSystem) { app.closed.canChangeSystem = !app.closed.canChangeSystem } else null,

@@ -46,7 +46,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import files.app.R
+import files.app.data.ArchivePlace
 import files.app.data.Item
+import files.app.data.NeedsPassword
 import files.app.data.PhonePlace
 import files.app.data.TextFile
 import files.app.data.bytesOf
@@ -62,11 +64,14 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun TextPage(shell: Shell, item: Item, onClose: () -> Unit) =
-    TextPage(shell, item.name, { item.place.read(item.path) }, if (item.place is PhonePlace) { bytes -> saveText(item, bytes) } else null, { shell.openWith(item, choose = true) }, onClose)
+    TextPage(shell, item.name, { item.place.read(item.path) }, if (item.place is PhonePlace) { bytes -> saveText(item, bytes) } else null, { shell.openWith(item, choose = true) }, onClose) {
+        // So the next try asks again
+        (item.place as? ArchivePlace)?.password = null
+    }
 
 // save: null when it can only be read. It runs in the background.
 @Composable
-fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteArray) -> Unit)?, onOpenWith: (() -> Unit)?, onClose: () -> Unit) {
+fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteArray) -> Unit)?, onOpenWith: (() -> Unit)?, onClose: () -> Unit, onLocked: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var file by remember { mutableStateOf<TextFile?>(null) }
     var error by remember { mutableStateOf<Exception?>(null) }
@@ -82,6 +87,7 @@ fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteAr
             saved = found.text
             file = found
         } catch (e: IOException) {
+            if (e is NeedsPassword) onLocked()
             error = e
         } catch (e: SecurityException) {
             error = e

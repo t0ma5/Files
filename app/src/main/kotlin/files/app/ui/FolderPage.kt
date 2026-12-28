@@ -88,7 +88,7 @@ fun titleOf(app: FilesApp, spot: Spot): String {
 private fun partsOf(app: FilesApp, spot: Spot): List<Pair<String, Spot>> {
     val storage = app.storages.filter { spot.path == it.path || spot.path.startsWith(it.path + "/") }.maxByOrNull { it.path.length }
     val isStorage = storage != null && (spot.place is PhonePlace || spot.place is ClosedPlace)
-    val top = if (isStorage) storage!!.path else if (spot.place is ClosedPlace) "/" else ""
+    val top = if (isStorage) storage.path else if (spot.place is ClosedPlace) "/" else ""
     val place = if (isStorage) app.phone else spot.place
     var path = top
     return listOf(titleOf(app, Spot(place, top)) to Spot(place, top)) + spot.path.removePrefix(top).split('/').filter { it.isNotEmpty() }.map { name ->

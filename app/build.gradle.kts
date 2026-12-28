@@ -76,9 +76,9 @@ android {
 
 tasks.withType<Test>().configureEach {
     systemProperty("screenshots", layout.buildDirectory.dir("screenshots").get().asFile.path)
-    maxHeapSize = "3g"
+    maxHeapSize = "2g"
     // Classes run side by side; the machines of GitHub have 4 cores and 16 GB
-    maxParallelForks = 3
+    maxParallelForks = 4
     testLogging {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }

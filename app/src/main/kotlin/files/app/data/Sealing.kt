@@ -111,7 +111,7 @@ private suspend fun beside(item: Item, folder: String, name: String, make: suspe
         isWhole = true
         return to
     } finally {
-        if (!isWhole) runCatching { place.remove(between) }
+        if (!isWhole) quietly { place.remove(between) }
     }
 }
 

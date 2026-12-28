@@ -80,7 +80,7 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
             phone.write(between, sync = true).use(write)
             phone.rename(between, at(name))
         } catch (e: Exception) {
-            runCatching { phone.remove(between) }
+            quietly { phone.remove(between) }
             throw e
         }
     }
@@ -125,7 +125,7 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
             if (out.toByteArray().decodeToString().trim() != key.encodeToString()) throw Trouble(R.string.sealed_broken)
             phone.replace(between, at(KEY_FILE))
         } catch (e: Exception) {
-            runCatching { phone.remove(between) }
+            quietly { phone.remove(between) }
             throw e
         }
     }
@@ -194,8 +194,8 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
             isWhole = true
         } finally {
             if (!isWhole) {
-                runCatching { phone.remove(between) }
-                runCatching { phone.remove(at(id + NAME_ENDING)) }
+                quietly { phone.remove(between) }
+                quietly { phone.remove(at(id + NAME_ENDING)) }
             }
         }
     }
@@ -221,20 +221,20 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
                     })
                 }
             }
-            if (file.changed > 0) runCatching { phone.setTime(between, file.changed) }
+            if (file.changed > 0) quietly { phone.setTime(between, file.changed) }
             val path = phone.child(to, phone.freeName(to, file.name, false))
             phone.rename(between, path)
             isWhole = true
             remove(file)
             return path
         } finally {
-            if (!isWhole) runCatching { phone.remove(between) }
+            if (!isWhole) quietly { phone.remove(between) }
         }
     }
 
     fun remove(file: LockedFile) {
         phone.remove(at(file.id + SEALED_ENDING))
-        runCatching { phone.remove(at(file.id + NAME_ENDING)) }
+        quietly { phone.remove(at(file.id + NAME_ENDING)) }
     }
 
     // For other apps: any part of the file, without writing a readable copy anywhere
@@ -316,7 +316,7 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
 
     fun forget() {
         store.edit { clear() }
-        runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS) }
+        quietly { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS) }
         isFingerprintOn = false
     }
 }

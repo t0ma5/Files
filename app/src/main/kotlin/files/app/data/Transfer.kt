@@ -149,7 +149,7 @@ class Transfer(
             if (!isInNew) steps += Step.Made(target, to)
             for (one in item.place.list(item.path)) take(one, target, to, isInNew = true)
             // Last, as each new file in it changes the date
-            if (item.changed > 0) runCatching { target.setTime(to, item.changed) }
+            if (item.changed > 0) quietly { target.setTime(to, item.changed) }
             if (isMove) removeIfEmpty(item)
             return
         }
@@ -178,19 +178,19 @@ class Transfer(
             if (count < item.size) throw Trouble(R.string.not_whole)
             val written = target.item(between) ?: throw Trouble(R.string.not_whole)
             if (written.size >= 0 && written.size != count) throw Trouble(R.string.not_whole)
-            if (item.changed > 0) runCatching { target.setTime(between, item.changed) }
+            if (item.changed > 0) quietly { target.setTime(between, item.changed) }
             isWhole = true
         } finally {
             if (!isWhole) {
                 bytes = before
-                withContext(NonCancellable) { runCatching { target.remove(between) } }
+                withContext(NonCancellable) { quietly { target.remove(between) } }
             }
         }
         withContext(NonCancellable) {
             try {
                 if (first != name) inPlaceOf(old) { target.rename(between, to) }
             } catch (e: IOException) {
-                runCatching { target.remove(between) }
+                quietly { target.remove(between) }
                 throw e
             }
             if (isMove) removeSource(item)

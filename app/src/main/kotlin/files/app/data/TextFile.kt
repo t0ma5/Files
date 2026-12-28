@@ -90,7 +90,7 @@ fun saveText(item: Item, bytes: ByteArray) {
         place.write(between, sync = true).use { it.write(bytes) }
         place.replace(between, item.path)
     } catch (e: java.io.IOException) {
-        runCatching { place.remove(between) }
+        quietly { place.remove(between) }
         throw e
     }
 }

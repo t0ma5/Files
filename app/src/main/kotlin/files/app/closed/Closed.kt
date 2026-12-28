@@ -19,6 +19,7 @@ import files.app.data.Item
 import files.app.data.Place
 import files.app.data.Trouble
 import files.app.data.isClosed
+import files.app.data.quietly
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -117,7 +118,7 @@ class Closed(private val context: Context, private val storages: () -> List<Stri
                 RootService.bind(Intent(context, RootFiles::class.java), byRoot)
             } else {
                 // Asked anew the next time
-                runCatching { shell.close() }
+                quietly { shell.close() }
                 problem = R.string.root_missing
             }
         }
@@ -125,7 +126,7 @@ class Closed(private val context: Context, private val storages: () -> List<Stri
 
     fun close() {
         when (way) {
-            Way.SHIZUKU -> runCatching { Shizuku.unbindUserService(what, byShizuku, true) }
+            Way.SHIZUKU -> quietly { Shizuku.unbindUserService(what, byShizuku, true) }
             Way.ROOT -> RootService.unbind(byRoot)
             null -> Unit
         }

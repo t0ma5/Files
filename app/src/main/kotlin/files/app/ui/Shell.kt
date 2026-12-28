@@ -29,9 +29,9 @@ import files.app.data.Item
 import files.app.data.NeedsPassword
 import files.app.data.PhonePlace
 import files.app.data.Place
+import files.app.data.SEALED_ENDING
 import files.app.data.SafPlace
 import files.app.data.Scan
-import files.app.data.SEALED_ENDING
 import files.app.data.Step
 import files.app.data.Transfer
 import files.app.data.Trouble
@@ -41,8 +41,9 @@ import files.app.data.isArchive
 import files.app.data.isText
 import files.app.data.mimeOf
 import files.app.data.partName
-import files.app.data.recipientsIn
 import files.app.data.passwordRecipient
+import files.app.data.quietly
+import files.app.data.recipientsIn
 import files.app.data.removeAll
 import files.app.data.seal
 import files.app.data.splitName
@@ -147,7 +148,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     // What went wrong, in words that help
     fun wordsFor(error: Throwable): String = when (error) {
         is Trouble -> text(error.text)
-        is NeedsPassword -> text(R.string.password_wrong)
+        is NeedsPassword -> text(if (error.isWrong) R.string.password_wrong else R.string.archive_locked)
         is AccessDeniedException, is SecurityException -> text(R.string.not_allowed)
         is FileAlreadyExistsException -> text(R.string.name_taken)
         is NoSuchFileException, is java.io.FileNotFoundException -> text(R.string.file_gone)
@@ -344,7 +345,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         var place: ArchivePlace? = null
         app.jobs.start(R.string.opening, {
             place = ArchivePlace(onPhone(item), item.name, password).also { it.open() }
-        }) { error ->
+        }, isShort = true) { error ->
             val opened = place
             when {
                 error is NeedsPassword -> ask = Ask.ArchivePassword(item, error.isWrong) { openArchive(item, it, onOpen) }
@@ -378,7 +379,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                 }
                 transfer.run(items, to.place, folder)
             } finally {
-                app.phone.item(between)?.let { runCatching { app.phone.removeAll(it) } }
+                app.phone.item(between)?.let { quietly { app.phone.removeAll(it) } }
             }
         }) { error ->
             when {
@@ -477,7 +478,17 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
             item.isFolder -> pane?.open(Spot(item.place, item.path))
             item.name.endsWith(SEALED_ENDING, ignoreCase = true) && item.place !is ArchivePlace -> ask = Ask.Decrypt(item)
             isArchive(item.name) && item.place !is ArchivePlace && pane != null -> openArchive(item, onOpen = pane::open)
-            isText(item.name) -> show(Page.Text(item))
+            isText(item.name) -> {
+                val archive = item.place as? ArchivePlace
+                if (archive != null && archive.hasEncrypted && archive.password == null) {
+                    ask = Ask.ArchivePassword(item, false) {
+                        archive.password = it
+                        show(Page.Text(item))
+                    }
+                } else {
+                    show(Page.Text(item))
+                }
+            }
             else -> openWith(item)
         }
     }
@@ -501,7 +512,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         app.jobs.start(R.string.opening, {
             val uri = addressOf(item)
             withContext(Dispatchers.Main) { view(uri, mimeOf(item.name), choose, item.place is PhonePlace || item.place is SafPlace) }
-        }) { error ->
+        }, isShort = true) { error ->
             val archive = item.place as? ArchivePlace
             when {
                 error == null || error is CancellationException -> Unit
@@ -537,7 +548,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                 intent.clipData = ClipData.newRawUri(null, uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
                 start(Intent.createChooser(intent, null))
             }
-        }) { error -> if (error != null && error !is CancellationException) app.tell(wordsFor(error)) }
+        }, isShort = true) { error -> if (error != null && error !is CancellationException) app.tell(wordsFor(error)) }
     }
 
     fun start(intent: Intent) {

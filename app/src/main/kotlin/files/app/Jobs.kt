@@ -79,13 +79,15 @@ class Jobs(private val app: FilesApp, private val scope: CoroutineScope) {
     private val turn = Mutex()
 
     // onEnd: null when all went well. It runs also after "Cancel", on the main thread.
-    fun start(@StringRes name: Int, work: suspend (Running) -> Unit, onEnd: (Exception?) -> Unit) {
+    // isShort: doesn't wait for the others. Nobody wants to wait for a copy of 40 GB to see a photo.
+    fun start(@StringRes name: Int, work: suspend (Running) -> Unit, isShort: Boolean = false, onEnd: (Exception?) -> Unit) {
         val running = Running(app.getString(name))
         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             var error: Exception? = null
             try {
                 this@Jobs.running += running
-                turn.withLock {
+                val myTurn = if (isShort) Mutex() else turn
+                myTurn.withLock {
                     val shown = launch {
                         // Most things are done before anybody could read a notification
                         delay(700)

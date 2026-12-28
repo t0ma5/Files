@@ -343,12 +343,12 @@ class ArchivePlace(val file: File, val title: String, var password: String?) : P
                     }
                 }
                 if (entry.size > size) throw Trouble(R.string.archive_broken)
-                if (entry.changed > 0) runCatching { phone.setTime(full, entry.changed) }
+                if (entry.changed > 0) quietly { phone.setTime(full, entry.changed) }
                 onFile(++done)
             }
         }
         // Folders last, the inner ones first
-        for ((path, time) in times.asReversed()) runCatching { phone.setTime(path, time) }
+        for ((path, time) in times.asReversed()) quietly { phone.setTime(path, time) }
     }
 }
 
@@ -393,6 +393,6 @@ suspend fun compress(items: List<Item>, kind: ArchiveKind, password: String?, ph
         isWhole = true
         return to
     } finally {
-        if (!isWhole) runCatching { phone.remove(between) }
+        if (!isWhole) quietly { phone.remove(between) }
     }
 }

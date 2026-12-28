@@ -42,7 +42,7 @@ class Bin(private val phone: PhonePlace, private val storages: () -> List<String
             phone.rename(item.path, to)
         } catch (e: IOException) {
             // Only what this app has just made: "files" goes only when it is empty
-            for (path in listOf(files, phone.child(box, "info.json"), box)) runCatching { phone.remove(path) }
+            for (path in listOf(files, phone.child(box, "info.json"), box)) quietly { phone.remove(path) }
             throw e
         }
         return Binned(box, item.copy(path = to), item.path, time)
@@ -100,7 +100,7 @@ class Bin(private val phone: PhonePlace, private val storages: () -> List<String
     }
 
     private fun clean(thing: Binned) {
-        for (path in listOf(phone.child(thing.box, "files"), phone.child(thing.box, "info.json"), thing.box)) runCatching { phone.remove(path) }
+        for (path in listOf(phone.child(thing.box, "files"), phone.child(thing.box, "info.json"), thing.box)) quietly { phone.remove(path) }
     }
 
     fun deleteForGood(thing: Binned) {
@@ -111,7 +111,7 @@ class Bin(private val phone: PhonePlace, private val storages: () -> List<String
     // A date in the future means that the clock of the phone was wrong once: such things stay
     fun removeOld() {
         for (thing in list()) {
-            if (now() - thing.time > BIN_DAYS * DAY) runCatching { deleteForGood(thing) }
+            if (now() - thing.time > BIN_DAYS * DAY) quietly { deleteForGood(thing) }
         }
     }
 }

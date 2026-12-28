@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,12 +19,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-// Runs the real app without a phone, and saves pictures of it in build/screenshots
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", application = TestApp::class)
-class ScreenTest {
-    private lateinit var main: File
+// Two classes, so they run side by side
+abstract class Screens {
+    protected lateinit var main: File
 
     @get:Rule(order = 0)
     val phone = object : ExternalResource() {
@@ -42,14 +40,20 @@ class ScreenTest {
 
     @get:Rule(order = 1)
     val rule = createAndroidComposeRule<MainActivity>()
-    private val hands by lazy { Hands(rule) }
-    private val app get() = rule.activity.application as FilesApp
+    protected val hands by lazy { Hands(rule) }
+    protected val app get() = rule.activity.application as FilesApp
 
-    private fun back() {
+    protected fun back() {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
     }
+}
 
+// Runs the real app without a phone, and saves pictures of it in build/screenshots
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", application = TestApp::class)
+class ScreenTest : Screens() {
     @Test
     fun foldersAndBack() = with(hands) {
         waitForText("Documents")
@@ -180,7 +184,12 @@ class ScreenTest {
         back()
         waitForText("1 selected")
     }
+}
 
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", application = TestApp::class)
+class ToolScreenTest : Screens() {
     @Test
     fun manyNames() = with(hands) {
         tap("Documents")
@@ -297,7 +306,7 @@ class ScreenTest {
     @Test
     fun startsInAFolder() = with(hands) {
         waitForText("Documents")
-        rule.runOnUiThread { rule.activity.onNewIntent(Intent().putExtra(EXTRA_FOLDER, File(main, "Documents").path)) }
+        rule.runOnUiThread { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(rule.activity, Intent().putExtra(EXTRA_FOLDER, File(main, "Documents").path)) }
         waitForText("letter.txt")
         assertTrue(rule.onAllNodes(hasText("letter.txt")).fetchSemanticsNodes().size == 1)
     }

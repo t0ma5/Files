@@ -68,6 +68,14 @@ interface Place {
     fun free(path: String): Long = -1
 }
 
+// For what is nice to have. If it fails, nothing is lost.
+inline fun quietly(block: () -> Unit) {
+    try {
+        block()
+    } catch (_: Exception) {
+    }
+}
+
 // The hidden folder of the bin, on each storage
 const val BIN = ".files-bin"
 

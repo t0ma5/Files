@@ -18,6 +18,7 @@ import files.app.data.PhonePlace
 import files.app.data.SafPlace
 import files.app.data.Settings
 import files.app.data.Thumbs
+import files.app.data.quietly
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -122,7 +123,7 @@ open class FilesApp : Application() {
         registerActivityLifecycleCallbacks(Leaving())
         // Copies of files from archives that were opened with another app
         scope.launch(Dispatchers.IO) { externalCacheDir?.resolve("opened")?.deleteRecursively() }
-        if (hasAccess) scope.launch(Dispatchers.IO) { runCatching { bin.removeOld() } }
+        if (hasAccess) scope.launch(Dispatchers.IO) { quietly { bin.removeOld() } }
     }
 
     fun lock() {
