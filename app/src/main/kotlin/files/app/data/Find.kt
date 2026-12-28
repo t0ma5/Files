@@ -179,7 +179,7 @@ suspend fun scan(place: Place, top: List<String>, onCount: (Int) -> Unit): Scan 
     // Those in which something was found, or that could not be read
     val used = HashSet<String>()
 
-    suspend fun add(folder: String): Long {
+    suspend fun add(folder: String, self: Item? = null): Long {
         coroutineContext.ensureActive()
         val items = try {
             place.list(folder)
@@ -196,7 +196,7 @@ suspend fun scan(place: Place, top: List<String>, onCount: (Int) -> Unit): Scan 
             if (item.isLink || !item.isFolder) used += folder
             if (item.isLink) continue
             size += if (item.isFolder) {
-                add(item.path).also {
+                add(item.path, item).also {
                     folders += item to it
                     if (item.path in used || !canGo(item, top)) used += folder else without += item
                 }
@@ -207,7 +207,7 @@ suspend fun scan(place: Place, top: List<String>, onCount: (Int) -> Unit): Scan 
             }
         }
         // Otherwise the whole folder is empty, and the one above decides
-        if (folder in used || folder in top) empty += without
+        if (folder in used || self == null || !canGo(self, top)) empty += without
         return size
     }
     for (folder in top) add(folder)

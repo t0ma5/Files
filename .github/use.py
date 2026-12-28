@@ -257,7 +257,7 @@ def use():
     if any("password" in one for node in screen() for one in words(node)):
         fill(0, PASSWORD)
         enter()
-    find("Lock away 1 file?")
+    find("Lock away 1 thing?")
     enter_or_press("Lock away")
     find("1 locked away")
     time.sleep(4)
