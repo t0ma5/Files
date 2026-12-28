@@ -11,7 +11,7 @@ val signing = rootProject.file("keystore.properties").takeIf { it.exists() }?.le
 
 android {
     namespace = "files.app"
-    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "files.app"
