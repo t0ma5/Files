@@ -85,6 +85,56 @@ jobs:
           name: lint
           path: app/build/reports
 
+  # A real Android in a virtual phone, for what the other tests only imitate: the native library for archives, the service,
+  # the access to all files. With memory pages of 16 kB, as new phones have.
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EMULATOR: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+          cache-dependency-path: |
+            gradle/libs.versions.toml
+            app/build.gradle.kts
+            .github/samples.py
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - name: Archives for the tests
+        run: python3 .github/samples.py app/src/androidTest/assets
+      - name: Build the test version
+        run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon
+      # Without it the emulator is many times slower
+      - name: Allow KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Tests on the emulator
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          target: google_apis_ps16k
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disk-size: 6G
+          script: ./gradlew connectedDebugAndroidTest --no-daemon
+      - name: Upload the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: emulator
+          path: app/build/reports/androidTests
+
   # With the signing secrets: the release. Without them: a test version, "files.app.debug", which is signed with
   # another key each time, so the one before must be removed from the phone first.
   build:
@@ -145,7 +195,7 @@ jobs:
   # Only runs when started by hand with "release"
   release:
     if: inputs.release
-    needs: [tests, lint, build]
+    needs: [tests, lint, emulator, build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

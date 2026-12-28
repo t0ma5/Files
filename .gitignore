@@ -7,3 +7,4 @@ local.properties
 .kotlin/
 .cxx/
 dist/
+app/src/androidTest/assets/

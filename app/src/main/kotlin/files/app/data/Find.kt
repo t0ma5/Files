@@ -69,24 +69,57 @@ suspend fun walk(place: Place, folder: String, hidden: Boolean, visit: suspend (
 
 private const val MOST_FOUND = 5_000
 
-class SearchFor(val words: String, val kind: Kind? = null, val largerThan: Long = 0, val since: Long = 0) {
+// Larger ones are logs and data. Reading all of them would take minutes.
+private const val MOST_TEXT = 2_000_000
+
+// line: where the words are, if they are in the text and not in the name
+class Found(val item: Item, val line: String? = null)
+
+// inTexts: the words may also be in the file
+class SearchFor(val words: String, val kind: Kind? = null, val largerThan: Long = 0, val since: Long = 0, val inTexts: Boolean = false) {
     val isEmpty get() = words.isBlank() && kind == null && largerThan == 0L && since == 0L
     private val parts = words.trim().split(' ').filter { it.isNotEmpty() }
 
-    fun matches(item: Item) = parts.all { places(item.name, it).isNotEmpty() } &&
+    private fun fits(item: Item) =
         (kind == null || !item.isFolder && kindOf(item.name) == kind) &&
         (largerThan == 0L || !item.isFolder && item.size > largerThan) &&
         (since == 0L || item.changed >= since)
+
+    fun find(item: Item): Found? = when {
+        !fits(item) -> null
+        parts.all { places(item.name, it).isNotEmpty() } -> Found(item)
+        inTexts && !item.isFolder && !item.isLink && isText(item.name) && item.size in 1..MOST_TEXT -> lineIn(item)?.let { Found(item, it) }
+        else -> null
+    }
+
+    private fun lineIn(item: Item): String? {
+        val text = try {
+            item.place.read(item.path).use(::readText).text
+        } catch (_: IOException) {
+            return null
+        } catch (_: SecurityException) {
+            return null
+        }
+        // Not a text at all, whatever its name says
+        if (0.toChar() in text) return null
+        val first = parts.map { places(text, it).firstOrNull() ?: return null }.first()
+        val start = text.lastIndexOf('\n', (first.first - 1).coerceAtLeast(0)).let { if (first.first == 0) 0 else it + 1 }
+        val end = text.indexOf('\n', first.first).let { if (it < 0) text.length else it }
+        // A long line begins a little before the word
+        val from = if (first.first - start > 40) first.first - 30 else start
+        return (if (from > start) "…" else "") + text.substring(from, minOf(end, from + 120)).trim()
+    }
 }
 
 // onFound gets everything so far, now and then
-suspend fun search(place: Place, folders: List<String>, wanted: SearchFor, hidden: Boolean, onFound: suspend (List<Item>) -> Unit) {
-    val found = ArrayList<Item>()
+suspend fun search(place: Place, folders: List<String>, wanted: SearchFor, hidden: Boolean, onFound: suspend (List<Found>) -> Unit) {
+    val found = ArrayList<Found>()
     var told = 0L
     for (folder in folders) {
         walk(place, folder, hidden) { item ->
-            if (found.size < MOST_FOUND && wanted.matches(item)) {
-                found += item
+            val one = if (found.size < MOST_FOUND) wanted.find(item) else null
+            if (one != null) {
+                found += one
                 val now = System.nanoTime()
                 if (now - told > 200_000_000) {
                     told = now

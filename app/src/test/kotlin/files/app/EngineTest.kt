@@ -9,6 +9,8 @@ import files.app.data.Bin
 import files.app.data.Clash
 import files.app.data.Clashing
 import files.app.data.Item
+import files.app.data.Difference
+import files.app.data.Found
 import files.app.data.Kind
 import files.app.data.Place
 import files.app.data.isPart
@@ -24,6 +26,7 @@ import files.app.data.Sort
 import files.app.data.Transfer
 import files.app.data.Trouble
 import files.app.data.bytesOf
+import files.app.data.compare
 import files.app.data.compareNames
 import files.app.data.compress
 import files.app.data.findDuplicates
@@ -377,13 +380,84 @@ class EngineTest {
         inside.with("Documents/Äiti letter.txt")
         inside.with("Documents/deep/aiti.jpg")
         inside.with(".hidden/aiti.txt")
-        var found = emptyList<Item>()
+        var found = emptyList<Found>()
         search(phone, listOf(inside.path), SearchFor("aiti"), false) { found = it }
-        assertEquals(setOf("Äiti letter.txt", "aiti.jpg"), found.map { it.name }.toSet())
+        assertEquals(setOf("Äiti letter.txt", "aiti.jpg"), found.map { it.item.name }.toSet())
         search(phone, listOf(inside.path), SearchFor("aiti", Kind.PICTURE), true) { found = it }
-        assertEquals(listOf("aiti.jpg"), found.map { it.name })
+        assertEquals(listOf("aiti.jpg"), found.map { it.item.name })
         search(phone, listOf(inside.path), SearchFor("aiti"), true) { found = it }
         assertEquals(3, found.size)
+    }
+
+    @Test
+    fun searchingInTexts() = runBlocking {
+        inside.with("one.txt", "first line\n  the Key is under the mat\nlast")
+        inside.with("key.txt", "nothing")
+        inside.with("two.txt", "mat\nand far away a key")
+        inside.with("long.md", "x".repeat(500) + " mat key " + "y".repeat(500))
+        inside.with("photo.jpg", "key mat")
+        inside.with("no.txt", "key mat" + 0.toChar())
+        inside.with("huge.log", "key mat" + " ".repeat(2_000_001))
+        var found = emptyList<Found>()
+        search(phone, listOf(inside.path), SearchFor("key mat"), false) { found = it }
+        assertTrue(found.isEmpty())
+        search(phone, listOf(inside.path), SearchFor("key mat", inTexts = true), false) { found = it }
+        assertEquals(setOf("one.txt", "two.txt", "long.md"), found.map { it.item.name }.toSet())
+        assertEquals("the Key is under the mat", found.first { it.item.name == "one.txt" }.line)
+        assertEquals("and far away a key", found.first { it.item.name == "two.txt" }.line)
+        val long = found.first { it.item.name == "long.md" }.line!!
+        assertTrue(long, long.length < 130 && "key" in long)
+        // The name is enough, and then no line is shown
+        search(phone, listOf(inside.path), SearchFor("key", inTexts = true), false) { found = it }
+        assertNull(found.first { it.item.name == "key.txt" }.line)
+    }
+
+    @Test
+    fun comparing() = runBlocking {
+        val time = now - 5 * DAY
+        fun both(name: String, one: String, other: String, later: Long = 0) {
+            inside.with(name, one).setLastModified(time)
+            card.with(name, other).setLastModified(time + later)
+        }
+        both("same.txt", "1", "1")
+        both("deep/same date.txt", "aa", "bb")
+        both("deep/other date.txt", "aa", "aa", DAY)
+        both("deep/changed.txt", "aa", "bb", DAY)
+        both("deep/longer.txt", "aa", "aaa")
+        inside.with("deep/new.txt")
+        inside.with("only here/a.txt")
+        inside.with("only here/b.txt")
+        card.with("gone.txt")
+        inside.with("kind")
+        card.with("kind/x.txt")
+        val result = compare(phone, inside.path, phone, card.path)
+        fun of(kind: Difference) = result.found.filter { it.kind == kind }.map { listOf(it.folder, (it.first ?: it.second)!!.name).joinToString("/") }.toSet()
+        assertEquals(setOf("deep/new.txt", "/only here"), of(Difference.ONLY_FIRST))
+        assertEquals(setOf("/gone.txt"), of(Difference.ONLY_SECOND))
+        assertEquals(setOf("deep/changed.txt", "deep/longer.txt", "/kind"), of(Difference.OTHER))
+        assertTrue(of(Difference.UNREAD).isEmpty())
+        // Same size and date count as the same
+        assertEquals(3, result.same)
+    }
+
+    @Test
+    fun aFolderThatCantBeReadIsNotMissing() = runBlocking {
+        inside.with("deep/one.txt")
+        card.with("deep/one.txt")
+        val broken = object : Place by phone {
+            override fun list(path: String) = if (path.endsWith("deep")) throw IOException("broken") else phone.list(path)
+        }
+        val result = compare(phone, inside.path, broken, card.path)
+        assertEquals(listOf(Difference.UNREAD), result.found.map { it.kind })
+    }
+
+    @Test
+    fun sizeOfTheBin() = runBlocking {
+        inside.with("trip/one.txt", "12345")
+        inside.with("trip/deep/two.txt", "123")
+        bin.put(item(File(inside, "trip")))
+        bin.put(item(inside.with("three.txt", "12")))
+        assertEquals(10L, bin.list().sumOf { bin.sizeOf(it) })
     }
 
     @Test
@@ -564,6 +638,19 @@ class EngineTest {
         assertEquals(time / 1000, File(back).lastModified() / 1000)
         locked.refresh()
         assertTrue(locked.files.isEmpty())
+    }
+
+    @Test
+    fun lockedFolderKeepsFolders() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val locked = Locked(context, phone) { inside.path }
+        locked.make("correct horse")
+        locked.add(item(inside.with("a.txt")), "Travel/Day 1")
+        locked.add(item(inside.with("b.txt")))
+        // Never out of the folder it is put into, whatever is written there
+        locked.add(item(inside.with("c.txt")), "../../evil")
+        locked.refresh()
+        assertEquals(mapOf("a.txt" to "Travel/Day 1", "b.txt" to "", "c.txt" to ""), locked.files.associate { it.name to it.folder })
     }
 
     // Texts

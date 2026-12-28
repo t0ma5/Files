@@ -1,7 +1,12 @@
 // Questions that lie over the pages
 package files.app.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -84,9 +89,78 @@ fun Boxes(shell: Shell) {
             },
         )
         Ask.Sorting -> SortBox(shell, close)
+        is Ask.NotDone -> NotDoneBox(shell, ask, close)
     }
     // A question of a running job goes last, so it lies on top
-    shell.app.jobs.running.firstOrNull { it.question != null }?.let { ClashBox(it) }
+    val waiting = shell.app.jobs.running.firstOrNull { it.isWaiting }
+    if (waiting?.question != null) ClashBox(waiting)
+    waiting?.password?.let { PasswordBox(it) }
+    if (shell.app.asksForNotification && waiting == null && shell.ask == null) NotificationBox(shell)
+}
+
+private const val MOST_NAMES = 20
+
+@Composable
+private fun NotDoneBox(shell: Shell, ask: Ask.NotDone, onClose: () -> Unit) {
+    val failed = ask.failed
+    ActionBox(
+        pluralStringResource(if (ask.isMove) R.plurals.not_moved else R.plurals.not_copied, failed.size, failed.size),
+        if (ask.earlier.files > 0) pluralStringResource(R.plurals.done_besides, ask.earlier.files, ask.earlier.files) else null, onClose,
+        listOfNotNull(
+            ask.undo?.let { undo ->
+                Action(stringResource(R.string.undo)) {
+                    onClose()
+                    undo()
+                }
+            },
+            Action(stringResource(R.string.close), onClick = onClose),
+            Action(stringResource(R.string.try_again), strong = true) {
+                onClose()
+                shell.tryAgain(ask)
+            },
+        ),
+    ) {
+        for (one in failed.take(MOST_NAMES)) {
+            Column {
+                Text(one.item.name, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+                Text(shell.wordsFor(one.why), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (failed.size > MOST_NAMES) Text(pluralStringResource(R.plurals.and_more, failed.size - MOST_NAMES, failed.size - MOST_NAMES), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun PasswordBox(wanted: Running.Password) {
+    var password by remember(wanted) { mutableStateOf("") }
+    val done = { if (password.isNotEmpty()) wanted.give(password) }
+    ActionBox(
+        wanted.name, stringResource(R.string.archive_locked), { wanted.give(null) },
+        listOf(Action(stringResource(R.string.skip)) { wanted.give(null) }, Action(stringResource(R.string.open), strong = true, onClick = done)),
+    ) {
+        SecretField(password, { password = it }, stringResource(R.string.password), if (wanted.isWrong) stringResource(R.string.password_wrong) else null, done)
+    }
+}
+
+@Composable
+private fun NotificationBox(shell: Shell) {
+    val app = shell.app
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val close = {
+        app.settings.askedNotification = true
+        app.asksForNotification = false
+    }
+    ActionBox(
+        stringResource(R.string.notification_title), stringResource(R.string.notification_why), close,
+        listOf(
+            Action(stringResource(R.string.not_now), onClick = close),
+            Action(stringResource(R.string.show), strong = true) {
+                // Older ones show it without asking
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+                close()
+            },
+        ),
+    )
 }
 
 @Composable

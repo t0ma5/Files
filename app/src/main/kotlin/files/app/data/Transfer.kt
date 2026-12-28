@@ -18,7 +18,8 @@ enum class Clash { REPLACE, KEEP_BOTH, SKIP }
 // The same name is there already. canUndo: what is replaced goes to the bin.
 class Clashing(val item: Item, val old: Item, val canUndo: Boolean)
 class Answer(val clash: Clash, val forAll: Boolean)
-class Failed(val item: Item, val why: Exception)
+// folder: where it should have gone
+class Failed(val item: Item, val why: Exception, val folder: String = "")
 
 // What was done, so it can be taken back
 sealed interface Step {
@@ -51,7 +52,8 @@ class Transfer(
     suspend fun run(items: List<Item>, target: Place, folder: String) {
         for (item in items) count(item, target, folder)
         val free = target.free(folder)
-        if (free in 0 until allBytes) throw Trouble(R.string.no_space)
+        // It may run several times, for several folders
+        if (free in 0 until allBytes - bytes) throw Trouble(R.string.no_space)
         report(this)
         for (item in items) take(item, target, folder, isInNew = false)
     }
@@ -100,9 +102,9 @@ class Transfer(
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
-            failed += Failed(item, e)
+            failed += Failed(item, e, folder)
         } catch (e: SecurityException) {
-            failed += Failed(item, e)
+            failed += Failed(item, e, folder)
         }
         report(this)
     }

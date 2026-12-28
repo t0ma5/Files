@@ -9,6 +9,8 @@ import java.io.IOException
 import kotlin.random.Random
 import org.json.JSONException
 import org.json.JSONObject
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.ensureActive
 
 private const val DAY = 24 * 3600_000L
 const val BIN_DAYS = 30
@@ -76,6 +78,24 @@ class Bin(private val phone: PhonePlace, private val storages: () -> List<String
         val from = info?.optString("from")?.takeIf { phone.storageOf(it) == storage && ".." !in it.split('/') } ?: phone.child(storage, thing.name)
         val time = info?.optLong("time")?.takeIf { it > 0 } ?: box.name.substringBefore('-').toLongOrNull() ?: now()
         return Binned(box.path, thing, from, time)
+    }
+
+    // With everything in it
+    suspend fun sizeOf(thing: Binned): Long {
+        suspend fun sum(item: Item): Long {
+            coroutineContext.ensureActive()
+            if (item.isLink) return 0
+            if (!item.isFolder) return item.size.coerceAtLeast(0)
+            val inside = try {
+                phone.list(item.path)
+            } catch (_: IOException) {
+                emptyList()
+            }
+            var size = 0L
+            for (one in inside) size += sum(one)
+            return size
+        }
+        return sum(thing.item)
     }
 
     // Where it is now. Another name if the old one is taken.

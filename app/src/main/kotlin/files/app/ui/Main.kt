@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -56,6 +57,7 @@ import files.app.R
 import files.app.closed.ClosedPlace
 import files.app.pathOf
 import files.app.data.ArchivePlace
+import files.app.data.Found
 import files.app.data.Item
 import files.app.data.Kind
 import files.app.data.PhonePlace
@@ -66,6 +68,7 @@ import files.app.data.dayText
 import files.app.data.hidesArchive
 import files.app.data.isArchive
 import files.app.data.isClosed
+import files.app.data.kindOf
 import files.app.data.quietly
 import files.app.data.recent
 import files.app.data.search
@@ -99,10 +102,11 @@ fun Frame(app: FilesApp, shell: Shell, content: @Composable () -> Unit) {
 
 @Composable
 private fun PageOf(shell: Shell, page: Page) = when (page) {
-    is Page.Text -> TextPage(shell, page.item, shell::closePage)
+    is Page.Text -> TextPage(shell, page.item, page.words, shell::closePage)
     is Page.Details -> DetailsPage(shell, page.items)
     is Page.Choose -> ChoosePage(shell, stringResource(page.title), stringResource(page.action), page.start, shell::closePage, page.onChoose)
     is Page.NewNamesOf -> NewNamesPage(shell, page.items)
+    is Page.Compare -> ComparePage(shell, page.first, page.second)
     Page.Space -> SpacePage(shell)
     Page.Duplicates -> DuplicatesPage(shell)
     Page.Bin -> BinPage(shell)
@@ -189,7 +193,7 @@ private fun Browse(shell: Shell, start: String?, onStarted: () -> Unit) {
                 }
             } else null)
             words != null -> SearchRow(words.orEmpty(), { words = it }, stringResource(R.string.search), stringResource(R.string.close_search)) { words = null }
-            else -> Top(shell, pane, isHome, tab == Tab.RECENT, { words = "" }, { isSelecting = true }, addPlace, hasTwo) {
+            else -> Top(shell, pane, isHome, tab == Tab.RECENT, { words = "" }, { isSelecting = true }, addPlace, hasTwo, panes.value.getOrNull(1 - active)?.takeIf { hasTwo }) {
                 if (hasTwo) {
                     panes.value = listOf(pane)
                     active = 0
@@ -286,7 +290,7 @@ private fun rememberAddPlace(shell: Shell): ManagedActivityResultLauncher<Uri?, 
 @Composable
 private fun Top(
     shell: Shell, pane: Pane, isHome: Boolean, isRecent: Boolean, onSearch: () -> Unit, onSelect: () -> Unit,
-    addPlace: ManagedActivityResultLauncher<Uri?, Uri?>, hasTwo: Boolean, onSecond: () -> Unit,
+    addPlace: ManagedActivityResultLauncher<Uri?, Uri?>, hasTwo: Boolean, other: Pane?, onSecond: () -> Unit,
 ) {
     val app = shell.app
     val here = pane.here
@@ -314,6 +318,7 @@ private fun Top(
                 Choice(R.string.select, action = onSelect),
                 if (isRecent) null else Choice(R.string.sort_by) { shell.ask = Ask.Sorting },
                 if (isRecent) null else Choice(if (hasTwo) R.string.close_second else R.string.second_folder, action = onSecond),
+                other?.let { realSpot(app, it.here) }?.takeIf { it != real && canCompare(app, it) && canCompare(app, real) }?.let { second -> Choice(R.string.compare_folders) { shell.show(Page.Compare(real, second)) } },
                 (here.place as? ArchivePlace)?.let { archive ->
                     Choice(R.string.extract_all) {
                         shell.show(Page.Choose(R.string.extract_to, R.string.extract_here, Spot(app.phone, app.phone.parent(archive.file.path)?.takeIf { app.phone.storageOf(it) != null && "/Android/data/" !in it } ?: app.main)) { to ->
@@ -346,6 +351,9 @@ private fun Top(
         }
     }
 }
+
+// Each file in an archive is found by reading it from the beginning, so comparing would take hours
+private fun canCompare(app: FilesApp, spot: Spot) = spot.place !is ArchivePlace && (spot.place !is ClosedPlace || app.closed.isOpen)
 
 // In the place of the title while files are chosen
 @Composable
@@ -382,11 +390,11 @@ private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, pane:
                 } else null,
                 if (chosen.isEmpty() || inArchive) null else Choice(R.string.rename) { if (one != null) shell.ask = Ask.Rename(one) else shell.show(Page.NewNamesOf(chosen)) },
                 if (one != null && !one.isFolder && !inArchive) Choice(R.string.open_with) { shell.openWith(one, choose = true) } else null,
-                if (one != null && !one.isFolder && !inArchive && isArchive(one.name)) Choice(R.string.extract) {
+                if (chosen.isNotEmpty() && !inArchive && chosen.all { !it.isFolder && isArchive(it.name) }) Choice(R.string.extract) {
                     onClear()
                     shell.show(Page.Choose(R.string.extract_to, R.string.extract_here, pane.here) { to ->
                         shell.closePage()
-                        shell.extractAll(one, to)
+                        shell.extractAll(chosen, to)
                     })
                 } else null,
                 if (one != null && !one.isFolder && !inArchive && hidesArchive(one.name)) Choice(R.string.look_inside) { shell.openArchive(one, onOpen = pane::open) } else null,
@@ -415,10 +423,15 @@ private fun ColumnScope.RecentBody(shell: Shell, pane: Pane, onRows: (List<Item>
         val since = System.currentTimeMillis() - 30L * 24 * 3600_000
         files = withContext(Dispatchers.IO) { recent(app.contentResolver, app.phone, app.storages.map { it.path }, since) }
     }
-    val rows = remember(files) {
+    var kind by rememberSaveable { mutableStateOf<Kind?>(null) }
+    // Only the kinds that are there
+    val kinds = remember(files) { files.orEmpty().mapTo(HashSet()) { kindOf(it.name) }.let { there -> Kind.entries.filter { it in there } } }
+    val wanted = kind.takeIf { it in kinds }
+    val fitting = remember(files, wanted) { files.orEmpty().filter { wanted == null || kindOf(it.name) == wanted } }
+    val rows = remember(fitting) {
         val rows = ArrayList<Shown>()
         var day: java.time.LocalDate? = null
-        for (file in files.orEmpty()) {
+        for (file in fitting) {
             val own = dayOf(file.changed)
             if (own != day) rows += Shown.Head(dayText(resources, own))
             day = own
@@ -427,8 +440,9 @@ private fun ColumnScope.RecentBody(shell: Shell, pane: Pane, onRows: (List<Item>
         }
         rows
     }
-    LaunchedEffect(files) { onRows(files.orEmpty()) }
-    val state = rememberLazyListState()
+    LaunchedEffect(fitting) { onRows(fitting) }
+    val state = remember(wanted) { LazyListState() }
+    if (kinds.size > 1 && pane.chosen.isEmpty()) Tabs(listOf<Pair<Kind?, String>>(null to stringResource(R.string.all)) + kinds.map { it to stringResource(it.text) }, wanted) { kind = it }
     Box(Modifier.weight(1f)) {
         when {
             files == null -> Waiting()
@@ -444,32 +458,33 @@ private fun ColumnScope.SearchBody(shell: Shell, pane: Pane, words: String, onRo
     var kind by rememberSaveable { mutableStateOf<Kind?>(null) }
     var isLarge by rememberSaveable { mutableStateOf(false) }
     var isNew by rememberSaveable { mutableStateOf(false) }
-    var found by remember { mutableStateOf<List<Item>?>(null) }
+    var inTexts by rememberSaveable { mutableStateOf(false) }
+    var found by remember { mutableStateOf<List<Found>?>(null) }
     var isLooking by remember { mutableStateOf(false) }
     val spot = realSpot(app, pane.here)
-    val wanted = SearchFor(words, kind, if (isLarge) 10_000_000 else 0, if (isNew) System.currentTimeMillis() / 60_000 * 60_000 - 7L * 24 * 3600_000 else 0)
-    LaunchedEffect(words, kind, isLarge, isNew, spot, app.version, app.settings.hidden) {
+    val wanted = SearchFor(words, kind, if (isLarge) 10_000_000 else 0, if (isNew) System.currentTimeMillis() / 60_000 * 60_000 - 7L * 24 * 3600_000 else 0, inTexts)
+    LaunchedEffect(words, kind, isLarge, isNew, inTexts, spot, app.version, app.settings.hidden) {
         if (wanted.isEmpty) {
             found = null
             isLooking = false
             return@LaunchedEffect
         }
         // Not with each letter while somebody types fast
-        delay(150)
+        delay(if (inTexts) 500 else 150)
         isLooking = true
         // On the first page everywhere, in a folder below it
         val top = if (pane.trail.size == 1) app.storages.map { it.path } else listOf(spot.path)
         withContext(Dispatchers.IO) { search(spot.place, top, wanted, app.settings.hidden) { withContext(Dispatchers.Main) { found = it } } }
         isLooking = false
     }
-    val rows = remember(found) { found.orEmpty().map { Shown.One(it, shell.placeOf(it)) } }
-    LaunchedEffect(found) { onRows(found.orEmpty()) }
+    val rows = remember(found) { found.orEmpty().map { Shown.One(it.item, it.line ?: shell.placeOf(it.item)) } }
+    LaunchedEffect(found) { onRows(found.orEmpty().map { it.item }) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
             Tabs(listOf<Pair<Kind?, String>>(null to stringResource(R.string.all)) + Kind.entries.filter { it != Kind.OTHER }.map { it to stringResource(it.text) }, kind) { kind = it }
         }
         MenuAction(R.drawable.ic_filter, stringResource(R.string.filter)) {
-            listOf(Choice(R.string.only_large, isLarge) { isLarge = !isLarge }, Choice(R.string.only_new, isNew) { isNew = !isNew })
+            listOf(Choice(R.string.only_large, isLarge) { isLarge = !isLarge }, Choice(R.string.only_new, isNew) { isNew = !isNew }, Choice(R.string.in_texts, inTexts, divider = true) { inTexts = !inTexts })
         }
     }
     val state = rememberLazyListState()
@@ -477,7 +492,7 @@ private fun ColumnScope.SearchBody(shell: Shell, pane: Pane, words: String, onRo
         when {
             wanted.isEmpty -> Unit
             rows.isEmpty() -> if (isLooking || found == null) Waiting(stringResource(R.string.looking)) else Empty(stringResource(R.string.nothing_found))
-            else -> FileList(app, rows, state, pane.chosen, { pane.chosen = it }, words) { shell.open(it, pane) }
+            else -> FileList(app, rows, state, pane.chosen, { pane.chosen = it }, words) { item -> shell.open(item, pane, words.trim().substringBefore(' ').takeIf { found.orEmpty().any { it.item.key == item.key && it.line != null } }) }
         }
     }
 }

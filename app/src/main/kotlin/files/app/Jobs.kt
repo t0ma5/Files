@@ -40,6 +40,20 @@ class Running(first: String) {
     var question by mutableStateOf<Clashing?>(null)
         private set
     private var answer: CompletableDeferred<Answer>? = null
+
+    // An archive in the middle of several needs a password
+    class Password(val name: String, val isWrong: Boolean) {
+        internal val answer = CompletableDeferred<String?>()
+
+        // null: leave this one out
+        fun give(password: String?) {
+            answer.complete(password)
+        }
+    }
+
+    var password by mutableStateOf<Password?>(null)
+        private set
+    val isWaiting get() = question != null || password != null
     internal var job: Job? = null
     private var told = 0L
 
@@ -60,6 +74,16 @@ class Running(first: String) {
             return waiting.await()
         } finally {
             question = null
+        }
+    }
+
+    suspend fun askPassword(name: String, isWrong: Boolean): String? {
+        val asked = Password(name, isWrong)
+        password = asked
+        try {
+            return asked.answer.await()
+        } finally {
+            password = null
         }
     }
 
@@ -93,6 +117,8 @@ class Jobs(private val app: FilesApp, private val scope: CoroutineScope) {
                         // Most things are done before anybody could read a notification
                         delay(700)
                         WorkService.start(app)
+                        delay(2_300)
+                        app.askAboutNotification()
                     }
                     try {
                         withContext(Dispatchers.IO) { work(running) }
@@ -169,7 +195,7 @@ class WorkService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(first?.text ?: getString(R.string.long_work))
-            .setContentText(if (first?.question != null) getString(R.string.waits_for_answer) else null)
+            .setContentText(if (first?.isWaiting == true) getString(R.string.waits_for_answer) else null)
             .setProgress(1000, ((first?.part ?: 0f) * 1000).toInt(), false)
             .setContentIntent(open)
             .setOngoing(true)

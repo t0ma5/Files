@@ -36,6 +36,8 @@ class Settings(context: Context) {
     // The folders of the system are offered too
     var system by Saved(store, "system", false)
 
+    var askedNotification by Saved(store, "askedNotification", false)
+
     val sorting get() = Sort.entries.find { it.name == sort } ?: Sort.NAME
 
     fun remember(folder: String) {

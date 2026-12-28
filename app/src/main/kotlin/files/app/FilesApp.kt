@@ -1,7 +1,10 @@
 package files.app
 
+import android.Manifest
 import android.app.Activity
 import android.app.Application
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.SystemClock
@@ -71,6 +74,15 @@ open class FilesApp : Application() {
 
     fun tell(text: String, undo: (() -> Unit)? = null) {
         news.trySend(News(text, undo))
+    }
+
+    // Copying goes on when the app is left, but nobody sees how far it is
+    var asksForNotification by mutableStateOf(false)
+
+    // Once, at the first work that takes long. Later it is in the settings.
+    fun askAboutNotification() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || settings.askedNotification) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) asksForNotification = true
     }
 
     // Tests have no such access

@@ -67,7 +67,7 @@ import kotlinx.coroutines.withContext
 private class Known(var item: Item)
 
 @Composable
-fun TextPage(shell: Shell, item: Item, onClose: () -> Unit) {
+fun TextPage(shell: Shell, item: Item, firstWords: String?, onClose: () -> Unit) {
     val known = remember(item) { Known(item) }
     val save = { bytes: ByteArray ->
         val now = item.place.item(item.path)
@@ -80,7 +80,7 @@ fun TextPage(shell: Shell, item: Item, onClose: () -> Unit) {
         item.place.item(item.path)?.let { known.item = it }
         item.place.read(item.path)
     }
-    TextPage(shell, item.name, read, save.takeIf { item.place is PhonePlace }, { shell.openWith(item, choose = true) }, onClose) {
+    TextPage(shell, item.name, read, save.takeIf { item.place is PhonePlace }, { shell.openWith(item, choose = true) }, onClose, firstWords) {
         // So the next try asks again
         (item.place as? ArchivePlace)?.password = null
     }
@@ -88,13 +88,13 @@ fun TextPage(shell: Shell, item: Item, onClose: () -> Unit) {
 
 // save: null when it can only be read. It runs in the background.
 @Composable
-fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteArray) -> Unit)?, onOpenWith: (() -> Unit)?, onClose: () -> Unit, onLocked: () -> Unit = {}) {
+fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteArray) -> Unit)?, onOpenWith: (() -> Unit)?, onClose: () -> Unit, firstWords: String? = null, onLocked: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var file by remember { mutableStateOf<TextFile?>(null) }
     var error by remember { mutableStateOf<Exception?>(null) }
     var text by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf("") }
-    var words by remember { mutableStateOf<String?>(null) }
+    var words by remember { mutableStateOf(firstWords) }
     var at by remember { mutableIntStateOf(0) }
     var asksToSave by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {

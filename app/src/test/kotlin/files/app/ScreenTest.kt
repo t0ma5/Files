@@ -67,6 +67,11 @@ class ScreenTest : Screens() {
         tap("Recent")
         waitForText("report.pdf")
         picture("recent")
+        tap("Archives")
+        waitUntilGone("report.pdf")
+        waitForText("photos.zip")
+        tap("All")
+        waitForText("report.pdf")
     }
 
     @Test
@@ -182,6 +187,79 @@ class ScreenTest : Screens() {
     }
 
     @Test
+    fun severalArchives() = with(hands) {
+        ZipTools.make(File(main, "locked a.zip"), "a.txt" to "a")
+        ZipTools.make(File(main, "locked b.zip"), "b.txt" to "b")
+        rule.runOnUiThread { app.lookAgain() }
+        select("photos.zip")
+        select("locked a.zip")
+        select("locked b.zip")
+        waitForLabel("3 selected")
+        menu("Extract")
+        tap("Extract here")
+        waitForText("locked a.zip", part = true)
+        type("Password", "wrong")
+        tap("Open")
+        waitForText("Wrong password")
+        type("Password", "secret", 0)
+        picture("extract-password")
+        tap("Open")
+        waitForText("3 archives extracted")
+        assertEquals("a", File(main, "locked a/a.txt").readText())
+        assertEquals("b", File(main, "locked b/b.txt").readText())
+        assertEquals("1", File(main, "photos/Lapland/one.txt").readText())
+    }
+
+    @Test
+    fun tryAgain() = with(hands) {
+        val bad = main.with("Documents/bad.txt", "bad")
+        assertTrue(bad.setReadable(false))
+        select("Documents")
+        press("Copy")
+        tap("Download")
+        tap("Copy here")
+        waitForText("1 could not be copied")
+        waitForText("bad.txt")
+        waitForText("2 others are done.")
+        picture("not-done")
+        assertTrue(bad.setReadable(true))
+        tap("Try again")
+        waitForText("3 copied")
+        assertEquals("bad", File(main, "Download/Documents/bad.txt").readText())
+        tap("Undo")
+        waitFor("all of it undone") { !File(main, "Download/Documents").exists() }
+    }
+
+    @Test
+    fun searchInTexts() = with(hands) {
+        waitForText("Documents")
+        press("Search")
+        type("Search", "mat")
+        waitForText("Nothing found")
+        press("Filter")
+        tap("Also inside texts")
+        waitForText("the key is under the mat.")
+        picture("search-texts")
+        tap("letter.txt")
+        waitForText("Dear Anna", part = true)
+        waitForText("1 of 1")
+        picture("search-text-open")
+    }
+
+    @Test
+    fun notificationQuestion() = with(hands) {
+        waitForText("Documents")
+        rule.runOnUiThread { app.askAboutNotification() }
+        waitForText("Show how far long work is?")
+        picture("notification")
+        tap("Not now")
+        waitUntilGone("Show how far long work is?")
+        rule.runOnUiThread { app.askAboutNotification() }
+        rule.waitForIdle()
+        assertFalse(sees("Show how far long work is?"))
+    }
+
+    @Test
     fun searchAndDetails() = with(hands) {
         waitForText("Documents")
         press("Search")
@@ -238,13 +316,25 @@ class ToolScreenTest : Screens() {
         press("Back")
         press("Back")
         select("notes.txt")
+        select("Documents")
         menu("Lock away")
         tap("Lock away")
-        waitForText("1 locked away")
+        waitForText("3 locked away")
         assertFalse(File(main, "notes.txt").exists())
         tap("Locked folder")
         waitForText("notes.txt")
+        waitForText("2 files")
         picture("locked")
+        tap("Documents")
+        waitForText("letter.txt")
+        back()
+        waitForText("notes.txt")
+        select("Documents")
+        press("Take out")
+        tap("Take out here")
+        waitForText("2 taken out")
+        assertEquals("milk", File(main, "Documents/list.md").readText())
+        waitUntilGone("Documents")
         menu("Lock now")
         waitForText("Password")
         picture("locked-closed")
@@ -287,6 +377,43 @@ class ToolScreenTest : Screens() {
         menu("Copy to the other")
         waitFor("copied") { File(main, "Download/letter.txt").exists() }
         menu("Close second folder")
+    }
+
+    @Test
+    fun compareFolders() = with(hands) {
+        main.with("Download/letter.txt", "Dear Bert")
+        main.with("Documents/trip/one.txt")
+        tap("Documents")
+        menu("Second folder")
+        tap("Download")
+        waitForText("report.pdf")
+        press("Menu")
+        tap("Compare folders")
+        waitForText("Only in Download 1")
+        picture("compare")
+        tap("Only in Documents 2")
+        waitForText("list.md")
+        tap("Different 1")
+        waitForText("letter.txt")
+        picture("compare-different")
+        tap("Only in Documents 2")
+        select("trip")
+        press("Copy to the other")
+        waitFor("copied") { File(main, "Download/trip/one.txt").exists() }
+        waitForText("Only in Documents 1")
+    }
+
+    @Test
+    fun binInUsedSpace() = with(hands) {
+        select("notes.txt")
+        press("Delete")
+        waitForText("1 moved to the bin")
+        menu("Used space")
+        waitForText("8 B, until it is deleted for good")
+        picture("space-bin")
+        tap("Bin")
+        waitForText("8 B in the bin.", part = true)
+        picture("bin-size")
     }
 
     @Test

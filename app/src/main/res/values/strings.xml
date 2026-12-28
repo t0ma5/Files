@@ -100,6 +100,24 @@
     <string name="no_space">Not enough space</string>
     <string name="into_itself">A folder can’t go into itself</string>
     <string name="no_links">Links to other files can’t be copied here</string>
+    <string name="bin_size">%1$s in the bin.</string>
+    <string name="bin_takes">%1$s, until it is deleted for good</string>
+    <string name="one_left">%1$s is not extracted: %2$s</string>
+    <string name="notification_title">Show how far long work is?</string>
+    <string name="notification_why">A notification shows it while you use other apps, and you can stop it there.</string>
+    <string name="not_now">Not now</string>
+    <string name="show">Show</string>
+    <string name="in_texts">Also inside texts</string>
+    <string name="compare_folders">Compare folders</string>
+    <string name="comparing">Comparing, %1$d files so far</string>
+    <string name="only_here">Only in %1$s</string>
+    <string name="only_first">Only in the first</string>
+    <string name="only_second">Only in the second</string>
+    <string name="different">Different</string>
+    <string name="unread">Not readable</string>
+    <string name="compare_same">Both folders are the same</string>
+    <string name="none_here">None</string>
+    <string name="two_sizes">%1$s · %2$s</string>
     <string name="here_already">It is in this folder already</string>
     <string name="too_large">This storage doesn’t take files this large. Many drives stop at 4 GB.</string>
     <string name="name_refused">The other app doesn’t take this name</string>
@@ -129,7 +147,6 @@
     <string name="renamed">Renamed</string>
     <string name="opening">Opening</string>
     <string name="stopped">Stopped</string>
-    <string name="one_failed">%1$s is still there: %2$s</string>
     <string name="some_failed">%1$d done, %2$d not: %3$s</string>
     <string name="no_folders">No folders here</string>
 
@@ -328,6 +345,30 @@
     <string name="work_too_long">Android stopped this after six hours. What is done stays.</string>
     <string name="licences_text">Files is free software under the GNU Affero General Public License 3.0, without any warranty.\n\nIdeas and parts come from Material Files by Hai Zhang (GPL 3.0) and Fossify File Manager (GPL 3.0).\n\nlibarchive-android by Hai Zhang (Apache 2.0), with libarchive (BSD).\n\nkage by the Android Password Store Authors (Apache 2.0). Shizuku API by RikkaApps (MIT). libsu by John Wu (Apache 2.0). Jetpack Compose and Kotlin (Apache 2.0).\n\nMontserrat by The Montserrat Project Authors (SIL Open Font License 1.1).</string>
 
+    <plurals name="not_moved">
+        <item quantity="one">%1$d could not be moved</item>
+        <item quantity="other">%1$d could not be moved</item>
+    </plurals>
+    <plurals name="not_copied">
+        <item quantity="one">%1$d could not be copied</item>
+        <item quantity="other">%1$d could not be copied</item>
+    </plurals>
+    <plurals name="done_besides">
+        <item quantity="one">%1$d other is done.</item>
+        <item quantity="other">%1$d others are done.</item>
+    </plurals>
+    <plurals name="and_more">
+        <item quantity="one">and %1$d more</item>
+        <item quantity="other">and %1$d more</item>
+    </plurals>
+    <plurals name="archives_extracted">
+        <item quantity="one">%1$d archive extracted</item>
+        <item quantity="other">%1$d archives extracted</item>
+    </plurals>
+    <plurals name="same_files">
+        <item quantity="one">%1$d file is the same in both</item>
+        <item quantity="other">%1$d files are the same in both</item>
+    </plurals>
     <plurals name="things">
         <item quantity="one">%1$d thing</item>
         <item quantity="other">%1$d things</item>

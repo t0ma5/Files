@@ -24,6 +24,7 @@ android {
         // Phones only. The library for archives is native.
         //noinspection ChromeOsAbiSupport
         ndk { abiFilters += "arm64-v8a" }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -40,6 +41,11 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            // The emulator on GitHub is a PC. Only the test version is ever made for one.
+            if (providers.environmentVariable("EMULATOR").isPresent) {
+                //noinspection ChromeOsAbiSupport
+                ndk { abiFilters += "x86_64" }
+            }
         }
         release {
             isMinifyEnabled = true
@@ -104,6 +110,11 @@ dependencies {
     testImplementation(libs.androidx.test.espresso)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.espresso)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.junit)
     debugImplementation(platform(libs.androidx.compose.bom))
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

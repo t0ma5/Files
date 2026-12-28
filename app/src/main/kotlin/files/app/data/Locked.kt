@@ -45,7 +45,8 @@ private const val KEY_FILE = "key.age"
 private const val NAME_ENDING = ".name.age"
 private const val ALIAS = "locked folder"
 
-class LockedFile(val id: String, val name: String, val size: Long, val changed: Long)
+// folder: where it was below what was locked away, "Travel/Day 1". Empty: at the top
+class LockedFile(val id: String, val name: String, val size: Long, val changed: Long, val folder: String = "")
 
 class Locked(context: Context, private val phone: PhonePlace, private val storage: () -> String) {
     private val store = context.getSharedPreferences("locked", Context.MODE_PRIVATE)
@@ -148,7 +149,7 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
             val id = item.name.removeSuffix(SEALED_ENDING)
             val about = names[id]?.let { about(key, it.path) }
             // A lost name is no reason to hide a file
-            LockedFile(id, about?.optString("name")?.takeIf { problemWith(it) == null } ?: id, about?.optLong("size", -1) ?: -1, about?.optLong("changed", -1) ?: -1)
+            LockedFile(id, about?.optString("name")?.takeIf { problemWith(it) == null } ?: id, about?.optLong("size", -1) ?: -1, about?.optLong("changed", -1) ?: -1, about?.optString("folder")?.let(::safePath).orEmpty())
         }.sortedWith { a, b -> compareNames(simple(a.name), simple(b.name)) }
     }
 
@@ -163,7 +164,7 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
     }
 
     // Encrypts, reads it back and compares. Only then may the normal file go.
-    suspend fun add(item: Item) {
+    suspend fun add(item: Item, folder: String = "") {
         if (holds(item)) throw Trouble(R.string.locked_itself)
         val key = identity ?: throw Trouble(R.string.locked_shut)
         val context = coroutineContext
@@ -199,7 +200,7 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
                 }
             }
             if (!before.digest().contentEquals(after.digest())) throw Trouble(R.string.not_whole)
-            val about = JSONObject().put("name", item.name).put("size", item.size).put("changed", item.changed).toString()
+            val about = JSONObject().put("name", item.name).put("size", item.size).put("changed", item.changed).put("folder", folder).toString()
             writeWhole(id + NAME_ENDING) { plainly { Age.encryptStream(listOf(key.recipient()), ByteArrayInputStream(about.toByteArray()), it) } }
             phone.rename(between, at(id + SEALED_ENDING))
             isWhole = true

@@ -267,6 +267,8 @@ fun SpacePage(shell: Shell) {
     val found = shell.scan
     var tab by remember { mutableIntStateOf(0) }
     var chosen by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var binned by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(app.version) { binned = withContext(Dispatchers.IO) { app.bin.list().sumOf { app.bin.sizeOf(it) } } }
     ToolScreen(stringResource(R.string.used_space), shell::closePage, { DeleteChosen(shell, found?.files.orEmpty(), chosen) { chosen = emptySet() } }) {
         Tabs(listOf(0 to stringResource(R.string.kinds), 1 to stringResource(R.string.large_files), 2 to stringResource(R.string.large_folders)), tab) { tab = it }
         JobRows(app)
@@ -282,6 +284,8 @@ fun SpacePage(shell: Shell) {
                         Text(stringResource(R.string.used_of, sizeText(used), sizeText(all)), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                 }
+                // Nobody finds it otherwise: the bin is in no folder
+                binned?.takeIf { it > 0 }?.let { size -> Press(stringResource(R.string.bin), stringResource(R.string.bin_takes, sizeText(size))) { shell.show(Page.Bin) } }
                 Group(R.string.files_by_kind)
                 if (found == null) {
                     Text(stringResource(R.string.looked_at, count), Modifier.padding(horizontal = SidePadding, vertical = 12.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
@@ -372,7 +376,13 @@ fun BinPage(shell: Shell) {
     var things by remember { mutableStateOf<List<Binned>?>(null) }
     var chosen by remember { mutableStateOf<Set<String>>(emptySet()) }
     var asks by remember { mutableStateOf<List<Binned>?>(null) }
-    LaunchedEffect(app.version) { things = withContext(Dispatchers.IO) { app.bin.list() } }
+    // Of each box. Large folders take a moment, so the list comes first.
+    var sizes by remember { mutableStateOf<Map<String, Long>?>(null) }
+    LaunchedEffect(app.version) {
+        val found = withContext(Dispatchers.IO) { app.bin.list() }
+        things = found
+        sizes = withContext(Dispatchers.IO) { found.associate { it.box to app.bin.sizeOf(it) } }
+    }
     val now = things.orEmpty()
     val picked = now.filter { it.item.key in chosen }
     BackHandler(chosen.isNotEmpty()) { chosen = emptySet() }
@@ -408,9 +418,10 @@ fun BinPage(shell: Shell) {
             things == null -> Waiting()
             now.isEmpty() -> Empty(stringResource(R.string.bin_empty))
             else -> {
-                Text(stringResource(R.string.bin_note, BIN_DAYS), Modifier.padding(horizontal = SidePadding).padding(bottom = 12.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                val all = sizes
+                Text((if (all != null) stringResource(R.string.bin_size, sizeText(all.values.sum())) + " " else "") + stringResource(R.string.bin_note, BIN_DAYS), Modifier.padding(horizontal = SidePadding).padding(bottom = 12.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 val time = System.currentTimeMillis()
-                val rows = now.map { Shown.One(it.item, app.phone.parent(it.from).orEmpty().removePrefix(app.main).trim('/').ifEmpty { stringResource(R.string.phone) }, pluralStringResource(R.plurals.days_left, it.daysLeft(time), it.daysLeft(time))) }
+                val rows = now.map { Shown.One(it.item, listOfNotNull(app.phone.parent(it.from).orEmpty().removePrefix(app.main).trim('/').ifEmpty { stringResource(R.string.phone) }, all?.get(it.box)?.let(::sizeText)).joinToString(" · "), pluralStringResource(R.plurals.days_left, it.daysLeft(time), it.daysLeft(time))) }
                 // What is in the bin isn't opened, only chosen
                 FileList(app, rows, rememberLazyListState(), chosen, { chosen = it }) { chosen = setOf(it.key) }
             }

@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +33,10 @@ import files.app.OpenFiles
 import files.app.R
 import files.app.data.Item
 import files.app.data.LockedFile
+import files.app.data.compareNames
+import files.app.data.freeName
 import files.app.data.mimeOf
+import files.app.data.simple
 import java.io.IOException
 import java.security.GeneralSecurityException
 import javax.crypto.Cipher
@@ -136,20 +139,31 @@ private fun Inside(shell: Shell) {
     var asksToDelete by remember { mutableStateOf(false) }
     var changes by remember { mutableStateOf(false) }
     val files = locked.files
-    // For the list they look like files. Their own path is never used.
-    val items = remember(files) { files.associateBy { "locked/" + it.id } }
-    val rows = items.map { (path, file) -> Shown.One(Item(app.phone, path, file.name, false, file.size, file.changed)) }
-    val picked = rows.filter { it.item.key in chosen }.map { items.getValue(it.item.path) }
-    BackHandler(chosen.isNotEmpty()) { chosen = emptySet() }
+    // The folder that is open, "Travel/Day 1"
+    var at by remember { mutableStateOf("") }
+    val base = if (at.isEmpty()) "" else "$at/"
+    // Folders are only a part of what is known about each file. For the list they look like normal ones. Their own path is never used.
+    val below = remember(files, at) { files.filter { at.isEmpty() || it.folder == at || it.folder.startsWith(base) } }
+    val folders = remember(below) { below.filter { it.folder != at }.groupBy { it.folder.removePrefix(base).substringBefore('/') }.toSortedMap { a, b -> compareNames(simple(a), simple(b)).let { if (it == 0) a.compareTo(b) else it } } }
+    val items = remember(below) { below.filter { it.folder == at }.associateBy { "locked/" + it.id } }
+    val rows = folders.map { (name, inside) -> Shown.One(Item(app.phone, "locked folder/$name", name, true, -1, -1), shell.count(R.plurals.files, inside.size)) } +
+        items.map { (path, file) -> Shown.One(Item(app.phone, path, file.name, false, file.size, file.changed)) }
+    val picked = rows.filter { it.item.key in chosen }.flatMap { if (it.item.isFolder) folders[it.item.name].orEmpty() else listOf(items.getValue(it.item.path)) }
+    // The last file of a folder went out
+    LaunchedEffect(below) { if (below.isEmpty()) at = "" }
+    val back = {
+        if (chosen.isNotEmpty()) chosen = emptySet() else if (at.isNotEmpty()) at = at.substringBeforeLast('/', "") else shell.closePage()
+    }
+    BackHandler(chosen.isNotEmpty() || at.isNotEmpty(), back)
     val finger = stringResource(R.string.fingerprint_on)
     val cancel = stringResource(R.string.cancel)
-    ToolScreen(if (chosen.isEmpty()) stringResource(R.string.locked_folder) else pluralStringResource(R.plurals.selected, chosen.size, chosen.size), { if (chosen.isNotEmpty()) chosen = emptySet() else shell.closePage() }, {
+    ToolScreen(if (chosen.isNotEmpty()) pluralStringResource(R.plurals.selected, chosen.size, chosen.size) else if (at.isEmpty()) stringResource(R.string.locked_folder) else at.substringAfterLast('/'), back, {
         if (picked.isNotEmpty()) {
             IconAction(R.drawable.ic_restore, stringResource(R.string.take_out), {
                 shell.show(Page.Choose(R.string.take_out_to, R.string.take_out_here, Spot(app.phone, app.main)) { to ->
                     shell.closePage()
                     chosen = emptySet()
-                    takeOut(shell, picked, to)
+                    takeOut(shell, picked, at, to)
                 })
             })
             IconAction(R.drawable.ic_delete, stringResource(R.string.delete_for_good), { asksToDelete = true })
@@ -181,7 +195,11 @@ private fun Inside(shell: Shell) {
             Empty(stringResource(R.string.locked_empty))
             Text(stringResource(R.string.locked_how), Modifier.fillMaxWidth().padding(horizontal = SidePadding), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         } else {
-            FileList(app, rows, rememberLazyListState(), chosen, { chosen = it }) { item ->
+            FileList(app, rows, remember(at) { LazyListState() }, chosen, { chosen = it }) { item ->
+                if (item.isFolder) {
+                    at = base + item.name
+                    return@FileList
+                }
                 val file = items.getValue(item.path)
                 shell.view(OpenFiles.offer(app, OpenFiles.LockedSource(file.id, file.name, file.size)), mimeOf(file.name), choose = false, canWrite = false)
             }
@@ -224,7 +242,8 @@ private fun ChangePassword(shell: Shell, onClose: () -> Unit) {
     }
 }
 
-private fun takeOut(shell: Shell, files: List<LockedFile>, to: Spot) {
+// from: the open folder. What was in folders below it comes back in folders.
+private fun takeOut(shell: Shell, files: List<LockedFile>, from: String, to: Spot) {
     val app = shell.app
     if (to.place !== app.phone) {
         app.tell(shell.text(R.string.only_phone))
@@ -233,10 +252,19 @@ private fun takeOut(shell: Shell, files: List<LockedFile>, to: Spot) {
     var done = 0
     app.jobs.start(R.string.taking_out, { running ->
         app.locked.busy.incrementAndGet()
+        // A folder that is there already is not mixed with: "Travel (2)". The same one for all files of this job.
+        val made = HashMap<String, String>()
+        fun folderFor(path: String): String {
+            if (path.isEmpty()) return to.path
+            return made.getOrPut(path) {
+                val above = folderFor(path.substringBeforeLast('/', ""))
+                app.phone.child(above, app.phone.freeName(above, path.substringAfterLast('/'), true)).also(app.phone::makeFolder)
+            }
+        }
         try {
             for (file in files) {
                 running.tell(done.toFloat() / files.size, shell.text(R.string.taking_out))
-                app.locked.takeOut(file, to.path)
+                app.locked.takeOut(file, folderFor(file.folder.removePrefix(from).trim('/')))
                 done++
             }
         } finally {
