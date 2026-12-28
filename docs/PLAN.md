@@ -66,7 +66,11 @@ eleven smaller problems. Those are fixed, with tests where a test can show it. L
 - What Shizuku copies into `Android/data` may belong to the wrong app. Only a phone can show it, see step 8.
 - The list of duplicates is made anew after each change, which takes a while on a full phone.
 - A file over 4 GB is not refused before copying to a drive that can't hold it. The copy fails at 4 GB, with a sentence that says why.
-- The workflow doesn't check the 16 kB pages of native code. The library was looked at once by hand and fits.
+- A bin entry with a copy in it that was cut off less than two days ago can't be deleted for good until then.
+
+**Second audit, the same day,** of what was added after the first one, and of the fixes from the first one. No way to lose a file. Two medium problems: a list of files
+that failed could be shown to a window that was already closed, and comparing ended the app when a drive was pulled out. Nine small ones, such as "Undo" after "Try again" when
+the old folders were gone. All fixed, except the one about the bin above.
 
 ## Added after the first version, 28 December 2026
 
@@ -226,7 +230,7 @@ there (issues 45 and 157).
 | `libsu` | Root | Apache-2.0 | 8 |
 
 - Not added: Coil (Android makes small pictures itself), Media3, anything for the network.
-- Native code must fit phones with 16 kB memory pages. Checked in the workflow.
+- Native code must fit phones with 16 kB memory pages. The virtual phone in the workflow has such pages.
 - Permissions: all files, install packages, notifications, foreground service (data sync), fingerprint. `INTERNET` and `ACCESS_NETWORK_STATE` are removed in the manifest, and the
   workflow fails if they come back.
 - Taken from the sister apps:

@@ -5,6 +5,7 @@ import io
 import pathlib
 import sys
 import tarfile
+import time
 import urllib.request
 
 # v3.8.12. A commit, so the files can't change.
@@ -17,11 +18,23 @@ NAMES = {
     "test_read_format_7zip_encryption.7z": "encrypted.7z",
 }
 
+
+def fetch(url):
+    # The server is busy now and then
+    for wait in (2, 5, 15, 30, 60, None):
+        try:
+            return urllib.request.urlopen(url, timeout=60).read()
+        except OSError:
+            if wait is None:
+                raise
+            time.sleep(wait)
+
+
 to = pathlib.Path(sys.argv[1])
 to.mkdir(parents=True, exist_ok=True)
 for name, short in NAMES.items():
     url = f"https://raw.githubusercontent.com/libarchive/libarchive/{COMMIT}/libarchive/test/{name}.uu"
-    lines = urllib.request.urlopen(url, timeout=60).read().splitlines()
+    lines = fetch(url).splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith(b"begin "))
     data = b""
     for line in lines[start + 1:]:
