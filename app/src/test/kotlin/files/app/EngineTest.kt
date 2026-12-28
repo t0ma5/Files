@@ -485,6 +485,47 @@ class EngineTest {
         assertEquals(1, work.files)
     }
 
+    // The one that was there comes back, with a bin and without
+    @Test
+    fun wrongCopyBringsTheOldOneBack() = runBlocking {
+        for (withBin in listOf(true, false)) {
+            val file = inside.with("new/bad.txt", "new text")
+            card.with("bad.txt", "old")
+            val lying = object : Place by phone {
+                override fun hasBin(path: String) = withBin
+                override fun item(path: String) = phone.item(path)?.copy(place = this)
+                override fun read(path: String) = "nothing".byteInputStream()
+            }
+            val work = Transfer(bin, false, answer(Clash.REPLACE), check = true)
+            work.run(listOf(item(file)), lying, card.path)
+            assertEquals("new text", File(card, "bad.txt").readText())
+            work.checkAll()
+            work.close()
+            assertEquals(1, work.failed.size)
+            assertEquals(listOf("bad.txt=old"), tree(card))
+            assertEquals(0, undo(work.steps, bin))
+            assertEquals(listOf("bad.txt=old"), tree(card))
+        }
+    }
+
+    // Two files with one name go to one folder: the second one is the copy that counts
+    @Test
+    fun checkKnowsWhatWasReplaced() = runBlocking {
+        val files = listOf(inside.with("a/x.txt", "first"), inside.with("b/x.txt", "second one"))
+        val work = Transfer(bin, false, answer(Clash.REPLACE), check = true)
+        work.run(files.map(::item), phone, card.path)
+        work.checkAll()
+        assertTrue(work.failed.isEmpty())
+        assertEquals(listOf("x.txt=second one"), tree(card))
+        // Changed by somebody else before it was read again: it stays
+        val other = Transfer(bin, false, never, check = true)
+        other.run(listOf(item(inside.with("c.txt", "c"))), phone, card.path)
+        card.with("c.txt", "from somebody else")
+        other.checkAll()
+        assertEquals(R.string.changed_meanwhile, (other.failed.single().why as Trouble).text)
+        assertEquals("from somebody else", File(card, "c.txt").readText())
+    }
+
     @Test
     fun movedOnlyWhenReadAgain() = runBlocking {
         val file = inside.with("bad.txt", "bad file")

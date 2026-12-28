@@ -104,6 +104,10 @@ Proposed after a look at the open pull requests of Material Files and Fossify, a
 - **Sorting for one folder**, without those below it.
 - **Apps in several parts** go to Android's installer in one go. Parts for other processors are left out.
 
+**Third audit, the same day,** of this round. No way to lose an original. Two medium problems, both in "Check after copying": if a new version was wrong, the old one in the backup was
+gone too, and with two files of one name the good copy could be removed. Now the old one comes back, and only the app's own copy is ever removed. Seven small ones: six are fixed, one is
+left. Checking needs about 50 MB of memory for 100,000 files.
+
 ## Steps
 
 Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.

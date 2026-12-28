@@ -67,6 +67,7 @@ import java.nio.file.AccessDeniedException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.NoSuchFileException
 import kage.Identity
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -148,7 +149,7 @@ sealed interface Ask {
 }
 
 // Kept by the app, not by a window
-class NotDone(val failed: List<Failed>, val isMove: Boolean, val target: Place, val roots: List<Item>, val earlier: Shell.Earlier, val check: Boolean, val undo: (() -> Unit)?)
+class NotDone(val failed: List<Failed>, val isMove: Boolean, val target: Place, val roots: List<Item>, val earlier: Shell.Earlier, val check: Boolean, val answer: (suspend (Clashing) -> Answer)?, val undo: (() -> Unit)?)
 
 class Shell(val app: FilesApp, val activity: Activity, private val resources: Resources) {
     var pages by mutableStateOf<List<Page>>(emptyList())
@@ -237,15 +238,27 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                 running.tell(it.part, if (it.checked >= 0) text(R.string.checking_of, it.checked, it.toCheck) else text(if (isMove) R.string.moving_of else R.string.copying_of, it.files, it.allFiles))
             }
             work = transfer
-            for ((folder, items) in groups) {
+            suspend fun copyGroup(transfer: Transfer, folder: String, items: List<Item>) {
                 // Things may have changed since the first try. What is gone is gone.
                 val now = if (earlier == null) items else items.mapNotNull { it.place.item(it.path) }
                 transfer.run(now, target, folder)
                 if (isMove && earlier != null) now.forEach { if (removeEmptyAbove(it, roots)) removed = true }
             }
-            if (check && !isMove) transfer.checkAll()
+            var broken: IOException? = null
+            try {
+                try {
+                    for ((folder, items) in groups) copyGroup(transfer, folder, items)
+                } catch (e: IOException) {
+                    // Such as no space. What is copied by then is still looked at.
+                    broken = e
+                }
+                if (check && !isMove) transfer.checkAll()
+            } finally {
+                withContext(NonCancellable) { transfer.close() }
+            }
+            broken?.let { throw it }
         }) { error ->
-            tellAbout(work, error, isMove, target, roots, earlier, removed, check)
+            tellAbout(work, error, isMove, target, roots, earlier, removed, check, answer)
             if (error == null && work?.failed.isNullOrEmpty()) onGood()
         }
     }
@@ -265,22 +278,25 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         return removed
     }
 
-    fun tryAgain(one: NotDone) = transfer(one.failed.groupBy { it.folder }.map { (folder, all) -> folder to all.map { it.item } }, one.isMove, one.target, one.roots, one.earlier, one.check)
+    fun tryAgain(one: NotDone) = transfer(one.failed.groupBy { it.folder }.map { (folder, all) -> folder to all.map { it.item } }, one.isMove, one.target, one.roots, one.earlier, one.check, one.answer)
 
     // The files of one folder into folders of another, as "Compare" found them
     fun copyInto(groups: Map<String, List<Item>>, target: Place) = transfer(groups.toList(), false, target, groups.values.flatten(), null)
 
-    private fun tellAbout(work: Transfer?, error: Exception?, isMove: Boolean, target: Place, roots: List<Item>, earlier: Earlier?, removed: Boolean, check: Boolean) {
+    private fun tellAbout(work: Transfer?, error: Exception?, isMove: Boolean, target: Place, roots: List<Item>, earlier: Earlier?, removed: Boolean, check: Boolean, answer: (suspend (Clashing) -> Answer)?) {
         val steps = earlier?.steps.orEmpty() + work?.steps.orEmpty()
         val canUndo = !removed && work?.canUndo != false && earlier?.canUndo != false
         val undo = undoing(steps).takeIf { steps.isNotEmpty() && canUndo }
         val failed: List<Failed> = work?.failed.orEmpty()
         val done = (work?.files ?: 0) + (earlier?.files ?: 0)
+        // A box, as a message would be gone before anybody read the names
+        if (failed.isNotEmpty() && error !is CancellationException) app.notDone += NotDone(failed, isMove, target, roots, Earlier(steps, canUndo, done), check, answer, undo)
+        val unchecked = work?.unchecked ?: 0
+        val more = if (unchecked > 0) ". " + count(R.plurals.not_checked, unchecked) else ""
         when {
-            error is CancellationException -> app.tell(count(if (isMove) R.plurals.stopped_moved else R.plurals.stopped_copied, done), undo)
+            error is CancellationException -> app.tell(count(if (isMove) R.plurals.stopped_moved else R.plurals.stopped_copied, done) + more, undo)
             error != null -> app.tell(wordsFor(error), undo)
-            // A box, as a message would be gone before anybody read the names
-            failed.isNotEmpty() -> app.notDone += NotDone(failed, isMove, target, roots, Earlier(steps, canUndo, done), check, undo)
+            failed.isNotEmpty() -> Unit
             else -> app.tell(count(if (isMove) R.plurals.moved else R.plurals.copied, done), undo)
         }
     }

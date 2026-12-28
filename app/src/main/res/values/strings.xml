@@ -132,7 +132,7 @@
     <string name="back_up_here">Back up here</string>
     <string name="back_up_second">Back up to the second</string>
     <string name="backup_of">%1$s to %2$s</string>
-    <string name="backed_up_at">Everything was in it on %1$s</string>
+    <string name="backed_up_at">Up to date on %1$s</string>
     <string name="backup_not_whole">Not everything is in it yet</string>
     <string name="not_connected">Not connected</string>
     <string name="not_connected_note">The folder or drive isn’t there. Connect it, and try again.</string>
@@ -418,6 +418,10 @@
     <plurals name="replace_title">
         <item quantity="one">Replace %1$d file for good?</item>
         <item quantity="other">Replace %1$d files for good?</item>
+    </plurals>
+    <plurals name="not_checked">
+        <item quantity="one">%1$d copy was not checked</item>
+        <item quantity="other">%1$d copies were not checked</item>
     </plurals>
     <plurals name="not_moved">
         <item quantity="one">%1$d could not be moved</item>

@@ -5,6 +5,7 @@ import android.content.ContentResolver
 import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.MediaStore.Files.FileColumns
+import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
@@ -171,6 +172,9 @@ class Scan(val files: List<Item>, val folders: List<Pair<Item, Long>>, val kinds
 
 private const val MOST_LARGE = 200
 
+// Something is being written into it, or was cut off. The list of the folder doesn't show that.
+private fun holdsParts(folder: String) = File(folder).list().orEmpty().any(::isPart)
+
 suspend fun scan(place: Place, top: List<String>, onCount: (Int) -> Unit): Scan {
     val files = ArrayList<Item>()
     val folders = ArrayList<Pair<Item, Long>>()
@@ -198,7 +202,7 @@ suspend fun scan(place: Place, top: List<String>, onCount: (Int) -> Unit): Scan 
             size += if (item.isFolder) {
                 add(item.path, item).also {
                     folders += item to it
-                    if (item.path in used || !canGo(item, top)) used += folder else without += item
+                    if (item.path in used || !canGo(item, top) || holdsParts(item.path)) used += folder else without += item
                 }
             } else {
                 files += item

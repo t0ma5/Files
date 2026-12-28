@@ -66,7 +66,7 @@ It is a test version. Programs tested it, also the finished app on a virtual pho
 - Only from the first folder to the second. Files that you delete in the first one stay in the backup.
 - The old version of a changed file goes to the bin of the phone or the card. USB drives and folders of other apps have no bin: there the app asks first, and the old version is gone for good.
 - If a file is newer in the backup than in the original, it is left alone, unless you say otherwise.
-- **Check after copying** reads every copy again and compares it with the original, after everything is copied. A wrong copy is removed and listed, with "Try again". Android may answer from its memory instead of the drive, mostly with small backups. To be sure, take the drive out, put it in again, and use "Compare folders" on a few files. The switch is also in the settings, for normal copying.
+- **Check after copying** reads every copy again and compares it with the original, after everything is copied. A wrong copy is removed and listed, with "Try again", and the version that was there before comes back. Android may answer from its memory instead of the drive, mostly with small backups. To be sure, take the drive out, put it in again, and use "Compare folders" on a few files. The switch is also in the settings, for normal copying.
 - It never runs by itself. The list says when everything was in the backup for the last time.
 - A copy to a USB drive that was cut off, for example because the drive was pulled out, can look newer than the original. It is then listed under "newer there". Let the app replace it.
 - The locked folder can be backed up too. It stays encrypted.

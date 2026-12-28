@@ -54,39 +54,87 @@ class Transfer(
         private set
     private var forAll: Clash? = null
 
-    // Copies that are to be read again, and what was read from the original
-    private class Written(val item: Item, val copy: Item, val folder: String, val hash: String, val size: Long)
-    private val written = ArrayList<Written>()
+    // What was replaced, until the new one was read again
+    private sealed interface Old {
+        class InBin(val thing: Binned) : Old
+
+        // Where there is no bin. to: where it was
+        class Aside(val item: Item, val to: String) : Old
+    }
+
+    // A copy that is to be read again, and what was read from the original
+    private class Written(val item: Item, val copy: Item, val folder: String, val hash: String, val size: Long, val old: Old?)
+    private val written = LinkedHashMap<String, Written>()
     var checked = -1
         private set
     var toCheck = 0
         private set
 
+    // Copies that nobody read again, because the job was stopped
+    var unchecked = 0
+        private set
+
     // After everything is copied. Right after writing, Android would answer from its memory and not from the drive.
-    // What is wrong is removed: with the right size and date it would look like a good copy later.
+    // What is wrong is removed: with the right size and date it would look like a good copy later. The old one comes back.
     suspend fun checkAll() {
         checked = 0
         toCheck = written.size
         bytes = 0
-        allBytes = written.sumOf { it.size }
-        for (one in written) {
+        allBytes = written.values.sumOf { it.size }
+        for (one in written.values.toList()) {
             coroutineContext.ensureActive()
             report(this)
             val why = try {
-                if (hashOf(one.copy, HASH) == one.hash) null else Trouble(R.string.read_back_wrong)
+                val there = one.copy.place.item(one.copy.path)
+                when {
+                    there == null -> Trouble(R.string.file_gone)
+                    // Not the copy any more, so it is not ours to remove
+                    there.size != one.copy.size || there.changed != one.copy.changed -> Trouble(R.string.changed_meanwhile)
+                    hashOf(one.copy, HASH) != one.hash -> Trouble(R.string.read_back_wrong)
+                    else -> null
+                }
             } catch (e: IOException) {
                 e
             } catch (e: SecurityException) {
                 e
             }
+            withContext(NonCancellable) {
+                if (why == null || why is Trouble && why.text == R.string.changed_meanwhile) forget(one.old) else quietly { takeBack(one) }
+            }
             if (why != null) {
-                quietly { one.copy.place.remove(one.copy.path) }
                 files--
                 failed += Failed(one.item, why, one.folder)
             }
+            written.remove(one.copy.path)
             checked++
             bytes += one.size
         }
+    }
+
+    private fun takeBack(one: Written) {
+        val place = one.copy.place
+        if (place.item(one.copy.path) != null) place.remove(one.copy.path)
+        when (val old = one.old) {
+            null -> Unit
+            is Old.InBin -> {
+                bin.restore(old.thing)
+                steps.removeAll { it is Step.Deleted && it.thing === old.thing || it is Step.Made && it.place === place && it.path == one.copy.path }
+            }
+            is Old.Aside -> place.rename(old.item.path, old.to)
+        }
+    }
+
+    // The new one is there, so the old one goes, as the user was told
+    private fun forget(old: Old?) {
+        if (old !is Old.Aside) return
+        canUndo = false
+        quietly { old.item.place.removeAll(old.item) }
+    }
+
+    // Always the last thing, also after an error or "Cancel"
+    fun close() {
+        unchecked = written.size
+        written.values.forEach { forget(it.old) }
         written.clear()
     }
 
@@ -189,9 +237,11 @@ class Transfer(
         }
         if (item.isLink) throw Trouble(R.string.no_links)
         if (item.isFolder) {
+            // Looked at before the new one is made. If that one is inside, it would be copied into itself without end.
+            val inside = item.place.list(item.path)
             withContext(NonCancellable) { inPlaceOf(old) { target.makeFolder(to) } }
             if (!isInNew) steps += Step.Made(target, to)
-            for (one in item.place.list(item.path)) take(one, target, to, isInNew = true)
+            for (one in inside) take(one, target, to, isInNew = true)
             // Last, as each new file in it changes the date
             if (item.changed > 0) quietly { target.setTime(to, item.changed) }
             if (isMove) removeIfEmpty(item)
@@ -245,9 +295,10 @@ class Transfer(
                 if (isMade) withContext(NonCancellable) { quietly { target.remove(between) } }
             }
         }
+        var replaced: Old? = null
         withContext(NonCancellable) {
             try {
-                if (first != name) inPlaceOf(old) { target.rename(between, to) }
+                if (first != name) replaced = inPlaceOf(old, keep = check && !isMove) { target.rename(between, to) }
             } catch (e: IOException) {
                 quietly { target.remove(between) }
                 throw e
@@ -256,7 +307,10 @@ class Transfer(
                 target.settle(folder)
                 removeSource(item)
             } else if (digest != null) {
-                written += Written(item, Item(target, to, name, false, count, -1), folder, hash, count)
+                // Two with the same name in one job: the first one was replaced just now
+                written.remove(to)?.let { forget(it.old) }
+                val copy = target.item(to) ?: Item(target, to, name, false, count, -1)
+                written[to] = Written(item, copy, folder, hash, count, replaced)
             }
         }
     }
@@ -276,8 +330,12 @@ class Transfer(
     }
 
     // The old one goes to the bin, or aside where there is none. If the new one can't take its place, it comes back.
-    private inline fun inPlaceOf(old: Item?, change: () -> Unit) {
-        if (old == null) return change()
+    // keep: the one aside stays until somebody calls forget
+    private inline fun inPlaceOf(old: Item?, keep: Boolean = false, change: () -> Unit): Old? {
+        if (old == null) {
+            change()
+            return null
+        }
         if (!old.place.hasBin(old.path)) {
             val folder = old.place.parent(old.path).orEmpty()
             val aside = old.place.child(folder, waitingName(old.name))
@@ -288,9 +346,10 @@ class Transfer(
                 old.place.rename(aside, old.path)
                 throw e
             }
+            if (keep) return Old.Aside(old.copy(path = aside), old.path)
             canUndo = false
             old.place.removeAll(old.copy(path = aside))
-            return
+            return null
         }
         val thing = bin.put(old)
         try {
@@ -300,6 +359,7 @@ class Transfer(
             throw e
         }
         steps += Step.Deleted(thing)
+        return Old.InBin(thing)
     }
 
     private fun removeSource(item: Item) {

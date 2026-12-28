@@ -3,6 +3,7 @@ package files.app
 import android.Manifest
 import android.app.Activity
 import android.app.Application
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -69,8 +70,13 @@ open class FilesApp : Application() {
     val main get() = storages.first().path
     private var safPlaces = emptyMap<String, SafPlace>()
 
+    // Only what was done here. Coming back to the app is no reason to compare a whole drive again.
+    var edits by mutableIntStateOf(0)
+        private set
+
     fun changed() {
         version++
+        edits++
     }
 
     fun tell(text: String, undo: (() -> Unit)? = null) {
@@ -88,6 +94,23 @@ open class FilesApp : Application() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || settings.askedNotification) return
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) asksForNotification = true
     }
+
+    // Android's question before it installs an app. Nothing may open while another app is in front, so it waits.
+    private var question: Intent? = null
+
+    fun askToInstall(asked: Intent) {
+        if (!isShown) {
+            question = asked
+            return
+        }
+        try {
+            startActivity(asked.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: RuntimeException) {
+            tell(getString(R.string.no_app))
+        }
+    }
+
+    private var isShown = false
 
     // Tests have no such access
     protected open fun mayAll() = Environment.isExternalStorageManager()
@@ -122,7 +145,7 @@ open class FilesApp : Application() {
     fun lookAgain() {
         storages = findStorages()
         hasAccess = mayAll()
-        changed()
+        version++
     }
 
     override fun onCreate() {
@@ -174,11 +197,17 @@ open class FilesApp : Application() {
 
         override fun onActivityStarted(activity: Activity) {
             // Handlers stand still while the phone sleeps, so the clock is asked too
+            isShown = true
+            question?.let {
+                question = null
+                askToInstall(it)
+            }
             if (shown++ == 0 && leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > LOCK_AFTER && locked.busy.get() == 0) lock()
         }
 
         override fun onActivityStopped(activity: Activity) {
             if (--shown == 0) {
+                isShown = false
                 leftAt = SystemClock.elapsedRealtime()
                 again()
             }

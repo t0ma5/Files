@@ -99,11 +99,7 @@ class InstallReceiver : BroadcastReceiver() {
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val question = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java) ?: return
-                try {
-                    app.startActivity(question.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                } catch (_: RuntimeException) {
-                    app.tell(app.getString(R.string.no_app))
-                }
+                app.askToInstall(question)
             }
             PackageInstaller.STATUS_SUCCESS -> app.tell(app.getString(R.string.app_installed))
             // The user said no

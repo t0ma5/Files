@@ -468,7 +468,7 @@ class ToolScreenTest : Screens() {
         assertTrue(File(main, "Keep/letter.txt").readText().startsWith("Dear Anna"))
         assertTrue(File(main, "Keep/only here.txt").exists())
         back()
-        waitForText("Everything was in it on", part = true)
+        waitForText("Up to date on", part = true)
         picture("backups")
         tap("Documents to Keep")
         waitForText("Everything is backed up")

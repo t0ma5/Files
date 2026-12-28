@@ -56,7 +56,7 @@ fun ComparePage(shell: Shell, first: Spot, second: Spot) {
     var isLooking by remember { mutableStateOf(true) }
     LaunchedEffect(first, second) {
         // One after the other. If each change began it anew, a large backup would never be through.
-        snapshotFlow { app.version }.collect {
+        snapshotFlow { app.edits }.collect {
             snapshotFlow { app.jobs.running.isEmpty() }.first { it }
             count = 0
             isLooking = true

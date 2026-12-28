@@ -104,7 +104,7 @@ fun BackupPage(shell: Shell, from: Spot, to: Spot) {
     var isLooking by remember { mutableStateOf(true) }
     var asks by remember { mutableStateOf<List<Different>?>(null) }
     LaunchedEffect(from, to) {
-        snapshotFlow { app.version }.collect {
+        snapshotFlow { app.edits }.collect {
             snapshotFlow { app.jobs.running.isEmpty() }.first { it }
             count = 0
             isLooking = true
@@ -139,7 +139,7 @@ fun BackupPage(shell: Shell, from: Spot, to: Spot) {
             now == null -> Waiting(stringResource(R.string.comparing, count))
             now.isDone && !isLooking -> Empty(stringResource(R.string.all_backed_up))
             else -> {
-                Column(Modifier.page().padding(horizontal = SidePadding), Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.page().padding(horizontal = SidePadding).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
                     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
                     Text(if (isLooking) stringResource(R.string.comparing, count) else stringResource(R.string.new_and_changed, now.new.size, now.changed.size), color = quiet, style = MaterialTheme.typography.bodySmall)
                     if (now.left.isNotEmpty()) Text(pluralStringResource(R.plurals.backup_left, now.left.size, now.left.size), color = quiet, style = MaterialTheme.typography.bodySmall)
