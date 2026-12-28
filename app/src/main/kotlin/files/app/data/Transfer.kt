@@ -85,7 +85,7 @@ class Transfer(
                 old == null -> put(item, target, folder, item.name, null, isInNew)
                 // It is there already
                 item.place === target && target.isSame(item.path, wanted) ->
-                    if (isMove) files++ else put(item, target, folder, target.freeName(folder, item.name, item.isFolder), null, isInNew)
+                    if (isMove) throw Trouble(R.string.here_already) else put(item, target, folder, target.freeName(folder, item.name, item.isFolder), null, isInNew)
                 old.isFolder && item.isFolder && !old.isLink && !item.isLink -> join(item, target, old)
                 else -> when (decide(item, old)) {
                     Clash.SKIP -> files++
@@ -193,7 +193,10 @@ class Transfer(
                 quietly { target.remove(between) }
                 throw e
             }
-            if (isMove) removeSource(item)
+            if (isMove) {
+                target.settle(folder)
+                removeSource(item)
+            }
         }
     }
 
@@ -211,18 +214,27 @@ class Transfer(
         }
     }
 
-    // The old one goes to the bin. If the new one can't take its place, it comes back.
+    // The old one goes to the bin, or aside where there is none. If the new one can't take its place, it comes back.
     private inline fun inPlaceOf(old: Item?, change: () -> Unit) {
         if (old == null) return change()
         if (!old.place.hasBin(old.path)) {
-            old.place.removeAll(old)
+            val folder = old.place.parent(old.path).orEmpty()
+            val aside = old.place.child(folder, waitingName(old.name))
+            old.place.rename(old.path, aside)
+            try {
+                change()
+            } catch (e: Exception) {
+                old.place.rename(aside, old.path)
+                throw e
+            }
             canUndo = false
-            return change()
+            old.place.removeAll(old.copy(path = aside))
+            return
         }
         val thing = bin.put(old)
         try {
             change()
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             bin.restore(thing)
             throw e
         }

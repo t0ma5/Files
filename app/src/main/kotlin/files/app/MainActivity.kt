@@ -2,6 +2,7 @@ package files.app
 
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.provider.DocumentsContract
@@ -52,12 +53,17 @@ abstract class BaseActivity : ComponentActivity() {
 
 // From a shortcut, or the address that Android's own list of files gives to a folder: "primary:Download"
 private fun folderOf(intent: Intent): String? {
-    intent.getStringExtra(EXTRA_FOLDER)?.let { return it }
-    val uri = intent.data?.takeIf { it.authority == "com.android.externalstorage.documents" } ?: return null
-    val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return null
+    // Broken extras of another app must not end this one
+    val folder = runCatching { intent.getStringExtra(EXTRA_FOLDER) }.getOrNull() ?: intent.data?.let { uri -> runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()?.let { pathOf(uri, it) } }
+    return folder?.takeIf { ".." !in it.split('/') }
+}
+
+// null: it is not a folder of the phone or of a card
+fun pathOf(uri: Uri, id: String): String? {
+    if (uri.authority != "com.android.externalstorage.documents") return null
     val storage = id.substringBefore(':').let { if (it == "primary") Environment.getExternalStorageDirectory().path else "/storage/$it" }
     val path = id.substringAfter(':', "").trim('/')
-    return if (".." in path.split('/')) null else if (path.isEmpty()) storage else "$storage/$path"
+    return if (path.isEmpty()) storage else "$storage/$path"
 }
 
 class MainActivity : BaseActivity() {

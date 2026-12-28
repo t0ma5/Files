@@ -8,6 +8,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.DirectoryIteratorException
 import java.nio.file.Files
@@ -16,6 +17,7 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileTime
 import kotlin.random.Random
@@ -64,6 +66,9 @@ interface Place {
     fun remove(path: String)
     fun setTime(path: String, time: Long)
 
+    // The names in this folder are really on the storage, not only on their way
+    fun settle(folder: String) = Unit
+
     // -1: not known
     fun free(path: String): Long = -1
 }
@@ -79,9 +84,13 @@ inline fun quietly(block: () -> Unit) {
 // The hidden folder of the bin, on each storage
 const val BIN = ".files-bin"
 
-// Files that are being written. Seen by nobody, and removed when they were left behind.
+// Files that are being written. Not shown for two days. What was left behind by then shows up as a hidden file.
+// The app never deletes it by itself: it could be the only copy, if a card was pulled out at the wrong moment.
 private const val PART = ".files-part-"
 private const val PART_AGE = 2 * 24 * 3600_000L
+
+// For a file that is whole and only waits for its new name. Always shown, and says what it was, in case the app ends right then.
+fun waitingName(name: String) = "waiting-" + Random.nextInt(Int.MAX_VALUE) + "-" + name.takeLast(60)
 
 fun partName() = PART + System.currentTimeMillis() + "-" + Random.nextInt(Int.MAX_VALUE)
 fun isPart(name: String) = name.startsWith(PART)
@@ -116,7 +125,7 @@ class PhonePlace(private val storages: () -> List<String>) : Place {
                     val name = file.fileName.toString()
                     when {
                         name == BIN -> Unit
-                        isPart(name) -> if (isOldPart(name)) file.toFile().deleteRecursively()
+                        isPart(name) && !isOldPart(name) -> Unit
                         else -> itemOf(file)?.let { found += it }
                     }
                 }
@@ -171,7 +180,7 @@ class PhonePlace(private val storages: () -> List<String>) : Place {
         if (Files.exists(at(to), NOFOLLOW_LINKS)) {
             // "photo.jpg" to "Photo.jpg": for the storage of a phone that is the same file
             if (from == to || !isSame(from, to)) throw Trouble(R.string.name_taken)
-            val between = child(parent(to)!!, partName())
+            val between = child(parent(to)!!, waitingName(from.substringAfterLast('/')))
             move(from, between)
             try {
                 move(between, to)
@@ -200,6 +209,8 @@ class PhonePlace(private val storages: () -> List<String>) : Place {
     override fun setTime(path: String, time: Long) {
         Files.setLastModifiedTime(at(path), FileTime.fromMillis(time))
     }
+
+    override fun settle(folder: String) = quietly { FileChannel.open(at(folder), StandardOpenOption.READ).use { it.force(true) } }
 
     override fun free(path: String) = File(path).usableSpace
 }

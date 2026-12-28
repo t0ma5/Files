@@ -63,8 +63,9 @@ class Running(first: String) {
         }
     }
 
-    fun answer(clash: Clash, forAll: Boolean) {
-        answer?.complete(Answer(clash, forAll))
+    // to: a second tap must not answer the next question
+    fun answer(to: Clashing, clash: Clash, forAll: Boolean) {
+        if (question === to) answer?.complete(Answer(clash, forAll))
     }
 
     fun cancel() {
@@ -141,7 +142,8 @@ class WorkService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        scope.launch {
+        showing?.cancel()
+        showing = scope.launch {
             while (app.jobs.running.isNotEmpty()) {
                 manager.notify(NUMBER, notification())
                 delay(500)
@@ -151,7 +153,10 @@ class WorkService : Service() {
         return START_NOT_STICKY
     }
 
+    private var showing: Job? = null
+
     private fun end() {
+        showing?.cancel()
         isOn.set(false)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -181,6 +186,7 @@ class WorkService : Service() {
     }
 
     override fun onDestroy() {
+        showing?.cancel()
         isOn.set(false)
         super.onDestroy()
     }

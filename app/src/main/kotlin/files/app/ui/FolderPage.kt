@@ -119,35 +119,39 @@ private fun waysOf(shell: Shell, pane: Pane): List<Shown> {
     val app = shell.app
     var places by remember { mutableStateOf<List<SafPlace>>(emptyList()) }
     var hasLocked by remember { mutableStateOf(false) }
-    LaunchedEffect(app.version, app.settings.places) {
-        withContext(Dispatchers.IO) { app.places() to app.locked.exists() }.let {
-            places = it.first
-            hasLocked = it.second
+    var stars by remember { mutableStateOf<List<String>>(emptyList()) }
+    // Free and whole size of each card
+    var sizes by remember { mutableStateOf<Map<String, Pair<Long, Long>>>(emptyMap()) }
+    LaunchedEffect(app.version, app.settings.places, app.settings.stars, app.storages) {
+        val storages = app.storages
+        val starred = app.settings.stars
+        withContext(Dispatchers.IO) {
+            places = app.places()
+            hasLocked = app.locked.exists()
+            // Without those that are gone, or on a card that is not in the phone
+            stars = starred.sorted().filter { path -> storages.any { path.startsWith(it.path + "/") } && File(path).isDirectory }
+            sizes = storages.drop(1).associate { it.path to File(it.path).run { usableSpace to totalSpace } }
         }
     }
     val rows = ArrayList<Shown>()
     for (card in app.storages.drop(1)) {
-        rows += Shown.Way(card.path, card.name.orEmpty(), R.drawable.ic_card, freeText(File(card.path))) { pane.open(Spot(app.phone, card.path)) }
+        rows += Shown.Way(card.path, card.name.orEmpty(), R.drawable.ic_card, sizes[card.path]?.let { (free, all) -> stringResource(R.string.free_of, sizeText(free), sizeText(all)) }) { pane.open(Spot(app.phone, card.path)) }
     }
     for (place in places) rows += Shown.Way(place.id, place.title, R.drawable.ic_place, stringResource(R.string.other_app)) { pane.open(Spot(place, "")) }
     if (hasLocked) rows += Shown.Way("locked", stringResource(R.string.locked_folder), R.drawable.ic_lock, null) { shell.show(Page.Locked) }
     if (app.settings.system) rows += Shown.Way("system", stringResource(R.string.system), R.drawable.ic_folder, null) { pane.open(Spot(app.closed.place, "/")) }
-    for (path in app.settings.stars.sorted()) {
-        // Gone, or on a card that is not in the phone
-        if (app.storages.none { path.startsWith(it.path + "/") } || !File(path).isDirectory) continue
+    for (path in stars) {
         rows += Shown.Way("star:$path", path.substringAfterLast('/'), R.drawable.ic_star_filled, null) { pane.open(Spot(app.phone, path)) }
     }
     return rows
 }
 
 @Composable
-private fun freeText(storage: File): String = stringResource(R.string.free_of, sizeText(storage.usableSpace), sizeText(storage.totalSpace))
-
-@Composable
 fun FolderBody(shell: Shell, pane: Pane, spot: Spot, isSelecting: Boolean, onRows: (List<Item>) -> Unit) {
     val app = shell.app
     val real = realSpot(app, spot)
     if (real.place is ClosedPlace && !app.closed.isOpen) {
+        LaunchedEffect(real) { onRows(emptyList()) }
         ClosedPage(app)
         return
     }

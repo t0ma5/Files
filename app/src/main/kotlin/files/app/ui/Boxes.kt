@@ -155,7 +155,7 @@ private fun SortBox(shell: Shell, onClose: () -> Unit) {
 private fun ClashBox(job: Running) {
     val question = job.question ?: return
     var forAll by remember { mutableStateOf(false) }
-    val answer = { clash: Clash -> job.answer(clash, forAll) }
+    val answer = { clash: Clash -> job.answer(question, clash, forAll) }
     ActionBox(
         stringResource(R.string.clash_title, question.item.name), stringResource(if (question.canUndo) R.string.clash_note else R.string.clash_note_no_bin), job::cancel,
         listOf(
@@ -171,7 +171,8 @@ private fun ClashBox(job: Running) {
     }
 }
 
-private fun about(item: Item) = listOfNotNull(if (item.size >= 0) sizeText(item.size) else null, if (item.changed > 0) exactTime(item.changed) else null).joinToString(" · ")
+@Composable
+private fun about(item: Item) = listOfNotNull(if (item.isFolder) stringResource(R.string.place) else null, if (item.size >= 0) sizeText(item.size) else null, if (item.changed > 0) exactTime(item.changed) else null).joinToString(" · ")
 
 @Composable
 private fun CompressBox(shell: Shell, items: List<Item>, onClose: () -> Unit) {
@@ -244,6 +245,8 @@ private fun DecryptBox(shell: Shell, ask: Ask.Decrypt, onClose: () -> Unit) {
             try {
                 item.place.read(item.path).use(::lockOf)
             } catch (_: IOException) {
+                Lock.NONE
+            } catch (_: SecurityException) {
                 Lock.NONE
             }
         }

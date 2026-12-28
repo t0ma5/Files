@@ -4,6 +4,7 @@ package files.app.ui
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.ManagedActivityResultLauncher
@@ -47,9 +48,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import files.app.FilesApp
 import files.app.R
 import files.app.closed.ClosedPlace
+import files.app.pathOf
 import files.app.data.ArchivePlace
 import files.app.data.Item
 import files.app.data.Kind
@@ -76,7 +81,9 @@ fun Modifier.quietIf(isCovered: Boolean) = if (isCovered) clearAndSetSemantics {
 @Composable
 fun Frame(app: FilesApp, shell: Shell, content: @Composable () -> Unit) {
     val messages = rememberMessages()
-    LaunchedEffect(messages) { for (news in app.news) messages.show(news.text, news.undo) }
+    // Only the window in front takes them, there can be two
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(messages, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { for (news in app.news) messages.show(news.text, news.undo) } }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().quietIf(shell.pages.isNotEmpty())) { content() }
@@ -143,7 +150,8 @@ private fun Browse(shell: Shell, start: String?, onStarted: () -> Unit) {
         if (start != null) {
             words = null
             tab = Tab.FOLDERS
-            while (shell.pages.isNotEmpty()) shell.closePage()
+            // A text may have changes that are not saved
+            if (shell.pages.none { it is Page.Text }) while (shell.pages.isNotEmpty()) shell.closePage()
             if (File(start).isDirectory && app.phone.storageOf(start) != null) pane.open(Spot(app.phone, start)) else app.tell(shell.text(R.string.folder_gone))
             onStarted()
         }
@@ -259,6 +267,13 @@ private fun Modifier.activeOnTouch(onTouch: () -> Unit) = pointerInput(onTouch) 
 private fun rememberAddPlace(shell: Shell): ManagedActivityResultLauncher<Uri?, Uri?> = rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
     if (uri != null) {
         val app = shell.app
+        // A folder that is here anyway stays a normal one, with bin and undo
+        val path = pathOf(uri, DocumentsContract.getTreeDocumentId(uri))?.takeIf { app.phone.storageOf(it) != null && File(it).isDirectory }
+        if (path != null) {
+            if (app.storages.none { it.path == path }) app.settings.stars += path
+            app.changed()
+            return@rememberLauncherForActivityResult
+        }
         try {
             app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             app.settings.places = app.settings.places + uri.toString()

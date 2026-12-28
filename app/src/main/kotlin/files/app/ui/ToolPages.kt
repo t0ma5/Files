@@ -177,6 +177,8 @@ private fun Checksums(shell: Shell, item: Item) {
                         sums = withContext(Dispatchers.IO) { kinds.associateWith { hashOf(item, it) } }
                     } catch (e: IOException) {
                         shell.app.tell(shell.wordsFor(e))
+                    } catch (e: SecurityException) {
+                        shell.app.tell(shell.wordsFor(e))
                     }
                     working = null
                 }

@@ -51,8 +51,8 @@ class Bin(private val phone: PhonePlace, private val storages: () -> List<String
     // The newest first
     fun list(): List<Binned> = storages().flatMap { storage ->
         val folder = folderOf(storage)
-        if (phone.item(folder) == null) return@flatMap emptyList()
         try {
+            if (phone.item(folder) == null) return@flatMap emptyList()
             phone.list(folder).filter { it.isFolder }.mapNotNull { read(storage, it) }
         } catch (_: IOException) {
             emptyList()

@@ -19,6 +19,7 @@ import files.app.data.SafPlace
 import files.app.data.Settings
 import files.app.data.Thumbs
 import files.app.data.quietly
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,7 +35,7 @@ class News(val text: String, val undo: (() -> Unit)?)
 
 open class FilesApp : Application() {
     // Work that goes on when a page is left
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, _ -> tell(getString(R.string.went_wrong)) })
     lateinit var settings: Settings
         private set
     lateinit var phone: PhonePlace
@@ -79,7 +80,7 @@ open class FilesApp : Application() {
         val first = Environment.getExternalStorageDirectory().path
         val cards = getSystemService(StorageManager::class.java).storageVolumes
             .filter { !it.isPrimary && (it.state == Environment.MEDIA_MOUNTED || it.state == Environment.MEDIA_MOUNTED_READ_ONLY) }
-            .mapNotNull { volume -> volume.directory?.path?.let { Storage(it, volume.getDescription(this)) } }
+            .mapNotNull { volume -> volume.directory?.takeIf { it.canRead() }?.path?.let { Storage(it, volume.getDescription(this)) } }
         return listOf(Storage(first, null)) + cards.filter { it.path != first }
     }
 
@@ -122,7 +123,10 @@ open class FilesApp : Application() {
         hasAccess = mayAll()
         registerActivityLifecycleCallbacks(Leaving())
         // Copies of files from archives that were opened with another app
-        scope.launch(Dispatchers.IO) { externalCacheDir?.resolve("opened")?.deleteRecursively() }
+        scope.launch(Dispatchers.IO) {
+            externalCacheDir?.resolve("opened")?.deleteRecursively()
+            cacheDir.resolve("archives").deleteRecursively()
+        }
         if (hasAccess) scope.launch(Dispatchers.IO) { quietly { bin.removeOld() } }
     }
 
@@ -139,8 +143,9 @@ open class FilesApp : Application() {
         private val close = object : Runnable {
             override fun run() {
                 if (shown > 0 || !locked.isOpen) return
-                // Another app is still playing a film out of it, or files are going in
-                if (locked.reading.get() > 0 || jobs.running.isNotEmpty()) again() else lock()
+                // Another app is still playing a film out of it, or files are going in. Some apps never let go, so not forever.
+                val isPlaying = locked.reading.get() > 0 && SystemClock.elapsedRealtime() - leftAt < LONGEST_FILM
+                if (locked.busy.get() > 0 || isPlaying) again() else lock()
             }
         }
         private val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -152,7 +157,7 @@ open class FilesApp : Application() {
 
         override fun onActivityStarted(activity: Activity) {
             // Handlers stand still while the phone sleeps, so the clock is asked too
-            if (shown++ == 0 && leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > LOCK_AFTER && locked.reading.get() == 0 && jobs.running.isEmpty()) lock()
+            if (shown++ == 0 && leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > LOCK_AFTER && locked.busy.get() == 0) lock()
         }
 
         override fun onActivityStopped(activity: Activity) {
@@ -171,5 +176,6 @@ open class FilesApp : Application() {
 
     private companion object {
         const val LOCK_AFTER = 60_000L
+        const val LONGEST_FILM = 3 * 3600_000L
     }
 }

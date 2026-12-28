@@ -10,6 +10,10 @@ import files.app.data.Clash
 import files.app.data.Clashing
 import files.app.data.Item
 import files.app.data.Kind
+import files.app.data.Place
+import files.app.data.isPart
+import files.app.data.partName
+import files.app.data.waitingName
 import files.app.data.Locked
 import files.app.data.NeedsPassword
 import files.app.data.NewNames
@@ -248,6 +252,35 @@ class EngineTest {
         assertTrue(outside.exists())
     }
 
+    @Test
+    fun replaceWithoutBinKeepsTheOldOneUntilTheNewIsThere() = runBlocking {
+        // Without a bin, and it breaks while the new one gets its name
+        class Weak : Place by phone {
+            override val id = "weak"
+            override fun hasBin(path: String) = false
+            override fun item(path: String) = phone.item(path)?.copy(place = this)
+            override fun rename(from: String, to: String) = if (isPart(File(from).name)) throw IOException("broken") else phone.rename(from, to)
+        }
+        val new = inside.with("a/one.txt", "new")
+        val old = card.with("one.txt", "old")
+        val done = Transfer(bin, true, answer(Clash.REPLACE)).apply { run(listOf(item(new)), Weak(), card.path) }
+        assertEquals(1, done.failed.size)
+        assertEquals("old", old.readText())
+        assertEquals("new", new.readText())
+        assertEquals(listOf("one.txt"), card.list()!!.toList())
+    }
+
+    @Test
+    fun nothingIsDeletedByLooking() {
+        val left = inside.with(".files-part-1000-5", "maybe the only copy")
+        inside.with(partName(), "being written")
+        assertEquals(listOf(left.name), phone.list(inside.path).map { it.name })
+        assertTrue(left.exists())
+        // While names are changed the files can be seen
+        assertFalse(isPart(waitingName("photo.jpg")))
+        assertTrue(waitingName("photo.jpg").endsWith("photo.jpg"))
+    }
+
     // The bin
 
     @Test
@@ -429,6 +462,15 @@ class EngineTest {
         assertEquals("1", archive.read("one.txt").use { it.readBytes().decodeToString() })
     }
 
+    @Test
+    fun namesThatDifferOnlyInCaseBothStay() = runBlocking {
+        val file = File(inside, "a.zip")
+        ZipTools.make(file, "one.txt" to "1", "ONE.txt" to "2")
+        val to = File(inside, "to").apply { mkdir() }
+        ArchivePlace(file, "a.zip", null).apply { open() }.extract(listOf("one.txt", "ONE.txt"), "", phone, to.path) {}
+        assertEquals(setOf("1", "2"), to.listFiles()!!.map { it.readText() }.toSet())
+    }
+
     // Encryption
 
     @Test
@@ -480,6 +522,16 @@ class EngineTest {
         val locked = Locked(context, phone) { inside.path }
         locked.make("correct horse")
         assertTrue(locked.isOpen)
+        // Its own key must never go in
+        for (path in listOf(locked.folder, locked.folder + "/key.age", inside.path)) {
+            assertTrue(path, locked.holds(phone.item(path)!!))
+            try {
+                locked.add(phone.item(path)!!)
+                fail(path)
+            } catch (e: Trouble) {
+                assertEquals(R.string.locked_itself, e.text)
+            }
+        }
         val text = "secret".repeat(30_000)
         val file = inside.with("diary.txt", text, age = 3 * DAY)
         val time = file.lastModified()
@@ -525,6 +577,13 @@ class EngineTest {
         }
         assertFalse(textOf("a\r\nb\n".toByteArray()).canEdit)
         assertFalse(textOf(byteArrayOf(0, 1, 2)).canEdit)
+        // A letter that the old kind of writing doesn't know
+        try {
+            bytesOf("ä€", textOf("ä".toByteArray(Charsets.ISO_8859_1)))
+            fail("Saved")
+        } catch (e: Trouble) {
+            assertEquals(R.string.letter_unknown, e.text)
+        }
         // Cut in the middle of a letter
         assertEquals("aä", textOf("aää".toByteArray().copyOf(4), isWhole = false).text)
         assertEquals(Kind.PICTURE, kindOf("a.JPG"))

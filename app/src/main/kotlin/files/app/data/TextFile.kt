@@ -73,10 +73,10 @@ private fun lastWhole(bytes: ByteArray, charset: Charset): Int {
     return if (end > 0 && bytes[end - 1].toInt() and 0x80 != 0) end - 1 else end
 }
 
-// The bytes to save. A letter the old kind of writing doesn't know changes the file to UTF-8.
+// The bytes to save. An old kind of writing doesn't know all letters. Changing it would break the others, if it was guessed wrong.
 fun bytesOf(text: String, like: TextFile): ByteArray {
     val whole = if (like.lineEnd == "\n") text else text.replace("\n", like.lineEnd)
-    if (!like.charset.newEncoder().canEncode(whole)) return whole.toByteArray()
+    if (!like.charset.newEncoder().canEncode(whole)) throw Trouble(R.string.letter_unknown)
     val bytes = whole.toByteArray(like.charset)
     return if (like.hasMark) markOf(like.charset) + bytes else bytes
 }

@@ -100,6 +100,12 @@
     <string name="no_space">Not enough space</string>
     <string name="into_itself">A folder can’t go into itself</string>
     <string name="no_links">Links to other files can’t be copied here</string>
+    <string name="here_already">It is in this folder already</string>
+    <string name="too_large">This storage doesn’t take files this large. Many drives stop at 4 GB.</string>
+    <string name="name_refused">The other app doesn’t take this name</string>
+    <string name="letter_unknown">Not saved. This text is written in an old way that doesn’t know one of the new letters.</string>
+    <string name="changed_elsewhere">Not saved. Another app changed this file in the meantime.</string>
+    <string name="locked_itself">The locked folder can’t be locked into itself</string>
     <string name="not_whole">The copy was not complete. The original is still there.</string>
     <string name="changed_meanwhile">The file changed in the meantime. The original is still there.</string>
     <string name="read_only">Nothing can be changed here</string>
@@ -188,7 +194,7 @@
     <string name="password_differs">The two passwords are not the same</string>
     <string name="password_changed">Password changed</string>
     <string name="change_password">Change password</string>
-    <string name="change_note">The files stay as they are. Only the new password opens them.</string>
+    <string name="change_note">The files stay as they are. The new password opens them. Old copies of the folder still open with the old one.</string>
 
     <string name="locked_folder">Locked folder</string>
     <string name="lock_away">Lock away</string>

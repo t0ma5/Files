@@ -105,7 +105,7 @@ suspend fun recent(resolver: ContentResolver, phone: PhonePlace, storages: List<
     val paths = indexed(resolver, since)
     val found = if (!paths.isNullOrEmpty()) {
         paths.filter { path -> path.split('/').none { it.startsWith(".") } && "/Android/data/" !in path && "/Android/obb/" !in path }
-            .mapNotNull { phone.item(it) }.filter { !it.isFolder }
+            .mapNotNull { runCatching { phone.item(it) }.getOrNull() }.filter { !it.isFolder }
     } else {
         ArrayList<Item>().apply {
             for (storage in storages) walk(phone, storage, hidden = false) { if (!it.isFolder && it.changed >= since) add(it) }

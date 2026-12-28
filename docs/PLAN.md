@@ -56,6 +56,17 @@ Found out while the code was written:
 - Work that Android stops after six hours is not continued by itself. What is done stays.
 - libarchive is native code and can't run in the tests. They use ZIP files made by Java instead, so 7z, RAR, tar and passwords of archives need the phone.
 
+## Audit, 28 December 2026
+
+Another model read all of the code. It found two ways to lose files (names of many files changed while the app is ended, and locking the locked folder into itself) and
+eleven smaller problems. Those are fixed, with tests where a test can show it. Left as they are:
+
+- In `Android/data`, "photo.jpg" can't be renamed to "Photo.jpg".
+- What Shizuku copies into `Android/data` may belong to the wrong app. Only a phone can show it, see step 8.
+- The list of duplicates is made anew after each change, which takes a while on a full phone.
+- A file over 4 GB is not refused before copying to a drive that can't hold it. The copy fails at 4 GB, with a sentence that says why.
+- The workflow doesn't check the 16 kB pages of native code. The library was looked at once by hand and fits.
+
 ## Steps
 
 Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.

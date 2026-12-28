@@ -4,9 +4,13 @@
 package files.app.data
 
 import android.content.ContentResolver
+import android.database.Cursor
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.webkit.MimeTypeMap
 import files.app.R
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -47,47 +51,107 @@ class SafPlace(private val resolver: ContentResolver, val tree: Uri, val title: 
 
     private val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)
 
+    private fun hashOf(document: String) = document.hashCode().toUInt().toString(16)
+    private fun nameIn(cursor: Cursor) = cursor.getString(1).orEmpty().replace('/', '_').ifEmpty { hashOf(cursor.getString(0)) }
+    private fun itemIn(cursor: Cursor, path: String) =
+        Item(this, path, path.substringAfterLast('/'), cursor.getString(2) == Document.MIME_TYPE_DIR, if (cursor.isNull(3)) -1 else cursor.getLong(3), if (cursor.isNull(4)) -1 else cursor.getLong(4))
+
+    // The folder that was looked through last. Asking for each of 5,000 files whether its name is free would take hours.
+    private class Seen(val folder: String, val time: Long)
+
+    @Volatile
+    private var seen: Seen? = null
+
     private fun children(path: String, folderId: String): List<Item> {
-        val found = LinkedHashMap<String, Item>()
+        val found = ArrayList<Item>()
         val cursor = resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, folderId), columns, null, null, null) ?: throw IOException("No answer")
         cursor.use {
+            val names = HashMap<String, Int>()
+            while (it.moveToNext()) if (it.getString(0) != null) names.merge(nameIn(it), 1, Int::plus)
+            it.moveToPosition(-1)
             while (it.moveToNext()) {
                 val document = it.getString(0) ?: continue
-                var name = it.getString(1).orEmpty().replace('/', '_').ifEmpty { document.hashCode().toUInt().toString(16) }
-                // Some allow two files with one name. Mixing them up would delete the wrong one.
-                if (child(path, name) in found) name += " [" + document.hashCode().toUInt().toString(16) + "]"
-                val full = child(path, name)
+                val name = nameIn(it)
+                // Some allow two files with one name. Mixing them up would delete the wrong one, so all of them get a mark.
+                val full = child(path, if (names.getValue(name) > 1) "$name [${hashOf(document)}]" else name)
                 ids[full] = document
-                found[full] = Item(this, full, name, it.getString(2) == Document.MIME_TYPE_DIR, if (it.isNull(3)) -1 else it.getLong(3), if (it.isNull(4)) -1 else it.getLong(4))
+                found += itemIn(it, full)
             }
         }
-        return found.values.toList()
+        seen = Seen(path, SystemClock.elapsedRealtime())
+        return found
+    }
+
+    // Only this one, if its number is known and it still has its name
+    private fun one(path: String): Item? {
+        val document = ids[path] ?: return null
+        return try {
+            resolver.query(DocumentsContract.buildDocumentUriUsingTree(tree, document), columns, null, null, null)?.use {
+                if (!it.moveToFirst() || it.getString(0) == null) return null
+                val name = path.substringAfterLast('/')
+                if (nameIn(it) == name || "${nameIn(it)} [${hashOf(document)}]" == name) itemIn(it, path) else null
+            }
+        } catch (_: RuntimeException) {
+            null
+        } catch (_: FileNotFoundException) {
+            null
+        }
     }
 
     override fun list(path: String): List<Item> = safely { children(path, idOf(path)) }
 
     override fun item(path: String): Item? {
         if (path.isEmpty()) return Item(this, "", title, true, -1, -1)
-        // Asked anew each time: other apps change things too
         val above = parent(path)!!
+        if (path in ids) {
+            one(path)?.let { return it }
+        } else {
+            // Another app may have put something there since. Then it gives the new one another name, and that is noticed.
+            seen?.let { if (it.folder == above && SystemClock.elapsedRealtime() - it.time < 5_000) return null }
+        }
+        ids.remove(path)
         val folder = safely { find(above) } ?: return null
-        return safely { children(above, folder) }.find { it.path == path }.also { if (it == null) ids.remove(path) }
+        return safely { children(above, folder) }.find { it.path == path }
     }
 
     override fun read(path: String): InputStream = safely { resolver.openInputStream(uriOf(path)) } ?: throw FileNotFoundException(path)
 
-    override fun write(path: String, sync: Boolean): OutputStream = safely {
+    // The other app decides about the name. If it takes another one, nobody would find the file again.
+    private fun make(path: String, type: String): Uri {
         if (item(path) != null) throw Trouble(R.string.name_taken)
         val name = path.substringAfterLast('/')
-        val made = DocumentsContract.createDocument(resolver, uriOf(parent(path)!!), mimeOf(name), name) ?: throw IOException("Not made")
+        val made = DocumentsContract.createDocument(resolver, uriOf(parent(path)!!), type, name) ?: throw IOException("Not made")
+        val real = resolver.query(made, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+        if (real != null && real != name) {
+            quietly { DocumentsContract.deleteDocument(resolver, made) }
+            throw Trouble(R.string.name_refused)
+        }
         ids[path] = DocumentsContract.getDocumentId(made)
-        resolver.openOutputStream(made, "w") ?: throw IOException("Can't write")
+        return made
+    }
+
+    override fun write(path: String, sync: Boolean): OutputStream = safely {
+        // Android adds an ending of its own when the kind and the ending don't fit: "notes.md.txt"
+        val ending = endingOf(path.substringAfterLast('/'))
+        val type = mimeOf(path.substringAfterLast('/')).takeIf { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) == ending } ?: "application/octet-stream"
+        val made = make(path, type)
+        val file = resolver.openFileDescriptor(made, "w") ?: throw IOException("Can't write")
+        object : ParcelFileDescriptor.AutoCloseOutputStream(file) {
+            private var isClosed = false
+
+            override fun close() {
+                if (isClosed) return
+                isClosed = true
+                // Some give a pipe, which can't do this
+                if (sync) quietly { fd.sync() }
+                super.close()
+            }
+        }
     }
 
     override fun makeFolder(path: String) = safely {
-        if (item(path) != null) throw Trouble(R.string.name_taken)
-        val made = DocumentsContract.createDocument(resolver, uriOf(parent(path)!!), Document.MIME_TYPE_DIR, path.substringAfterLast('/')) ?: throw IOException("Not made")
-        ids[path] = DocumentsContract.getDocumentId(made)
+        make(path, Document.MIME_TYPE_DIR)
+        Unit
     }
 
     override fun rename(from: String, to: String) = safely {

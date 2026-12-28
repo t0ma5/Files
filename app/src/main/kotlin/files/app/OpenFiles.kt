@@ -50,8 +50,14 @@ class OpenFiles : ContentProvider() {
                 is LockedSource -> {
                     val opened = app.locked.openToRead(source.id)
                     val storage = context!!.getSystemService(StorageManager::class.java)
+                    val file = try {
+                        storage.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, Reading(opened), handler)
+                    } catch (e: Exception) {
+                        opened.close()
+                        throw e
+                    }
                     app.locked.reading.incrementAndGet()
-                    storage.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, Reading(opened), handler)
+                    file
                 }
             }
         } catch (e: IOException) {

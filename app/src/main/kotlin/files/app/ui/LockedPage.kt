@@ -232,6 +232,7 @@ private fun takeOut(shell: Shell, files: List<LockedFile>, to: Spot) {
     }
     var done = 0
     app.jobs.start(R.string.taking_out, { running ->
+        app.locked.busy.incrementAndGet()
         try {
             for (file in files) {
                 running.tell(done.toFloat() / files.size, shell.text(R.string.taking_out))
@@ -239,6 +240,7 @@ private fun takeOut(shell: Shell, files: List<LockedFile>, to: Spot) {
                 done++
             }
         } finally {
+            app.locked.busy.decrementAndGet()
             app.locked.refresh()
         }
     }) { error -> app.tell(if (error == null || error is CancellationException) shell.count(R.plurals.taken_out, done) else shell.wordsFor(error)) }

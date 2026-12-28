@@ -35,13 +35,13 @@ There is no version to download yet. It was tested by programs, but not yet on a
 
 ## Good to know
 
-- A file gets its real name only when it is whole, and its size is compared before the original goes. A copy that was cut off never looks like a finished one.
+- A file gets its real name only when it is whole, and its size is compared before the original goes. A copy that was cut off never looks like a finished one. If the app is ended in the middle, a hidden file `.files-part-…` can stay. Files shows it after two days with "Show hidden files" and never deletes it by itself.
 - The bin is a hidden folder, `.files-bin`, on each storage. It survives removing the app, and its files take space until they are deleted for good. It is not the bin of your gallery app: what you delete here doesn't show up there.
-- Folders of other apps, `Android/data` and archives have no bin. There the app asks before it deletes, because it can't be undone.
+- Folders of other apps, `Android/data` and archives have no bin. There the app asks before it deletes, because it can't be undone. They also decide the dates and names of files, and a copy that was cut off there can look like a finished one.
 - Android stops long work after six hours a day. What was copied until then stays, the rest is still in its old place.
 - Network folders and clouds only work through an app that offers them to Android. This app never goes online.
 - Android's own window for choosing a file can't be replaced by any app.
-- Texts over 500 kB can only be read here.
+- Texts over 500 kB can only be read here. Old kinds of writing other than UTF-8 are guessed, and a text is not saved if one of its letters wouldn't fit.
 - "Check for updates" in the settings opens the releases in your browser.
 
 ## The locked folder
@@ -52,7 +52,7 @@ It is a normal folder on your phone, `Files locked`, full of [age](https://age-e
 - The fingerprint is only a shortcut. If Android throws it away, for example after a new finger was added, the password still works.
 - Others can see that the folder is there, how many files it has and how large they are. They can also delete it.
 - "Lock away" encrypts a file, reads it back, compares it and only then deletes the original. Deleted data can sometimes be brought back from a storage by experts.
-- It locks itself a minute after you leave the app. No screenshots are possible while it is open.
+- It locks itself a minute after you leave the app. While another app plays a film out of it, it stays open for up to three hours, or until you come back. No screenshots are possible while it is open.
 - To make a backup, copy the whole folder somewhere else.
 
 You can open it without this app. On a computer with [age](https://github.com/FiloSottile/age), in a copy of the folder:

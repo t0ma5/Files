@@ -52,7 +52,7 @@ class GivenPlace(private val resolver: ContentResolver, uris: List<Uri>) : Place
     init {
         for (uri in uris) {
             // Only addresses that belong to another app: with "file:" somebody could make this app copy its own secrets
-            if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.orEmpty().startsWith("files.app")) continue
+            if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.orEmpty().substringAfterLast('@').startsWith("files.app")) continue
             var name = uri.lastPathSegment.orEmpty()
             var size = -1L
             try {
@@ -80,7 +80,7 @@ class GivenPlace(private val resolver: ContentResolver, uris: List<Uri>) : Place
     override fun item(path: String) = all[path]?.second
     override fun read(path: String): InputStream = try {
         all[path]?.let { resolver.openInputStream(it.first) } ?: throw FileNotFoundException(path)
-    } catch (e: IllegalStateException) {
+    } catch (e: RuntimeException) {
         throw IOException(e)
     }
 
@@ -117,7 +117,14 @@ private fun wishOf(app: FilesApp, intent: Intent): Wish {
 fun OutsideScreens(app: FilesApp, activity: OutsideActivity, intent: Intent) {
     val shell = rememberShell(app)
     var wish by remember { mutableStateOf<Wish?>(null) }
-    LaunchedEffect(Unit) { wish = withContext(Dispatchers.IO) { wishOf(app, intent) } }
+    LaunchedEffect(Unit) { wish = withContext(Dispatchers.IO) {
+            try {
+                wishOf(app, intent)
+            } catch (_: RuntimeException) {
+                // Broken extras of another app
+                Wish.Nothing
+            }
+        } }
     Frame(app, shell) {
         when (val now = wish) {
             null -> Unit

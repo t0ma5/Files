@@ -64,9 +64,19 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
     // Other apps are reading: a film must not stop after a minute
     val reading = AtomicInteger()
 
+    // Files are going in or out
+    val busy = AtomicInteger()
+
     val folder get() = phone.child(storage(), LOCKED_FOLDER)
     private fun at(name: String) = phone.child(folder, name)
-    fun exists() = phone.item(at(KEY_FILE)) != null
+    fun exists() = try {
+        phone.item(at(KEY_FILE)) != null
+    } catch (_: IOException) {
+        false
+    }
+
+    // Locking it away, or a folder around it, would lock the key in with its own files
+    fun holds(item: Item) = item.place === phone && (phone.isInside(item.path, folder) || phone.isInside(folder, item.path))
 
     fun close() {
         identity = null
@@ -154,6 +164,7 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
 
     // Encrypts, reads it back and compares. Only then may the normal file go.
     suspend fun add(item: Item) {
+        if (holds(item)) throw Trouble(R.string.locked_itself)
         val key = identity ?: throw Trouble(R.string.locked_shut)
         val context = coroutineContext
         val id = ByteArray(12).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }

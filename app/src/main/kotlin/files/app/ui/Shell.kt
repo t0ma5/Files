@@ -48,6 +48,7 @@ import files.app.data.removeAll
 import files.app.data.seal
 import files.app.data.splitName
 import files.app.data.undo
+import files.app.data.waitingName
 import files.app.data.unseal
 import java.io.File
 import java.io.IOException
@@ -57,6 +58,8 @@ import java.nio.file.NoSuchFileException
 import kage.Identity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -152,7 +155,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         is AccessDeniedException, is SecurityException -> text(R.string.not_allowed)
         is FileAlreadyExistsException -> text(R.string.name_taken)
         is NoSuchFileException, is java.io.FileNotFoundException -> text(R.string.file_gone)
-        else -> if (error.message.orEmpty().contains("ENOSPC") || error.message.orEmpty().contains("No space left")) text(R.string.no_space) else text(R.string.went_wrong)
+        else -> if (error.message.orEmpty().contains("EFBIG") || error.message.orEmpty().contains("File too large")) text(R.string.too_large) else if (error.message.orEmpty().contains("ENOSPC") || error.message.orEmpty().contains("No space left")) text(R.string.no_space) else text(R.string.went_wrong)
     }
 
     // Where something is, for a list of things from many folders
@@ -167,9 +170,10 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         app.scope.launch {
             try {
                 withContext(Dispatchers.IO) { work() }?.invoke()
-            } catch (e: IOException) {
-                app.tell(wordsFor(e))
-            } catch (e: SecurityException) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Other apps and the fingerprint have many ways to fail
                 app.tell(wordsFor(e))
             }
             app.changed()
@@ -274,7 +278,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
             }
             failed?.let { throw it }
         }) { error ->
-            app.tell(if (error == null || error is CancellationException) count(R.plurals.deleted, done) else wordsFor(error))
+            app.tell(withCount(error, count(R.plurals.deleted, done), done))
         }
     }
 
@@ -309,7 +313,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         try {
             val between = changing.map { (item, name) ->
                 val folder = item.place.parent(item.path).orEmpty()
-                val first = item.place.child(folder, partName())
+                val first = item.place.child(folder, waitingName(item.name))
                 item.place.rename(item.path, first)
                 steps += Step.Moved(item.place, item.path, first)
                 Triple(item, first, item.place.child(folder, name))
@@ -319,8 +323,9 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                 steps += Step.Moved(item.place, first, to)
             }
         } catch (e: IOException) {
-            undo(steps, app.bin)
-            throw e
+            val failed = undo(steps, app.bin)
+            withContext(Dispatchers.Main) { if (failed > 0) app.tell(count(R.plurals.undo_failed, failed)) else app.tell(wordsFor(e)) }
+            return@quickly null
         };
         {
             for ((item, name) in changing) follow(item, item.place.child(item.place.parent(item.path).orEmpty(), name))
@@ -341,12 +346,39 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         val folder = File(app.cacheDir, "archives").apply { mkdirs() }
         val copy = File(folder, item.key.hashCode().toUInt().toString(16) + "-" + item.name.takeLast(80))
         if (copy.length() == item.size && item.size > 0 && copy.lastModified() >= item.changed) return copy
-        // Only the last one is kept
-        folder.listFiles()?.forEach { it.delete() }
-        if (item.size > folder.usableSpace) throw Trouble(R.string.no_space)
-        item.place.read(item.path).use { input -> copy.outputStream().use { input.copyTo(it) } }
+        // Newer ones may still be open
+        folder.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 24 * 3600_000L) it.delete() }
+        copyOut(item, copy)
         return copy
     }
+
+    // Can be cancelled, and doesn't believe the size that an archive tells
+    private suspend fun copyOut(item: Item, to: File) {
+        var isWhole = false
+        try {
+            var size = 0L
+            val buffer = ByteArray(256 * 1024)
+            item.place.read(item.path).use { input ->
+                to.outputStream().use { output ->
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val length = input.read(buffer)
+                        if (length < 0) break
+                        size += length
+                        if (item.place is ArchivePlace && item.size in 0 until size) throw Trouble(R.string.archive_broken)
+                        if (size > 10_000_000 && to.usableSpace < 100_000_000) throw Trouble(R.string.no_space)
+                        output.write(buffer, 0, length)
+                    }
+                }
+            }
+            isWhole = true
+        } finally {
+            if (!isWhole) to.delete()
+        }
+    }
+
+    // What was done until something went wrong
+    private fun withCount(error: Throwable?, words: String, done: Int) = if (error == null || error is CancellationException) words else if (done == 0) wordsFor(error) else words + ". " + wordsFor(error)
 
     fun openArchive(item: Item, password: String? = null, onOpen: (Spot) -> Unit) {
         var place: ArchivePlace? = null
@@ -413,10 +445,11 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         val folder = items.first().let { it.place.parent(it.path).orEmpty() }
         // Archives are written on the phone, so from elsewhere they go to its main folder
         val to = if (items.first().place is PhonePlace) folder else app.main
+        var made = ""
         app.jobs.start(R.string.compressing, { running ->
-            compress(items, kind, password, app.phone, to, name + kind.ending) { running.tell(0f, text(R.string.compressing_file, it)) }
+            made = compress(items, kind, password, app.phone, to, name + kind.ending) { running.tell(0f, text(R.string.compressing_file, it)) }
         }) { error ->
-            app.tell(if (error == null) text(R.string.compressed, name + kind.ending) else if (error is CancellationException) text(R.string.stopped) else wordsFor(error))
+            app.tell(if (error == null) text(R.string.compressed, made.substringAfterLast('/')) else if (error is CancellationException) text(R.string.stopped) else wordsFor(error))
         }
     }
 
@@ -468,13 +501,17 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                 item.place.remove(item.path)
                 done++
             }
+            // Before anything is touched
+            if (items.any(app.locked::holds)) throw Trouble(R.string.locked_itself)
+            app.locked.busy.incrementAndGet()
             try {
                 for (item in items) add(item)
             } finally {
+                app.locked.busy.decrementAndGet()
                 app.locked.refresh()
             }
         }) { error ->
-            app.tell(if (error == null) count(R.plurals.locked_away, done) else if (error is CancellationException) count(R.plurals.locked_away, done) else wordsFor(error))
+            app.tell(withCount(error, count(R.plurals.locked_away, done), done))
         }
     }
 
@@ -510,7 +547,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
             val folder = File(app.externalCacheDir ?: throw IOException("No cache"), "opened/${System.nanoTime()}")
             if (!folder.mkdirs()) throw IOException("No cache")
             val copy = File(folder, item.name)
-            place.read(item.path).use { input -> copy.outputStream().use { input.copyTo(it) } }
+            copyOut(item, copy)
             FileProvider.getUriForFile(app, app.packageName + ".files", copy)
         }
     }

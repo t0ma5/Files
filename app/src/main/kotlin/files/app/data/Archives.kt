@@ -308,6 +308,8 @@ class ArchivePlace(val file: File, val title: String, var password: String?) : P
         var done = 0
         var free = phone.free(to)
         var sinceLook = 0L
+        var total = 0L
+        val made = HashSet<String>()
         val buffer = ByteArray(64 * 1024)
         ArchiveTools.reader(file, password).use { reader ->
             while (true) {
@@ -316,7 +318,7 @@ class ArchivePlace(val file: File, val title: String, var password: String?) : P
                 val path = safePath(entry.path) ?: continue
                 if (entry.isLink || !isWanted(path) || !path.startsWith(base)) continue
                 val inside = path.removePrefix(base)
-                val full = phone.child(to, inside)
+                var full = phone.child(to, inside)
                 if (entry.isFolder) {
                     folder(inside)
                     if (entry.changed > 0) times += full to entry.changed
@@ -324,7 +326,12 @@ class ArchivePlace(val file: File, val title: String, var password: String?) : P
                 }
                 folder(inside.substringBeforeLast('/', ""))
                 // Twice in the archive: the later one counts, as with other programs
-                phone.item(full)?.let { if (it.isFolder) null else it }?.let { phone.remove(it.path) }
+                val old = phone.item(full)
+                if (old != null) {
+                    // "Readme" and "README" are one name on a phone, but two files in the archive
+                    if (full in made && !old.isFolder) phone.remove(full) else phone.parent(full)!!.let { full = phone.child(it, phone.freeName(it, full.substringAfterLast('/'), false)) }
+                }
+                made += full
                 var size = 0L
                 phone.write(full).use { output ->
                     while (true) {
@@ -334,11 +341,12 @@ class ArchivePlace(val file: File, val title: String, var password: String?) : P
                         size += length
                         if (entry.size in 0 until size) throw Trouble(R.string.archive_broken)
                         sinceLook += length
+                        total += length
                         if (sinceLook > 50_000_000) {
                             free = phone.free(to)
                             sinceLook = 0
                         }
-                        if (free - sinceLook < reserve) throw Trouble(R.string.no_space)
+                        if (total > 10_000_000 && free - sinceLook < reserve) throw Trouble(R.string.no_space)
                         output.write(buffer, 0, length)
                     }
                 }

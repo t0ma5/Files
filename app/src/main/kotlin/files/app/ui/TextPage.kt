@@ -56,18 +56,35 @@ import files.app.data.endingOf
 import files.app.data.places
 import files.app.data.readText
 import files.app.data.saveText
+import files.app.data.Trouble
 import java.io.IOException
 import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+// The file as it was when it was read or saved last
+private class Known(var item: Item)
+
 @Composable
-fun TextPage(shell: Shell, item: Item, onClose: () -> Unit) =
-    TextPage(shell, item.name, { item.place.read(item.path) }, if (item.place is PhonePlace) { bytes -> saveText(item, bytes) } else null, { shell.openWith(item, choose = true) }, onClose) {
+fun TextPage(shell: Shell, item: Item, onClose: () -> Unit) {
+    val known = remember(item) { Known(item) }
+    val save = { bytes: ByteArray ->
+        val now = item.place.item(item.path)
+        if (now == null || now.size != known.item.size || now.changed != known.item.changed) throw Trouble(R.string.changed_elsewhere)
+        saveText(item, bytes)
+        item.place.item(item.path)?.let { known.item = it }
+        Unit
+    }
+    val read = {
+        item.place.item(item.path)?.let { known.item = it }
+        item.place.read(item.path)
+    }
+    TextPage(shell, item.name, read, save.takeIf { item.place is PhonePlace }, { shell.openWith(item, choose = true) }, onClose) {
         // So the next try asks again
         (item.place as? ArchivePlace)?.password = null
     }
+}
 
 // save: null when it can only be read. It runs in the background.
 @Composable

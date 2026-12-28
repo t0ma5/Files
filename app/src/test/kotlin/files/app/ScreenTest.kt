@@ -149,6 +149,16 @@ class ScreenTest : Screens() {
         waitFor("text") { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
         rule.onNode(hasSetTextAction()).performTextReplacement("one\nthree\n")
         picture("text")
+        // Another app writes into it: its text must not be lost
+        File(main, "notes.txt").writeText("from another app")
+        press("Save")
+        waitForText("Not saved. Another app changed this file in the meantime.")
+        assertEquals("from another app", File(main, "notes.txt").readText())
+        press("Back")
+        tap("Don’t save")
+        tap("notes.txt")
+        waitForText("from another app")
+        rule.onNode(hasSetTextAction()).performTextReplacement("one\nthree\n")
         back()
         waitForText("Save the changes?")
         picture("save")
