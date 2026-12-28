@@ -89,19 +89,22 @@ fun Boxes(shell: Shell) {
             },
         )
         Ask.Sorting -> SortBox(shell, close)
-        is Ask.NotDone -> NotDoneBox(shell, ask, close)
     }
     // A question of a running job goes last, so it lies on top
     val waiting = shell.app.jobs.running.firstOrNull { it.isWaiting }
     if (waiting?.question != null) ClashBox(waiting)
     waiting?.password?.let { PasswordBox(it) }
-    if (shell.app.asksForNotification && waiting == null && shell.ask == null) NotificationBox(shell)
+    if (waiting == null && shell.ask == null) {
+        val app = shell.app
+        val notDone = app.notDone.firstOrNull()
+        if (notDone != null) NotDoneBox(shell, notDone) { app.notDone -= notDone } else if (app.asksForNotification) NotificationBox(shell)
+    }
 }
 
 private const val MOST_NAMES = 20
 
 @Composable
-private fun NotDoneBox(shell: Shell, ask: Ask.NotDone, onClose: () -> Unit) {
+private fun NotDoneBox(shell: Shell, ask: NotDone, onClose: () -> Unit) {
     val failed = ask.failed
     ActionBox(
         pluralStringResource(if (ask.isMove) R.plurals.not_moved else R.plurals.not_copied, failed.size, failed.size),

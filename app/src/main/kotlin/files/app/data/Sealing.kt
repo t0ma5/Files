@@ -6,6 +6,7 @@ import java.io.BufferedReader
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.io.StringReader
 import kage.Age
 import kage.Identity
@@ -94,13 +95,14 @@ inline fun <T> plainly(block: () -> T): T = try {
 }
 
 // Writes a file beside the other, under a temporary name until it is whole
-private suspend fun beside(item: Item, folder: String, name: String, make: suspend (Place, String) -> Unit): String {
+private suspend fun beside(item: Item, folder: String, name: String, make: suspend (Place, (Boolean) -> OutputStream) -> Unit): String {
     val place = item.place
     val first = if (place.usesParts) partName() else place.freeName(folder, name, false)
     val between = place.child(folder, first)
+    var isMade = false
     var isWhole = false
     try {
-        make(place, between)
+        make(place) { sync -> place.write(between, sync).also { isMade = true } }
         coroutineContext.ensureActive()
         if (!place.usesParts) {
             isWhole = true
@@ -111,15 +113,16 @@ private suspend fun beside(item: Item, folder: String, name: String, make: suspe
         isWhole = true
         return to
     } finally {
-        if (!isWhole) quietly { place.remove(between) }
+        // If it was never made, what is there belongs to somebody else
+        if (isMade && !isWhole) quietly { place.remove(between) }
     }
 }
 
 suspend fun seal(item: Item, recipients: List<Recipient>): String {
     val context = coroutineContext
-    return beside(item, item.place.parent(item.path)!!, item.name + SEALED_ENDING) { place, path ->
+    return beside(item, item.place.parent(item.path)!!, item.name + SEALED_ENDING) { place, write ->
         plainly {
-            place.read(item.path).use { input -> Age.encryptStream(recipients, Checked(input) { context.ensureActive() }, place.write(path, sync = true)) }
+            place.read(item.path).use { input -> Age.encryptStream(recipients, Checked(input) { context.ensureActive() }, write(true)) }
         }
     }
 }
@@ -127,9 +130,9 @@ suspend fun seal(item: Item, recipients: List<Recipient>): String {
 suspend fun unseal(item: Item, identities: List<Identity>): String {
     val context = coroutineContext
     val name = if (item.name.endsWith(SEALED_ENDING, ignoreCase = true) && item.name.length > SEALED_ENDING.length) item.name.dropLast(SEALED_ENDING.length) else item.name + ".open"
-    return beside(item, item.place.parent(item.path)!!, name) { place, path ->
+    return beside(item, item.place.parent(item.path)!!, name) { place, write ->
         plainly {
-            place.read(item.path).use { input -> Age.decryptStream(identities, Checked(input) { context.ensureActive() }, place.write(path)) }
+            place.read(item.path).use { input -> Age.decryptStream(identities, Checked(input) { context.ensureActive() }, write(false)) }
         }
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -24,15 +25,25 @@ import files.app.data.Different
 import files.app.data.Item
 import files.app.data.compare
 import files.app.data.exactTime
+import files.app.data.shortTime
 import files.app.data.sizeText
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
-private fun about(item: Item?): String = when {
-    item == null -> "–"
-    item.isFolder || item.size < 0 -> item.name
-    item.changed > 0 -> sizeText(item.size) + ", " + exactTime(item.changed)
-    else -> sizeText(item.size)
+// What tells them apart, short enough for one line. The rest is in the details.
+@Composable
+private fun apart(one: Different, firstName: String?, secondName: String?): String {
+    val first = one.first ?: return ""
+    val second = one.second ?: return ""
+    @Composable
+    fun about(item: Item): String = when {
+        first.isFolder || second.isFolder -> if (item.isFolder) stringResource(R.string.a_folder) else stringResource(R.string.a_file)
+        sizeText(first.size) != sizeText(second.size) -> sizeText(item.size)
+        shortTime(first.changed) != shortTime(second.changed) -> shortTime(item.changed)
+        else -> exactTime(item.changed)
+    }
+    return if (firstName == null || secondName == null) stringResource(R.string.two_sizes, about(first), about(second)) else stringResource(R.string.two_sides, about(first), firstName, about(second), secondName)
 }
 
 @Composable
@@ -42,7 +53,17 @@ fun ComparePage(shell: Shell, first: Spot, second: Spot) {
     var count by remember { mutableIntStateOf(0) }
     var picked by remember { mutableStateOf<Difference?>(null) }
     var chosen by remember { mutableStateOf<Set<String>>(emptySet()) }
-    LaunchedEffect(app.version) { result = withContext(Dispatchers.IO) { compare(first.place, first.path, second.place, second.path) { count = it } } }
+    var isLooking by remember { mutableStateOf(true) }
+    LaunchedEffect(first, second) {
+        // One after the other. If each change began it anew, a large backup would never be through.
+        snapshotFlow { app.version }.collect {
+            snapshotFlow { app.jobs.running.isEmpty() }.first { it }
+            count = 0
+            isLooking = true
+            result = withContext(Dispatchers.IO) { compare(first.place, first.path, second.place, second.path) { count = it } }
+            isLooking = false
+        }
+    }
     val now = result
     val firstName = titleOf(app, first)
     val secondName = titleOf(app, second)
@@ -87,12 +108,12 @@ fun ComparePage(shell: Shell, first: Spot, second: Spot) {
                     picked = it
                 }
                 Text(
-                    pluralStringResource(R.plurals.same_files, now.same, now.same), Modifier.padding(horizontal = SidePadding, vertical = 8.dp),
+                    if (isLooking) stringResource(R.string.comparing, count) else pluralStringResource(R.plurals.same_files, now.same, now.same), Modifier.padding(horizontal = SidePadding, vertical = 8.dp),
                     MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
                 )
                 val rows = shown.mapNotNull { one ->
                     val item = itemOf(one) ?: return@mapNotNull null
-                    if (tab == Difference.OTHER) Shown.One(item, stringResource(R.string.two_sizes, about(one.first), about(one.second)), "") else Shown.One(item, one.folder.ifEmpty { null })
+                    if (tab == Difference.OTHER) Shown.One(item, apart(one, firstName.takeIf { !isAlike }, secondName.takeIf { !isAlike }), "") else Shown.One(item, one.folder.ifEmpty { null })
                 }
                 if (rows.isEmpty()) {
                     Empty(stringResource(R.string.none_here))

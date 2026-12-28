@@ -94,7 +94,8 @@ fun waitingName(name: String) = "waiting-" + Random.nextInt(Int.MAX_VALUE) + "-"
 
 fun partName() = PART + System.currentTimeMillis() + "-" + Random.nextInt(Int.MAX_VALUE)
 fun isPart(name: String) = name.startsWith(PART)
-private fun isOldPart(name: String) = name.removePrefix(PART).substringBefore('-').toLongOrNull()?.let { System.currentTimeMillis() - it > PART_AGE } == true
+// Without a time it is not from this app, so it is shown
+private fun isOldPart(name: String) = name.removePrefix(PART).substringBefore('-').toLongOrNull()?.let { System.currentTimeMillis() - it > PART_AGE } != false
 
 // Phone and SD cards. storages: their top folders
 class PhonePlace(private val storages: () -> List<String>) : Place {

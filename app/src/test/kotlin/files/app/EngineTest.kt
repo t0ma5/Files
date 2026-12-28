@@ -452,6 +452,13 @@ class EngineTest {
     }
 
     @Test
+    fun onlyOwnPartsAreHidden() {
+        inside.with(".files-part-abc")
+        inside.with(partName())
+        assertEquals(listOf(".files-part-abc"), phone.list(inside.path).map { it.name })
+    }
+
+    @Test
     fun sizeOfTheBin() = runBlocking {
         inside.with("trip/one.txt", "12345")
         inside.with("trip/deep/two.txt", "123")

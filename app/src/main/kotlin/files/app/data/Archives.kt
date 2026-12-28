@@ -209,6 +209,10 @@ class ArchivePlace(val file: File, val title: String, var password: String?) : P
         private set
     var hasEncrypted = false
         private set
+    private val sealed = HashSet<String>()
+
+    // No password helps
+    fun isSealed(path: String) = path in sealed
 
     // Reads the whole table once
     suspend fun open() {
@@ -229,6 +233,7 @@ class ArchivePlace(val file: File, val title: String, var password: String?) : P
                 } else if (path !in folders) {
                     folders.getValue(parent(path)!!)[path] = Item(this, path, path.substringAfterLast('/'), false, entry.size, entry.changed)
                     names[path] = entry.path
+                    if (entry.isSealed) sealed += path
                 }
             }
         }
@@ -302,7 +307,15 @@ class ArchivePlace(val file: File, val title: String, var password: String?) : P
     // Takes out what is below these paths, into a folder on the phone that is new and empty. onFile: how many are done
     suspend fun extract(wanted: List<String>, from: String, phone: PhonePlace, to: String, onFile: (Int) -> Unit) {
         val base = if (from.isEmpty()) "" else "$from/"
-        fun isWanted(path: String) = wanted.any { path == it || path.startsWith("$it/") }
+        val chosen = wanted.toHashSet()
+        fun isWanted(path: String): Boolean {
+            var above = path
+            while (above.isNotEmpty()) {
+                if (above in chosen) return true
+                above = above.substringBeforeLast('/', "")
+            }
+            return false
+        }
         val times = ArrayList<Pair<String, Long>>()
 
         fun folder(path: String) {

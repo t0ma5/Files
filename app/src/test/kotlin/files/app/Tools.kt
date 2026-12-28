@@ -165,6 +165,12 @@ class Hands(private val rule: AndroidComposeTestRule<*, out ComponentActivity>) 
             for (view in views) {
                 val at = IntArray(2)
                 view.getLocationOnScreen(at)
+                // Boxes: Android puts them in the middle and makes the rest darker, Robolectric doesn't
+                if (view !== whole && at[0] == 0 && at[1] == 0 && view.height < whole.height) {
+                    at[0] = (whole.width - view.width) / 2
+                    at[1] = (whole.height - view.height) / 2
+                    canvas.drawColor(0x99000000.toInt())
+                }
                 canvas.save()
                 canvas.translate(at[0].toFloat(), at[1].toFloat())
                 view.draw(canvas)

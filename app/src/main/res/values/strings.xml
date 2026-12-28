@@ -118,6 +118,9 @@
     <string name="compare_same">Both folders are the same</string>
     <string name="none_here">None</string>
     <string name="two_sizes">%1$s · %2$s</string>
+    <string name="a_folder">a folder</string>
+    <string name="a_file">a file</string>
+    <string name="two_sides">%1$s in %2$s, %3$s in %4$s</string>
     <string name="here_already">It is in this folder already</string>
     <string name="too_large">This storage doesn’t take files this large. Many drives stop at 4 GB.</string>
     <string name="name_refused">The other app doesn’t take this name</string>
@@ -345,6 +348,10 @@
     <string name="work_too_long">Android stopped this after six hours. What is done stays.</string>
     <string name="licences_text">Files is free software under the GNU Affero General Public License 3.0, without any warranty.\n\nIdeas and parts come from Material Files by Hai Zhang (GPL 3.0) and Fossify File Manager (GPL 3.0).\n\nlibarchive-android by Hai Zhang (Apache 2.0), with libarchive (BSD).\n\nkage by the Android Password Store Authors (Apache 2.0). Shizuku API by RikkaApps (MIT). libsu by John Wu (Apache 2.0). Jetpack Compose and Kotlin (Apache 2.0).\n\nMontserrat by The Montserrat Project Authors (SIL Open Font License 1.1).</string>
 
+    <plurals name="not_extracted">
+        <item quantity="one">%1$d link or unsafe name was left out</item>
+        <item quantity="other">%1$d links or unsafe names were left out</item>
+    </plurals>
     <plurals name="not_moved">
         <item quantity="one">%1$d could not be moved</item>
         <item quantity="other">%1$d could not be moved</item>

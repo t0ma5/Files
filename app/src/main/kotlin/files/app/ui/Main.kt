@@ -485,7 +485,8 @@ private fun ColumnScope.SearchBody(shell: Shell, pane: Pane, words: String, onRo
             Tabs(listOf<Pair<Kind?, String>>(null to stringResource(R.string.all)) + Kind.entries.filter { it != Kind.OTHER }.map { it to stringResource(it.text) }, kind) { kind = it }
         }
         MenuAction(R.drawable.ic_filter, stringResource(R.string.filter)) {
-            listOf(Choice(R.string.only_large, isLarge) { isLarge = !isLarge }, Choice(R.string.only_new, isNew) { isNew = !isNew }, Choice(R.string.in_texts, inTexts, divider = true) { inTexts = !inTexts })
+            // Each file in an archive is found by reading it from the beginning
+            listOfNotNull(Choice(R.string.only_large, isLarge) { isLarge = !isLarge }, Choice(R.string.only_new, isNew) { isNew = !isNew }, if (spot.place is ArchivePlace) null else Choice(R.string.in_texts, inTexts, divider = true) { inTexts = !inTexts })
         }
     }
     val state = rememberLazyListState()

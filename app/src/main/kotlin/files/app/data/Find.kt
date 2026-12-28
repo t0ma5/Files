@@ -88,7 +88,7 @@ class SearchFor(val words: String, val kind: Kind? = null, val largerThan: Long 
     fun find(item: Item): Found? = when {
         !fits(item) -> null
         parts.all { places(item.name, it).isNotEmpty() } -> Found(item)
-        inTexts && !item.isFolder && !item.isLink && isText(item.name) && item.size in 1..MOST_TEXT -> lineIn(item)?.let { Found(item, it) }
+        inTexts && item.place !is ArchivePlace && !item.isFolder && !item.isLink && isText(item.name) && item.size in 1..MOST_TEXT -> lineIn(item)?.let { Found(item, it) }
         else -> null
     }
 
@@ -102,7 +102,7 @@ class SearchFor(val words: String, val kind: Kind? = null, val largerThan: Long 
         }
         // Not a text at all, whatever its name says
         if (0.toChar() in text) return null
-        val first = parts.map { places(text, it).firstOrNull() ?: return null }.first()
+        val first = firstPlaces(text, parts)?.firstOrNull() ?: return null
         val start = text.lastIndexOf('\n', (first.first - 1).coerceAtLeast(0)).let { if (first.first == 0) 0 else it + 1 }
         val end = text.indexOf('\n', first.first).let { if (it < 0) text.length else it }
         // A long line begins a little before the word

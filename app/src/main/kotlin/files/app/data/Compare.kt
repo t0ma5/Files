@@ -29,7 +29,7 @@ suspend fun compare(first: Place, firstPath: String, second: Place, secondPath: 
         val left = inside(first, one)
         val right = inside(second, other)
         if (left == null || right == null) {
-            found += Different(Difference.UNREAD, folder, first.item(one).takeIf { left == null }, second.item(other).takeIf { right == null })
+            found += Different(Difference.UNREAD, folder, if (left == null) itself(first, one) else null, if (right == null) itself(second, other) else null)
             return
         }
         for (name in (left.keys + right.keys).sortedWith { a, b -> compareNames(simple(a), simple(b)) }) {
@@ -55,6 +55,9 @@ suspend fun compare(first: Place, firstPath: String, second: Place, secondPath: 
     look(firstPath, secondPath, "")
     return Compared(found, same)
 }
+
+// It can't be asked about: the drive may be gone
+private fun itself(place: Place, path: String) = Item(place, path, path.substringAfterLast('/'), true, -1, -1)
 
 private fun inside(place: Place, path: String): Map<String, Item>? = try {
     place.list(path).filter { !it.isLink }.associateBy { it.name }

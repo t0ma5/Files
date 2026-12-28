@@ -47,6 +47,25 @@ private class Simple(text: String) {
 // The words as they are compared. Empty: there is nothing to look for.
 fun simple(words: String): String = Simple(words).let { String(it.letters, 0, it.size) }
 
+// Where each of the words is for the first time. null: one of them is missing. For long texts, which are made simple only once.
+fun firstPlaces(text: String, words: List<String>): List<IntRange>? {
+    val all = Simple(text)
+    return words.map { word ->
+        val wanted = Simple(word)
+        if (wanted.size == 0) return null
+        var at = 0
+        var same = 0
+        while (at + wanted.size <= all.size) {
+            same = 0
+            while (same < wanted.size && all.letters[at + same] == wanted.letters[same]) same++
+            if (same == wanted.size) break
+            at++
+        }
+        if (same < wanted.size) return null
+        all.from[at] until all.from[at + same]
+    }
+}
+
 // Where the words are in the text, one after the other
 fun places(text: String, words: String): List<IntRange> {
     val wanted = Simple(words)

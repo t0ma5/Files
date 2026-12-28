@@ -29,6 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import files.app.ui.NotDone
 
 // name: null for the storage of the phone itself
 class Storage(val path: String, val name: String?)
@@ -75,6 +76,9 @@ open class FilesApp : Application() {
     fun tell(text: String, undo: (() -> Unit)? = null) {
         news.trySend(News(text, undo))
     }
+
+    // What could not be copied, until somebody has seen it. The window it was started in may be gone by then.
+    var notDone by mutableStateOf<List<NotDone>>(emptyList())
 
     // Copying goes on when the app is left, but nobody sees how far it is
     var asksForNotification by mutableStateOf(false)

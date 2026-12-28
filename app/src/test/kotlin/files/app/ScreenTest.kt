@@ -190,7 +190,7 @@ class ScreenTest : Screens() {
     @Test
     fun severalArchives() = with(hands) {
         ZipTools.make(File(main, "locked a.zip"), "a.txt" to "a")
-        ZipTools.make(File(main, "locked b.zip"), "b.txt" to "b")
+        ZipTools.make(File(main, "locked b.zip"), "b.txt" to "b", "../evil.txt" to "x")
         rule.runOnUiThread { app.lookAgain() }
         select("photos.zip")
         select("locked a.zip")
@@ -205,7 +205,7 @@ class ScreenTest : Screens() {
         type("Password", "secret", 0)
         picture("extract-password")
         tap("Open")
-        waitForText("3 archives extracted")
+        waitForText("3 archives extracted. 1 link or unsafe name was left out")
         assertEquals("a", File(main, "locked a/a.txt").readText())
         assertEquals("b", File(main, "locked b/b.txt").readText())
         assertEquals("1", File(main, "photos/Lapland/one.txt").readText())
@@ -229,6 +229,30 @@ class ScreenTest : Screens() {
         assertEquals("bad", File(main, "Download/Documents/bad.txt").readText())
         tap("Undo")
         waitFor("all of it undone") { !File(main, "Download/Documents").exists() }
+    }
+
+    // Joined with a folder of the same name, so each file moves on its own
+    @Test
+    fun tryAgainToMove() = with(hands) {
+        val bad = main.with("Documents/deep/bad.txt", "bad")
+        main.with("Download/Documents/deep/other.txt")
+        assertTrue(bad.parentFile!!.setWritable(false))
+        select("Documents")
+        press("Move")
+        tap("Download")
+        tap("Move here")
+        waitForText("1 could not be moved")
+        assertTrue(bad.exists())
+        // It waits for whoever comes back, also in a new window
+        rule.activityRule.scenario.recreate()
+        waitForText("bad.txt")
+        assertTrue(bad.parentFile!!.setWritable(true))
+        tap("Try again")
+        waitForText("3 moved")
+        assertEquals("bad", File(main, "Download/Documents/deep/bad.txt").readText())
+        assertFalse(File(main, "Documents").exists())
+        // The folders are gone, so it can't be undone
+        assertFalse(sees("Undo"))
     }
 
     @Test

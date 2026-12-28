@@ -50,10 +50,11 @@ class Transfer(
     private var forAll: Clash? = null
 
     suspend fun run(items: List<Item>, target: Place, folder: String) {
+        // It may run several times, for several folders
+        val before = allBytes
         for (item in items) count(item, target, folder)
         val free = target.free(folder)
-        // It may run several times, for several folders
-        if (free in 0 until allBytes - bytes) throw Trouble(R.string.no_space)
+        if (free in 0 until allBytes - before) throw Trouble(R.string.no_space)
         report(this)
         for (item in items) take(item, target, folder, isInNew = false)
     }
@@ -170,11 +171,12 @@ class Transfer(
         }
         val between = target.child(folder, first)
         val before = bytes
+        var isMade = false
         var isWhole = false
         try {
             // The source first: if it can't be opened, nothing is touched
             val count = item.place.read(item.path).use { input ->
-                target.write(between, sync = isMove).use { output -> copy(input, output::write) }
+                target.write(between, sync = isMove).also { isMade = true }.use { output -> copy(input, output::write) }
             }
             // A file that grows meanwhile, such as a log, is copied as it was. One that got shorter is not whole.
             if (count < item.size) throw Trouble(R.string.not_whole)
@@ -185,7 +187,8 @@ class Transfer(
         } finally {
             if (!isWhole) {
                 bytes = before
-                withContext(NonCancellable) { quietly { target.remove(between) } }
+                // If it was never made, what is there belongs to somebody else
+                if (isMade) withContext(NonCancellable) { quietly { target.remove(between) } }
             }
         }
         withContext(NonCancellable) {

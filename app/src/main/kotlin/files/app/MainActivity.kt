@@ -93,9 +93,12 @@ class OutsideActivity : BaseActivity() {
         lifecycleScope.launch {
             // The job is in the list a moment after it was started
             delay(100)
-            snapshotFlow { app.jobs.running.isEmpty() }.first { it }
-            // Long enough to read "3 copied"
-            delay(1_500)
+            val isIdle = { app.jobs.running.isEmpty() && app.notDone.isEmpty() }
+            do {
+                snapshotFlow(isIdle).first { it }
+                // Long enough to read "3 copied", and for "Try again" to begin
+                delay(1_500)
+            } while (!isIdle())
             finish()
         }
     }

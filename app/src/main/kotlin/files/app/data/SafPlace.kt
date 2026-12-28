@@ -135,7 +135,14 @@ class SafPlace(private val resolver: ContentResolver, val tree: Uri, val title: 
         val ending = endingOf(path.substringAfterLast('/'))
         val type = mimeOf(path.substringAfterLast('/')).takeIf { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) == ending } ?: "application/octet-stream"
         val made = make(path, type)
-        val file = resolver.openFileDescriptor(made, "w") ?: throw IOException("Can't write")
+        val file = try {
+            resolver.openFileDescriptor(made, "w") ?: throw IOException("Can't write")
+        } catch (e: Exception) {
+            // Nothing half done stays
+            quietly { DocumentsContract.deleteDocument(resolver, made) }
+            ids.remove(path)
+            throw e
+        }
         object : ParcelFileDescriptor.AutoCloseOutputStream(file) {
             private var isClosed = false
 
