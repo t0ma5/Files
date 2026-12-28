@@ -41,17 +41,21 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
-            // The emulator on GitHub is a PC. Only the test version is ever made for one.
-            if (providers.environmentVariable("EMULATOR").isPresent) {
-                //noinspection ChromeOsAbiSupport
-                ndk { abiFilters += "x86_64" }
-            }
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
+        }
+        // The emulator on GitHub is a PC. What is published is never made for one, and never signed with the key for tests.
+        if (providers.environmentVariable("EMULATOR").isPresent) {
+            check(signing == null) { "Not together with the release key" }
+            configureEach {
+                //noinspection ChromeOsAbiSupport
+                ndk { abiFilters += "x86_64" }
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
     }
 
