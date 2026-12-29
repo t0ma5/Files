@@ -25,11 +25,15 @@ class Failed(val item: Item, val why: Exception, val folder: String = "")
 // What was done, so it can be taken back
 sealed interface Step {
     class Made(val place: Place, val path: String) : Step
-    class Moved(val place: Place, val from: String, val to: String) : Step
+    // isKnown: a folder or a PDF, so the settings may remember something about it
+    class Moved(val place: Place, val from: String, val to: String, val isKnown: Boolean = true) : Step
     class Deleted(val thing: Binned) : Step
 }
 
 private const val HASH = "SHA-256"
+
+fun mayBeKnown(item: Item) = item.isFolder && !item.isLink || isPdf(item.name)
+fun moveOf(step: Step.Moved) = Move(Where(step.place.id, step.from), Where(step.place.id, step.to))
 
 class Transfer(
     private val bin: Bin,
@@ -48,6 +52,13 @@ class Transfer(
     val part get() = if (allBytes > 0) (bytes.toFloat() / allBytes).coerceIn(0f, 1f) else 0f
     val failed = ArrayList<Failed>()
     val steps = ArrayList<Step>()
+
+    // Folders and PDFs that are somewhere else now
+    val moves = ArrayList<Move>()
+
+    private fun note(item: Item, target: Place, to: String) {
+        if (mayBeKnown(item)) moves += Move(Where(item.place.id, item.path), Where(target.id, to))
+    }
 
     // Something was moved to another storage: putting it back would be a new job
     var canUndo = true
@@ -207,15 +218,17 @@ class Transfer(
 
     private suspend fun join(item: Item, target: Place, old: Item) {
         for (one in item.place.list(item.path)) take(one, target, old.path, isInNew = false)
-        if (isMove) removeIfEmpty(item)
+        if (isMove) removeIfEmpty(item, target, old.path)
     }
 
-    private fun removeIfEmpty(folder: Item) {
+    // to: where everything in it is now
+    private fun removeIfEmpty(folder: Item, target: Place, to: String) {
         // What failed or was skipped is still in it, and hidden things too: a folder that isn't empty can't be removed
         if (folder.place.list(folder.path).isEmpty()) {
             try {
                 folder.place.remove(folder.path)
                 canUndo = false
+                note(folder, target, to)
             } catch (_: IOException) {
             }
         }
@@ -227,7 +240,8 @@ class Transfer(
             try {
                 // Between the two steps the job must not end
                 withContext(NonCancellable) { inPlaceOf(old) { target.rename(item.path, to) } }
-                steps += Step.Moved(target, item.path, to)
+                steps += Step.Moved(target, item.path, to, mayBeKnown(item))
+                note(item, target, to)
                 files++
                 return
             } catch (_: OtherStorage) {
@@ -243,7 +257,7 @@ class Transfer(
             for (one in inside) take(one, target, to, isInNew = true)
             // Last, as each new file in it changes the date
             if (item.changed > 0) quietly { target.setTime(to, item.changed) }
-            if (isMove) removeIfEmpty(item)
+            if (isMove) removeIfEmpty(item, target, to)
             return
         }
         putFile(item, target, folder, name, old)
@@ -305,6 +319,7 @@ class Transfer(
             if (isMove) {
                 target.settle(folder)
                 removeSource(item)
+                note(item, target, to)
             } else if (digest != null) {
                 // Two with the same name in one job: the first one was replaced just now, and nobody has read it again.
                 // If this one is wrong, what comes back is what was there before both.
@@ -373,14 +388,17 @@ class Transfer(
     }
 }
 
-// Takes back what was done, the last step first. Returns what couldn't be taken back.
-fun undo(steps: List<Step>, bin: Bin): Int {
+// Takes back what was done, the last step first. Returns what couldn't be taken back. onMoved: is at its old place again
+fun undo(steps: List<Step>, bin: Bin, onMoved: (Move) -> Unit = {}): Int {
     var failed = 0
     for (step in steps.asReversed()) {
         try {
             when (step) {
                 is Step.Made -> step.place.item(step.path)?.let { if (step.place.hasBin(step.path)) bin.put(it) else step.place.removeAll(it) }
-                is Step.Moved -> step.place.rename(step.to, step.from)
+                is Step.Moved -> {
+                    step.place.rename(step.to, step.from)
+                    if (step.isKnown) onMoved(moveOf(Step.Moved(step.place, step.to, step.from)))
+                }
                 is Step.Deleted -> bin.restore(step.thing)
             }
         } catch (_: IOException) {

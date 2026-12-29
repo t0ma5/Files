@@ -226,4 +226,18 @@ class ReadmeTest {
         waitForText("Try again")
         picture("readme-failed")
     }
+
+    @Test
+    fun byContent() = with(hands) {
+        for ((i, taken) in listOf("2026:07:14 09:12:40", "2026:07:14 09:12:58", "2026:07:15 21:47:03").withIndex()) photo(File(app.main, "Holiday/IMG_20${31 + i}.jpg"), taken)
+        rule.runOnUiThread { app.lookAgain() }
+        tap("Holiday")
+        select("IMG_2031.jpg")
+        select("IMG_2032.jpg")
+        select("IMG_2033.jpg")
+        menu("Rename")
+        tap("By content")
+        waitForText("2026-07-15 21.47.03.jpg")
+        picture("readme-names")
+    }
 }

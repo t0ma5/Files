@@ -76,6 +76,9 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import android.graphics.Bitmap
+import androidx.exifinterface.media.ExifInterface
 
 private const val DAY = 24 * 3600_000L
 
@@ -949,5 +952,200 @@ class EngineTest {
         assertEquals(setOf("/storage/emulated/0/DCIM"), settings.stars)
         for (bad in listOf("", "[]", "{}", "{\"hidden\": 3}")) settings.import(bad)
         assertTrue(settings.hidden)
+    }
+
+    // Another app gives a file, and the user saves it to the place where it already is. At Material Files that deleted it (issue 1664).
+    @Test
+    fun savedOverItself() = runBlocking {
+        class Given : Place by phone {
+            override val id = "given"
+            override fun item(path: String) = phone.item(path)?.copy(place = this, size = -1, changed = -1)
+        }
+
+        class NoBin : Place by phone {
+            override fun hasBin(path: String) = false
+            override fun item(path: String) = phone.item(path)?.copy(place = this)
+        }
+
+        var number = 0
+        for (target in listOf(phone, NoBin())) for (check in listOf(false, true)) for (clash in Clash.entries) {
+            val file = inside.with("self${number++}/letter.txt", "the only copy")
+            val folder = file.parentFile!!
+            val given = Given()
+            val work = Transfer(bin, false, answer(clash), check)
+            work.run(listOf(given.item(file.path)!!), target, folder.path)
+            if (check) work.checkAll()
+            work.close()
+            val what = "$clash, check $check, ${target.hasBin(file.path)}"
+            assertTrue(what, work.failed.isEmpty())
+            assertEquals(what, "the only copy", file.readText())
+            assertEquals(what, if (clash == Clash.KEEP_BOTH) 2 else 1, folder.list()!!.size)
+            for (one in folder.listFiles()!!) assertEquals(what, "the only copy", one.readText())
+            if (work.canUndo) {
+                assertEquals(0, undo(work.steps, bin))
+                assertEquals(what, listOf("letter.txt=the only copy"), tree(folder))
+            }
+        }
+    }
+
+    // The same, and it breaks in the middle
+    @Test
+    fun savedOverItselfAndBroken() = runBlocking {
+        class Given : Place by phone {
+            override val id = "given"
+            override fun item(path: String) = phone.item(path)?.copy(place = this, size = -1, changed = -1)
+            override fun read(path: String) = object : java.io.InputStream() {
+                private var count = 0
+                override fun read() = if (count++ < 5) 'x'.code else throw IOException("broken")
+            }
+        }
+
+        val file = inside.with("self/letter.txt", "the only copy")
+        val work = Transfer(bin, false, answer(Clash.REPLACE))
+        work.run(listOf(Given().item(file.path)!!), phone, file.parent!!)
+        work.close()
+        assertEquals(1, work.failed.size)
+        assertEquals(listOf("letter.txt=the only copy"), tree(file.parentFile!!))
+    }
+
+    // What the app remembers about folders
+
+    private fun settings() = Settings(ApplicationProvider.getApplicationContext<Application>())
+
+    @Test
+    fun settingsFollowAFolder() {
+        val settings = settings()
+        fun where(path: String) = Where("phone", path)
+        settings.stars = setOf("/s/a", "/s/a/b", "/s/ab")
+        settings.startFolder = "/s/a/b"
+        settings.lastFolders = "/s/x\n/s/a"
+        settings.sortBy("phone:/s/a", Sort.NEWEST, isOwn = true)
+        settings.sortBy("phone:/s/new", Sort.LARGEST, isOwn = true)
+        settings.keepPage("phone:/s/a/b/book.pdf", 7)
+        settings.saveBackup(BackupPair(where("/s/a"), Where("saf:content://x:1", "copy"), 5, true))
+        settings.open = files.app.data.textOf(files.app.data.OpenFolders(listOf(where("/s/a/b"), where("/s/ab")), 1))
+        settings.follow(listOf(files.app.data.Move(where("/s/a"), where("/s/new"))))
+        assertEquals(setOf("/s/new", "/s/new/b", "/s/ab"), settings.stars)
+        assertEquals("/s/new/b", settings.startFolder)
+        assertEquals("/s/x\n/s/new", settings.lastFolders)
+        // Of what was there before nothing is left
+        assertEquals(Sort.NEWEST, settings.sortingOf("phone:/s/new"))
+        assertEquals(1, settings.sorts.size)
+        assertEquals(7, settings.pageOf("phone:/s/new/b/book.pdf"))
+        assertEquals(0, settings.pageOf("phone:/s/a/b/book.pdf"))
+        assertEquals("/s/new", settings.backups.single().from.path)
+        assertEquals(5L, settings.backups.single().last)
+        assertEquals(listOf("/s/new/b", "/s/ab"), files.app.data.openIn(settings.open)!!.folders.map { it.path })
+        // The other side of a backup, in a place with ":" in its name
+        settings.follow(listOf(files.app.data.Move(Where("saf:content://x:1", "copy"), Where("saf:content://x:1", "copy 2"))))
+        assertEquals("copy 2", settings.backups.single().to.path)
+        // Two change their names with each other
+        settings.stars = setOf("/s/one")
+        settings.follow(listOf("/s/one" to "/s/t", "/s/two" to "/s/one", "/s/t" to "/s/two").map { (from, to) -> files.app.data.Move(where(from), where(to)) })
+        assertEquals(setOf("/s/two"), settings.stars)
+    }
+
+    @Test
+    fun movedFoldersAreTold() {
+        inside.with("a/deep/book.pdf")
+        inside.with("a/one.txt")
+        val settings = settings()
+        val before = setOf(File(inside, "a").path, File(inside, "a/deep").path)
+        settings.stars = before
+        // On the same storage
+        File(inside, "to").mkdirs()
+        val moved = transfer(true, listOf(File(inside, "a")), File(inside, "to"))
+        settings.follow(moved.moves)
+        assertEquals(setOf(File(inside, "to/a").path, File(inside, "to/a/deep").path), settings.stars)
+        val back = ArrayList<files.app.data.Move>()
+        assertEquals(0, undo(moved.steps, bin) { back += it })
+        settings.follow(back)
+        assertEquals(before, settings.stars)
+        // To the card, which is copying and deleting
+        settings.keepPage("phone:" + File(inside, "a/deep/book.pdf").path, 4)
+        settings.follow(transfer(true, listOf(File(inside, "a")), card).moves)
+        assertEquals(setOf(File(card, "a").path, File(card, "a/deep").path), settings.stars)
+        assertEquals(4, settings.pageOf("phone:" + File(card, "a/deep/book.pdf").path))
+        // Into one that is there already
+        inside.with("a/two.txt")
+        settings.stars = setOf(File(inside, "a").path)
+        settings.follow(transfer(true, listOf(File(inside, "a")), card).moves)
+        assertEquals(setOf(File(card, "a").path), settings.stars)
+        // Copying is no move
+        settings.stars = setOf(File(card, "a").path)
+        settings.follow(transfer(false, listOf(File(card, "a")), inside).moves)
+        assertEquals(setOf(File(card, "a").path), settings.stars)
+    }
+
+    // Names by content
+
+    @Test
+    fun namesByContent() {
+        val all = listOf("IMG_1.jpg", "IMG_2.jpg", "2026-07-14 15.30.12 (2).jpg", "song.mp3", "notes.txt", "evil.mp3").map { item(inside.with(it)) }
+        val known = mapOf(0 to "2026-07-14 15.30.12", 1 to "2026-07-14 15.30.12", 2 to "2026-07-14 15.30.12", 3 to "AC/DC - What: a song?", 5 to "../../x").map { (i, name) -> all[i].key to name }.toMap()
+        assertEquals(
+            listOf("2026-07-14 15.30.12 (3).jpg", "2026-07-14 15.30.12 (4).jpg", "2026-07-14 15.30.12 (2).jpg", "AC_DC - What_ a song_.mp3", "notes.txt", "_.._x.mp3"),
+            newNames(all, NewNames.ByContent(known, listOf("2026-07-14 15.30.12.JPG"))),
+        )
+        assertNull(files.app.data.cleanName(" ... ", ".mp3"))
+        assertTrue(files.app.data.cleanName("ä".repeat(400), ".mp3")!!.let { it.toByteArray().size <= 255 && it.endsWith(".mp3") })
+        assertEquals("2026-07-14T15:30:12", files.app.data.exifTimeOf("2026:07:14 15:30:12").toString())
+        for (bad in listOf(null, "", "0000:00:00 00:00:00", "2026:13:14 15:30:12", "    :  :     :  :  ")) assertNull(files.app.data.exifTimeOf(bad))
+        val helsinki = java.time.ZoneId.of("Europe/Helsinki")
+        assertEquals("2026-07-14T15:30:12", files.app.data.filmTimeOf("20260714T123012.000Z", helsinki).toString())
+        for (bad in listOf(null, "2026", "19040101T000000.000Z", "20261399T123012.000Z")) assertNull(files.app.data.filmTimeOf(bad, helsinki))
+    }
+
+    // Photos without a location
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun photosLoseTheirLocation() {
+        for ((ending, format) in listOf("jpg" to Bitmap.CompressFormat.JPEG, "png" to Bitmap.CompressFormat.PNG, "webp" to Bitmap.CompressFormat.WEBP_LOSSY)) {
+            val file = photo(File(inside, "photo.$ending"), "2026:07:14 15:30:12", format)
+            assertNotNull(ending, ExifInterface(file).latLong)
+            assertTrue(ending, "secret" in file.readText(Charsets.ISO_8859_1))
+            // A comment, and a film behind the photo with a location of its own
+            if (ending == "jpg") file.writeBytes(file.readBytes().let { it.copyOf(2) + byteArrayOf(-1, 0xFE.toByte(), 0, 8) + "secret".toByteArray() + it.drop(2) } + "secret film".toByteArray())
+            if (ending == "png") file.appendText("secret film")
+            val before = file.readBytes()
+            val to = File(inside, "clean.$ending")
+            files.app.data.copyWithoutLocation(item(file), to)
+            assertArrayEquals(ending, before, file.readBytes())
+            val exif = ExifInterface(to)
+            assertNull(ending, exif.latLong)
+            assertEquals(ending, "2026:07:14 15:30:12", exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL))
+            assertEquals(ending, 6, exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, 0))
+            assertFalse(ending, "secret" in to.readText(Charsets.ISO_8859_1))
+            val one = android.graphics.BitmapFactory.decodeFile(file.path)
+            val other = android.graphics.BitmapFactory.decodeFile(to.path)
+            assertEquals(ending, one.width to one.height, other.width to other.height)
+            assertEquals(ending, one.getPixel(40, 30), other.getPixel(40, 30))
+        }
+        fun trouble(name: String, bytes: ByteArray) = try {
+            files.app.data.copyWithoutLocation(item(File(inside, name).apply { writeBytes(bytes) }), File(inside, "never"))
+            0
+        } catch (e: Trouble) {
+            e.text
+        }
+        assertEquals(R.string.location_stays, trouble("a.gif", "GIF89a and more".toByteArray()))
+        assertEquals(R.string.location_stays, trouble("a.heic", "    ftypheic and more".toByteArray()))
+        // What it really is counts, not its name
+        assertEquals(R.string.location_stays, trouble("b.jpg", "    ftypheic and more".toByteArray()))
+        assertEquals(R.string.cant_show, trouble("c.jpg", byteArrayOf(-1, 0xD8.toByte(), -1)))
+        assertEquals(R.string.cant_show, trouble("empty.jpg", ByteArray(0)))
+    }
+
+    @Test
+    fun sharedTextBecomesAFile() = runBlocking {
+        fun name(title: String?, text: String) = files.app.ui.GivenText(title, text.toByteArray(), text).list("").single().name
+        assertEquals("Shopping.txt", name("Shopping", "milk"))
+        assertEquals("milk and bread.txt", name(null, "\n  milk and bread\neggs"))
+        assertEquals("https___example.org_a.txt", name(" ", "https://example.org/a"))
+        assertEquals("This is a long sentence that goes on.txt", name(null, "This is a long sentence that goes on and on without an end"))
+        assertEquals("text.txt", name(null, "..."))
+        val given = files.app.ui.GivenText(null, "äö".toByteArray(), "äö")
+        Transfer(bin, false, never).run(given.list(""), phone, inside.path)
+        assertEquals(listOf("äö.txt=äö"), tree(inside))
     }
 }

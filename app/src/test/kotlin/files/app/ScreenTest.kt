@@ -16,6 +16,9 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import kotlinx.coroutines.runBlocking
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.longClick
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -684,5 +687,111 @@ class ToolScreenTest : Screens() {
         rule.runOnUiThread { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(rule.activity, Intent().putExtra(EXTRA_FOLDER, File(main, "Documents").path)) }
         waitForText("letter.txt")
         assertTrue(rule.onAllNodes(hasText("letter.txt")).fetchSemanticsNodes().size == 1)
+    }
+
+    @Test
+    fun renamedFolderKeepsEverything() = with(hands) {
+        val old = File(main, "Documents").path
+        val new = File(main, "Papers").path
+        rule.runOnUiThread {
+            app.settings.stars = setOf(old)
+            app.settings.keepPage("phone:$old/a.pdf", 4)
+        }
+        waitForText("Download")
+        rule.onAllNodes(hasText("Documents") and hasClickAction())[1].performTouchInput { longClick() }
+        menu("Rename")
+        type("Name", "Papers")
+        tap("Rename")
+        waitForText("Renamed")
+        waitFor("the star") { app.settings.stars == setOf(new) }
+        assertEquals(4, app.settings.pageOf("phone:$new/a.pdf"))
+        tap("Undo")
+        waitFor("the old star") { app.settings.stars == setOf(old) }
+        assertEquals(4, app.settings.pageOf("phone:$old/a.pdf"))
+    }
+
+    @Test
+    fun namesByContent() = with(hands) {
+        photo(File(main, "Trip/IMG_1.jpg"), "2026:07:14 15:30:12")
+        photo(File(main, "Trip/IMG_2.jpg"), "2026:07:14 15:30:12")
+        main.with("Trip/other.jpg", "nothing")
+        rule.runOnUiThread { app.lookAgain() }
+        tap("Trip")
+        select("IMG_1.jpg")
+        select("IMG_2.jpg")
+        select("other.jpg")
+        menu("Rename")
+        tap("By content")
+        waitForText("2026-07-14 15.30.12 (2).jpg")
+        waitForText("1 file says nothing about itself and keeps its name.")
+        picture("names-by-content")
+        press("Rename")
+        waitForText("2 renamed")
+        assertEquals(setOf("2026-07-14 15.30.12.jpg", "2026-07-14 15.30.12 (2).jpg", "other.jpg"), File(main, "Trip").list()!!.toSet())
+        press("Cancel".takeIf { sees("1 selected") } ?: "Back")
+    }
+
+    @Test
+    fun detailsOfAPhoto() = with(hands) {
+        photo(File(main, "Trip/IMG_1.jpg"), "2026:07:14 15:30:12")
+        rule.runOnUiThread { app.lookAgain() }
+        tap("Trip")
+        select("IMG_1.jpg")
+        menu("Details")
+        waitForText("14 Jul 2026 · 15:30")
+        waitForText("Camera 7")
+        waitForText("60.16990, 24.93840")
+        picture("details-photo")
+    }
+
+    @Test
+    fun openAsText() = with(hands) {
+        main.with("Documents/data.xyz", "plain words")
+        tap("Documents")
+        select("data.xyz")
+        menu("Open as text")
+        waitForText("plain words", part = true)
+    }
+
+    @Test
+    fun filmsAndMusicOfTheLockedFolder() = with(hands) {
+        val password = "correct horse"
+        app.locked.make(password)
+        runBlocking { for (name in listOf("film.mp4", "a.mp3", "b.mp3", "broken.mp4")) app.locked.add(app.phone.item(main.with("Secret/$name").path)!!) }
+        paint(File(main, "Secret/red.png"), 60, 40, 0xFFCC2222.toInt())
+        runBlocking { app.locked.add(app.phone.item(File(main, "Secret/red.png").path)!!) }
+        app.locked.refresh()
+        TestPlayer.closed.clear()
+        rule.runOnUiThread { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(rule.activity, Intent().putExtra(EXTRA_PAGE, PAGE_LOCKED)) }
+        waitForText("film.mp4")
+        val place = files.app.data.LockedPlace(app.locked)
+        val red = place.list("").first { it.name == "red.png" }
+        waitFor("a small picture") { app.thumbs.ready(red) != null }
+        picture("locked-files")
+        tap("a.mp3")
+        waitForLabel("Pause")
+        waitForText("1 of 2")
+        waitForText("3:20")
+        picture("music")
+        press("Next")
+        waitForText("2 of 2")
+        assertEquals(listOf("a.mp3"), TestPlayer.closed)
+        press("Pause")
+        waitForLabel("Play")
+        press("Back")
+        tap("film.mp4")
+        press("Pause")
+        waitForText("1 of 2")
+        picture("film")
+        back()
+        tap("broken.mp4")
+        waitForText("Android can’t play this file")
+        back()
+        tap("film.mp4")
+        press("Pause")
+        rule.runOnUiThread { app.lock() }
+        waitForText("Password")
+        assertEquals("film.mp4", TestPlayer.closed.last())
+        assertEquals(null, app.thumbs.ready(red))
     }
 }

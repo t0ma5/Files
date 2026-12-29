@@ -167,9 +167,10 @@ private fun Inside(shell: Shell) {
     // Folders are only a part of what is known about each file. For the list they look like normal ones. Their own path is never used.
     val below = remember(files, at) { files.filter { at.isEmpty() || it.folder == at || it.folder.startsWith(base) } }
     val folders = remember(below) { below.filter { it.folder != at }.groupBy { it.folder.removePrefix(base).substringBefore('/') }.toSortedMap { a, b -> compareNames(simple(a), simple(b)).let { if (it == 0) a.compareTo(b) else it } } }
-    val items = remember(below) { below.filter { it.folder == at }.associateBy { "locked/" + it.id } }
+    val items = remember(below) { below.filter { it.folder == at }.associateBy { it.id } }
+    val place = remember(locked) { LockedPlace(locked) }
     val rows = folders.map { (name, inside) -> Shown.One(Item(app.phone, "locked folder/$name", name, true, -1, -1), shell.count(R.plurals.files, inside.size)) } +
-        items.map { (path, file) -> Shown.One(Item(app.phone, path, file.name, false, file.size, file.changed)) }
+        items.values.map { Shown.One(place.itemOf(it)) }
     val picked = rows.filter { it.item.key in chosen }.flatMap { if (it.item.isFolder) folders[it.item.name].orEmpty() else listOf(items.getValue(it.item.path)) }
     // The last file of a folder went out
     LaunchedEffect(below) { if (below.isEmpty()) at = "" }
@@ -222,8 +223,7 @@ private fun Inside(shell: Shell) {
                     at = base + item.name
                     return@FileList
                 }
-                val place = LockedPlace(locked)
-                shell.openLocked(place.itemOf(items.getValue(item.path)), items.values.map(place::itemOf))
+                shell.openLocked(item, items.values.map(place::itemOf))
             }
         }
     }

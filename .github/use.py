@@ -170,7 +170,7 @@ def use():
     shell("echo 'Dear Anna' > /sdcard/Documents/letter.txt")
     shell("echo 'secret' > /sdcard/Documents/diary.txt")
     shell("screencap -p /sdcard/Documents/picture.png")
-    for name in ("new.rar", "a.tar.xz"):
+    for name in ("new.rar", "a.tar.xz", "photo.jpg"):
         adb("push", str(samples / name), f"/sdcard/Documents/{name}")
     adb("push", str(apk), "/sdcard/Download/own.apk")
     made = pathlib.Path(tempfile.mkdtemp())
@@ -298,11 +298,48 @@ def use():
     find("1 locked away")
     time.sleep(4)
 
+    print("== Text from another app", flush=True)
+    shell(f"am start -W -n {APP}/.OutsideActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'Hello from the web'")
+    tap("Save here")
+    time.sleep(3)
+    if shell("cat '/sdcard/Hello from the web.txt'").strip() != "Hello from the web":
+        raise SystemExit("The shared text is not saved")
+
     print("== Shortcuts", flush=True)
     shell(f"am start -W -n {APP}/.MainActivity --es page recent")
     find("letter.txt")
     if "page:search" not in shell(f"dumpsys shortcut {APP}"):
         raise SystemExit("No shortcuts")
+
+    print("== Details, and a photo without its location", flush=True)
+    tap("Folders")
+    tap("Download", scroll=True)
+    hold("own.apk")
+    tap("Menu")
+    tap("Details")
+    find("The same version")
+    find("Fingerprint of the maker (SHA-256)", scroll=True)
+    back()
+    back()
+    back()
+    tap("Documents", scroll=True)
+    hold("photo.jpg")
+    tap("Menu")
+    tap("Share without location")
+    time.sleep(4)
+    copies = shell(f"find /sdcard/Android/data/{APP}/cache/opened -name photo.jpg").split()
+    if len(copies) != 1:
+        raise SystemExit(f"No copy without location: {copies}")
+    folder = pathlib.Path(tempfile.mkdtemp())
+    adb("pull", copies[0], str(folder / "photo.jpg"))
+    # The tag for the directory with the location, as both kinds of numbers write it
+    clean = (folder / "photo.jpg").read_bytes()
+    if clean[:2] != b"\xff\xd8" or b"Camera 7" not in clean or b"\x88\x25" in clean[:2000] or b"\x25\x88" in clean[:2000]:
+        raise SystemExit("The copy is not what it should be")
+    back()
+    back()
+    back()
+    start()
 
     print("== App in parts", flush=True)
     tap("Folders")
@@ -356,6 +393,30 @@ def use():
     # The name is on the row above too, so count: once as the title, once as the picture
     if sum("secret.png" in words(node) for node in screen()) < 2:
         raise SystemExit("The locked picture is not drawn")
+    back()
+    back()
+
+    print("== Locked film", flush=True)
+    shell("screenrecord --time-limit 3 --size 480x800 /sdcard/Read/secret.mp4")
+    hold("secret.mp4")
+    tap("Menu")
+    tap("Lock away")
+    time.sleep(2)
+    unlock()
+    enter_or_press("Lock away")
+    find("1 locked away")
+    shell(f"am start -W -n {APP}/.MainActivity --es page locked")
+    time.sleep(2)
+    unlock()
+    tap("secret.mp4")
+    find("0:0", part=True)
+    for word in ("Play", "Pause"):
+        if any(word.lower() in words(node) for node in screen()):
+            break
+    else:
+        raise SystemExit("The film has no buttons")
+    if any("can’t play" in one for node in screen() for one in words(node)):
+        raise SystemExit("The film doesn't play")
     back()
     back()
 

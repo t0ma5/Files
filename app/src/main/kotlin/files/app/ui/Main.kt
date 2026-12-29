@@ -77,6 +77,7 @@ import files.app.data.dayText
 import files.app.data.hidesArchive
 import files.app.data.isArchive
 import files.app.data.isClosed
+import files.app.data.isText
 import files.app.data.kindOf
 import files.app.data.quietly
 import files.app.data.recent
@@ -117,6 +118,7 @@ private fun PageOf(shell: Shell, page: Page) = when (page) {
     is Page.Text -> TextPage(shell, page.item, page.words, shell::closePage)
     is Page.Pdf -> PdfPage(shell, page.item, shell::closePage)
     is Page.Pictures -> PicturesPage(shell, page.items, page.at, shell::closePage)
+    is Page.Play -> PlayPage(shell, page.items, page.at, shell::closePage)
     is Page.Details -> DetailsPage(shell, page.items)
     is Page.Choose -> ChoosePage(shell, stringResource(page.title), stringResource(page.action), page.start, shell::closePage, page.onChoose)
     is Page.NewNamesOf -> NewNamesPage(shell, page.items)
@@ -459,6 +461,8 @@ private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, pane:
                 } else null,
                 if (chosen.isEmpty() || inArchive) null else Choice(R.string.rename) { if (one != null) shell.ask = Ask.Rename(one) else shell.show(Page.NewNamesOf(chosen)) },
                 if (one != null && !one.isFolder && !inArchive) Choice(R.string.open_with) { shell.openWith(one, choose = true) } else null,
+                if (one != null && !one.isFolder && !isText(one.name)) Choice(R.string.open_as_text) { shell.openAsText(one) } else null,
+                if (chosen.isNotEmpty() && !inArchive && chosen.all { !it.isFolder && kindOf(it.name) == Kind.PICTURE }) Choice(R.string.share_without_location) { shell.share(chosen, withoutLocation = true) } else null,
                 if (chosen.isNotEmpty() && !inArchive && chosen.all { !it.isFolder && isArchive(it.name) }) Choice(R.string.extract) {
                     onClear()
                     shell.show(Page.Choose(R.string.extract_to, R.string.extract_here, pane.here) { to ->

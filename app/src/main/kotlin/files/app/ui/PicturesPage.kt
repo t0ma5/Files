@@ -132,7 +132,7 @@ private fun OnePicture(shell: Shell, drawer: Drawer, item: Item, isInFront: Bool
     var error by remember { mutableStateOf<Exception?>(null) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var middle by remember { mutableStateOf(Offset.Zero) }
-    WhenLocked(shell, item) {
+    WhenLocked(shell.app, item) {
         drawer.close()
         picture = null
     }

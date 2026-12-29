@@ -95,12 +95,43 @@ class GivenPlace(private val resolver: ContentResolver, uris: List<Uri>) : Place
     override fun setTime(path: String, time: Long): Unit = never()
 }
 
+// A piece of text, such as a selected part of a web page. It becomes a file.
+class GivenText(title: String?, private val text: ByteArray, whole: String) : Place {
+    override val id = "text"
+    private val item: Item
+
+    init {
+        // Its title, or the beginning of the text
+        val words = listOf(title.orEmpty(), whole).firstNotNullOfOrNull { given -> given.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } }.orEmpty()
+        val short = if (words.length <= 40) words else words.take(40).substringBeforeLast(' ').ifEmpty { words.take(40) }
+        val name = files.app.data.cleanName(short, ".txt") ?: "text.txt"
+        item = Item(this, name, name, false, text.size.toLong(), -1)
+    }
+
+    override fun canChange(path: String) = false
+    override fun list(path: String) = listOf(item)
+    override fun item(path: String) = item.takeIf { it.path == path }
+    override fun read(path: String): InputStream = text.inputStream()
+    private fun never(): Nothing = throw Trouble(R.string.read_only)
+    override fun write(path: String, sync: Boolean): OutputStream = never()
+    override fun makeFolder(path: String): Unit = never()
+    override fun rename(from: String, to: String): Unit = never()
+    override fun remove(path: String): Unit = never()
+    override fun setTime(path: String, time: Long): Unit = never()
+}
+
+private fun givenText(intent: Intent): GivenText? {
+    val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() } ?: return null
+    val title = (intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT) ?: intent.getCharSequenceExtra(Intent.EXTRA_TITLE))?.toString()
+    return GivenText(title, text.toByteArray(), text)
+}
+
 // The second entry in the share menu, an alias in the manifest
 private const val LOCK_AWAY = "files.app.LockAwayActivity"
 
 private sealed interface Wish {
-    class Save(val place: GivenPlace) : Wish
-    class Lock(val place: GivenPlace) : Wish
+    class Save(val items: List<Item>) : Wish
+    class Lock(val items: List<Item>) : Wish
     class View(val place: GivenPlace) : Wish
     class Pick(val many: Boolean, val type: String) : Wish
     data object Nothing : Wish
@@ -113,7 +144,11 @@ private fun wishOf(app: FilesApp, intent: Intent): Wish {
         listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
     }
     return when (intent.action) {
-        Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> GivenPlace(app.contentResolver, streams()).let { if (it.first() == null) Wish.Nothing else if (intent.component?.className == LOCK_AWAY) Wish.Lock(it) else Wish.Save(it) }
+        Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
+            // With a file, the text is only a word about it
+            val items = GivenPlace(app.contentResolver, streams()).items().ifEmpty { givenText(intent)?.list("").orEmpty() }
+            if (items.isEmpty()) Wish.Nothing else if (intent.component?.className == LOCK_AWAY) Wish.Lock(items) else Wish.Save(items)
+        }
         Intent.ACTION_VIEW -> GivenPlace(app.contentResolver, listOfNotNull(intent.data)).let { if (it.first() == null) Wish.Nothing else Wish.View(it) }
         Intent.ACTION_GET_CONTENT -> Wish.Pick(intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false), intent.type ?: "*/*")
         else -> Wish.Nothing
@@ -138,11 +173,11 @@ fun OutsideScreens(app: FilesApp, activity: OutsideActivity, intent: Intent) {
             Wish.Nothing -> FailedPage(stringResource(R.string.nothing_given), Action(stringResource(R.string.close), onClick = activity::finish))
             is Wish.View -> View(shell, now.place, intent.type == "application/pdf", activity)
             is Wish.Save -> if (!app.hasAccess) AskAccess(shell) else ChoosePage(shell, stringResource(R.string.save_to), stringResource(R.string.save_here), null, activity::finish) { to ->
-                shell.transfer(now.place.items(), false, to)
+                shell.transfer(now.items, false, to)
                 // The permission to read these files ends with this window, so it stays until they are copied
                 activity.finishAfterJobs()
             }
-            is Wish.Lock -> if (!app.hasAccess) AskAccess(shell) else LockGiven(shell, remember(now) { now.place.items() }, activity::finish, activity::finishAfterJobs)
+            is Wish.Lock -> if (!app.hasAccess) AskAccess(shell) else LockGiven(shell, now.items, activity::finish, activity::finishAfterJobs)
             is Wish.Pick -> if (!app.hasAccess) AskAccess(shell) else Pick(shell, now, activity)
         }
     }

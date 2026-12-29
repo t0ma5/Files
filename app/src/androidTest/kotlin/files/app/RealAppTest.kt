@@ -170,6 +170,13 @@ class RealAppTest {
             assertEquals(android.graphics.Color.GREEN, drawer.page(0, 200, 300).getPixel(100, 100))
             // Or it would keep the folder open
             assertEquals(0, locked.reading.get())
+            // Small pictures for the list
+            val small = files.app.data.LockedPlace(locked).list("")
+            for ((name, color) in listOf("red.png" to android.graphics.Color.RED, "drawn.pdf" to android.graphics.Color.GREEN)) {
+                val item = small.first { it.name == name }
+                assertEquals(name, color, app.thumbs.load(item)!!.getPixel(40, 40))
+                assertTrue(app.thumbs.ready(item) != null)
+            }
             // Locked: what is open can't be read any more either
             val open = file("red.png")
             var isTold = false
@@ -177,6 +184,7 @@ class RealAppTest {
             instrumentation.runOnMainSync { app.lock() }
             end()
             assertTrue(isTold)
+            assertTrue(small.all { app.thumbs.ready(it) == null })
             assertFails("locked") { ParcelFileDescriptor.AutoCloseInputStream(open).use { it.read() } }
             locked.open("correct horse")
         } finally {
@@ -215,5 +223,135 @@ class RealAppTest {
         val back = locked.takeOut(locked.files.single(), folder.path)
         assertEquals(text, File(back).readText())
         assertFalse(back == file.path)
+    }
+
+    // Three seconds of a tone
+    private fun sound(name: String) = File(folder, name).also { file ->
+        val rate = 8_000
+        val data = java.nio.ByteBuffer.allocate(44 + rate * 3 * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        data.put("RIFF".toByteArray()).putInt(36 + rate * 3 * 2).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
+        data.put("data".toByteArray()).putInt(rate * 3 * 2)
+        for (i in 0 until rate * 3) data.putShort((Math.sin(i * 0.3) * 3_000).toInt().toShort())
+        file.writeBytes(data.array())
+    }
+
+    // Android's own player reads the encrypted file piece by piece
+    @Test
+    fun playsLockedFiles() = runBlocking {
+        val locked = app.locked
+        shell("screenrecord --time-limit 3 --size 480x800 ${folder.path}/film.mp4")
+        val film = File(folder, "film.mp4")
+        assertTrue("no film", film.length() > 0)
+        val made = !locked.exists()
+        var player: files.app.play.Player? = null
+        suspend fun open(name: String, isFilm: Boolean) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            files.app.play.Players.make(app, files.app.data.LockedPlace(locked).list("").first { it.name == name }, isFilm).also {
+                player = it
+                it.open()
+            }
+        }
+        try {
+            if (made) locked.make("correct horse") else locked.open("correct horse")
+            locked.add(app.phone.item(sound("tone.wav").path)!!)
+            locked.add(app.phone.item(film.path)!!)
+            locked.refresh()
+            val tone = open("tone.wav", false)
+            waitFor("the tone ${tone.error}") { tone.isReady }
+            var length = 0
+            instrumentation.runOnMainSync { length = tone.length }
+            assertTrue("$length", length in 2_900..3_100)
+            waitFor("playing") {
+                var at = 0
+                instrumentation.runOnMainSync { at = tone.at }
+                at > 500
+            }
+            waitFor("the end") { tone.isEnded }
+            instrumentation.runOnMainSync { tone.close() }
+            val moving = open("film.mp4", true)
+            waitFor("the film ${moving.error}") { moving.isReady && moving.size.width > 0 }
+            assertEquals(480 to 800, moving.size.width to moving.size.height)
+            assertTrue("a frame", app.thumbs.load(files.app.data.LockedPlace(locked).list("").first { it.name == "film.mp4" }) != null)
+        } finally {
+            instrumentation.runOnMainSync { player?.close() }
+            locked.files.filter { it.name in setOf("tone.wav", "film.mp4") }.forEach(locked::remove)
+            instrumentation.runOnMainSync { app.lock() }
+        }
+    }
+
+    // Android takes the location out of photos that belong to another app, unless a file manager reads them
+    @Test
+    fun photosKeepTheirLocation() = runBlocking {
+        val photo = instrumentation.context.assets.open("photo.jpg").use { it.readBytes() }
+        File(folder, "own.jpg").writeBytes(photo)
+        // By the shell, so it is not this app's own photo
+        shell("cp ${folder.path}/own.jpg ${folder.path}/foreign.jpg")
+        shell("content call --uri content://media --method scan_volume --arg external_primary")
+        val foreign = File(folder, "foreign.jpg")
+        org.junit.Assert.assertArrayEquals(photo, foreign.readBytes())
+        val item = app.phone.item(foreign.path)!!
+        val facts = files.app.data.insideOf(app, item).associate { it.name to it.value }
+        assertEquals("60.16990, 24.93840", facts[R.string.location])
+        assertEquals("14 Jul 2026 · 15:30", facts[R.string.taken])
+        assertEquals("2026-07-14 15.30.12", files.app.data.nameInside(item))
+        val to = File(folder, "to").apply { mkdirs() }
+        files.app.data.Transfer(app.bin, false, { throw AssertionError() }).run(listOf(item), app.phone, to.path)
+        org.junit.Assert.assertArrayEquals(photo, File(to, "foreign.jpg").readBytes())
+        // As another app gets it
+        val uri = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", foreign)
+        org.junit.Assert.assertArrayEquals(photo, app.contentResolver.openInputStream(uri)!!.use { it.readBytes() })
+        val clean = File(folder, "clean.jpg")
+        files.app.data.copyWithoutLocation(item, clean)
+        assertEquals(null, androidx.exifinterface.media.ExifInterface(clean).latLong)
+    }
+
+    // Material Files, issue 1664: "Save as" to the place where the file already is deleted it. Here with Android's own address of the file.
+    @Test
+    fun savedOverItself() = runBlocking {
+        val file = File(folder, "letter.txt")
+        shell("cp /system/etc/hosts ${file.path}")
+        shell("content call --uri content://media --method scan_volume --arg external_primary")
+        val text = file.readText()
+        assertTrue(text.isNotEmpty())
+        val table = android.provider.MediaStore.Files.getContentUri("external")
+        val id = app.contentResolver.query(table, arrayOf("_id"), "_data=?", arrayOf(file.path), null)!!.use {
+            assertTrue("Android's index doesn't know it", it.moveToFirst())
+            it.getLong(0)
+        }
+        val given = files.app.ui.GivenPlace(app.contentResolver, listOf(android.content.ContentUris.withAppendedId(table, id)))
+        assertEquals("letter.txt", given.items().single().name)
+        val work = files.app.data.Transfer(app.bin, false, { files.app.data.Answer(files.app.data.Clash.REPLACE, false) }, check = true)
+        work.run(given.items(), app.phone, folder.path)
+        work.checkAll()
+        work.close()
+        assertTrue(work.failed.isEmpty())
+        assertEquals(text, file.readText())
+        assertEquals(0, files.app.data.undo(work.steps, app.bin))
+        assertEquals(text, file.readText())
+    }
+
+    @Test
+    fun knowsAnApp() {
+        val file = File(folder, "own.apk")
+        File(app.packageCodePath).copyTo(file)
+        val facts = files.app.data.insideOf(app, app.phone.item(file.path)!!).associate { it.name to it.value }
+        assertEquals(app.packageName, facts[R.string.app_id])
+        assertEquals(app.getString(R.string.installed_same), facts[R.string.installed])
+        assertEquals(app.getString(R.string.maker_same), facts[R.string.maker])
+        assertTrue(facts.toString(), Regex("([0-9A-F]{2}:){31}[0-9A-F]{2}").matches(facts[R.string.fingerprint_of_app].orEmpty()))
+        assertTrue(facts[R.string.may_ask_for].orEmpty().isNotEmpty())
+    }
+
+    @Test
+    fun openFolderSeesNewFiles() {
+        File(folder, "old.txt").writeText("old")
+        val activity = instrumentation.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(EXTRA_FOLDER, folder.path))
+        try {
+            waitFor("old.txt") { rule.onAllNodes(hasText("old.txt")).fetchSemanticsNodes().isNotEmpty() }
+            Thread.sleep(1_000)
+            shell("cp /system/etc/hosts ${folder.path}/downloaded.txt")
+            waitFor("downloaded.txt") { rule.onAllNodes(hasText("downloaded.txt")).fetchSemanticsNodes().isNotEmpty() }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
     }
 }

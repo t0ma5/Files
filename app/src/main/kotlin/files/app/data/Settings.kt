@@ -12,6 +12,8 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
+private const val PHONE = "phone"
+
 // Kept on disk; the pages that read a value are drawn again when it changes
 class Settings(context: Context) {
     private val store = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -43,6 +45,26 @@ class Settings(context: Context) {
 
     fun forgetPages(file: String) {
         pages = LastPages(pages).without(file)
+    }
+
+    // Folders and PDFs have a new name or place: what is remembered about them goes along
+    fun follow(moves: List<Move>) {
+        if (moves.isEmpty()) return
+        fun pathOf(old: String) = moves.placeOf(Where(PHONE, old)).let { if (it.place == PHONE) it.path else old }
+        fun <T> change(before: T, after: T, set: (T) -> Unit) {
+            if (before != after) set(after)
+        }
+        change(stars, stars.mapTo(HashSet()) { pathOf(it) }) { stars = it }
+        change(startFolder, pathOf(startFolder)) { startFolder = it }
+        change(lastFolders, lastFolders.lines().map { pathOf(it) }.distinct().joinToString("\n")) { lastFolders = it }
+        if (pages.isNotEmpty()) change(pages, LastPages(pages).moved(moves)) { pages = it }
+        openIn(open)?.let { now -> change(open, textOf(OpenFolders(now.folders.map(moves::placeOf), now.active))) { open = it } }
+        // What was moved counts, not what was there before under that name
+        val (moved, same) = sorts.map { it to it.substringBefore('|') + "|" + moves.keyOf(it.substringAfter('|')) }.partition { (old, new) -> old != new }
+        val taken = moved.mapTo(HashSet()) { (_, new) -> new.substringAfter('|') }
+        if (moved.isNotEmpty()) sorts = (moved.map { it.second } + same.map { it.second }.filter { it.substringAfter('|') !in taken }).toSet()
+        val pairs = backups
+        if (pairs.isNotEmpty()) change(backupText, textOf(pairs.map { BackupPair(moves.placeOf(it.from), moves.placeOf(it.to), it.last, it.check) }.distinctBy { it.key })) { backupText = it }
     }
 
     // The last three folders something went to, one in each line

@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import files.app.FilesApp
 import files.app.R
 import files.app.data.ArchivePlace
 import files.app.data.Item
@@ -100,7 +101,7 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val drawer = remember(item) { Drawers.make(app) }
     DisposableEffect(drawer) { onDispose { drawer.close() } }
-    WhenLocked(shell, item) { drawer.close() }
+    WhenLocked(shell.app, item) { drawer.close() }
     val isKept = item.place is PhonePlace || item.place is SafPlace
     val view = remember(item) { PdfView(LazyListState(if (isKept) app.settings.pageOf(item.key) else 0)) }
     val sizes = remember(item) { mutableStateMapOf<Int, IntSize>() }
@@ -214,7 +215,7 @@ private fun heightOf(size: IntSize, width: Int) = (width.toLong() * size.height 
 private fun OnePage(shell: Shell, item: Item, view: PdfView, drawer: Drawer, page: Int, count: Int, width: Int, height: Int) {
     var picture by remember { mutableStateOf<ImageBitmap?>(null) }
     var isBroken by remember { mutableStateOf(false) }
-    WhenLocked(shell, item) { picture = null }
+    WhenLocked(shell.app, item) { picture = null }
     val zoom = view.zoom
     LaunchedEffect(drawer, page, width, height, zoom) {
         // While two fingers move, the picture that is there is only stretched
@@ -241,10 +242,10 @@ private fun OnePage(shell: Shell, item: Item, view: PdfView, drawer: Drawer, pag
 
 // Locked in the background: the page itself only goes when somebody comes back, but what it shows must go now
 @Composable
-fun WhenLocked(shell: Shell, item: Item?, onLocked: () -> Unit) {
+fun WhenLocked(app: FilesApp, item: Item?, onLocked: () -> Unit) {
     if (item?.place is LockedPlace) {
         DisposableEffect(item) {
-            val end = shell.app.locked.whenClosed(onLocked)
+            val end = app.locked.whenClosed(onLocked)
             onDispose { end() }
         }
     }

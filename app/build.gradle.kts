@@ -100,6 +100,7 @@ dependencies {
     implementation(libs.androidx.core)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.exif)
     implementation(libs.androidx.lifecycle.compose)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.libarchive)

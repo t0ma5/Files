@@ -3,8 +3,6 @@ package files.app.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.graphics.ImageDecoder
-import android.media.MediaMetadataRetriever
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -58,6 +56,10 @@ import files.app.data.largest
 import files.app.data.lengthText
 import files.app.data.newNames
 import files.app.data.problemWithAll
+import files.app.data.Known
+import files.app.data.hasNameInside
+import files.app.data.insideOf
+import files.app.data.nameInside
 import files.app.data.scan
 import files.app.data.sizeText
 import files.app.data.walk
@@ -65,6 +67,7 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -101,7 +104,7 @@ fun DetailsPage(shell: Shell, items: List<Item>) {
         }
         isCounting = false
     }
-    val more by produceState(emptyList<Pair<Int, String>>(), one) { value = if (one != null && one.place is PhonePlace && !one.isFolder) withContext(Dispatchers.IO) { insideOf(one) } else emptyList() }
+    val more by produceState(emptyList<Known>(), one) { value = if (one != null && one.place is PhonePlace && !one.isFolder) withContext(Dispatchers.IO) { insideOf(app, one) } else emptyList() }
     ToolScreen(stringResource(R.string.details), shell::closePage) {
         Column(Modifier.page().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 32.dp)) {
             SelectionContainer {
@@ -115,49 +118,12 @@ fun DetailsPage(shell: Shell, items: List<Item>) {
                     Fact(stringResource(R.string.size), exact + dots)
                     if (one == null || one.isFolder) Fact(stringResource(R.string.contents), pluralStringResource(R.plurals.files, files, files) + dots)
                     if (one != null && one.changed > 0) Fact(stringResource(R.string.changed), exactTime(one.changed))
-                    for ((name, value) in more) Fact(stringResource(name), value)
+                    for (known in more) Fact(stringResource(known.name), known.value, known.isCode)
                 }
             }
             if (one != null && !one.isFolder) Checksums(shell, one)
         }
     }
-}
-
-// What is known about a picture, a video or a song
-private fun insideOf(item: Item): List<Pair<Int, String>> {
-    val file = File(item.path)
-    val found = ArrayList<Pair<Int, String>>()
-    try {
-        when (kindOf(item.name)) {
-            Kind.PICTURE -> {
-                // Stops as soon as the size is known, nothing is drawn
-                class Enough : RuntimeException()
-                try {
-                    ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) { _, info, _ ->
-                        found += R.string.measures to "${info.size.width} × ${info.size.height}"
-                        throw Enough()
-                    }
-                } catch (_: Enough) {
-                }
-            }
-            Kind.VIDEO, Kind.MUSIC -> MediaMetadataRetriever().use { media ->
-                media.setDataSource(file.path)
-                fun get(key: Int) = media.extractMetadata(key)?.takeIf { it.isNotBlank() }
-                val width = get(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-                val height = get(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-                if (width != null && height != null) found += R.string.measures to "$width × $height"
-                get(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { found += R.string.length to lengthText(it) }
-                get(MediaMetadataRetriever.METADATA_KEY_TITLE)?.let { found += R.string.song to it }
-                get(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.let { found += R.string.artist to it }
-                get(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.let { found += R.string.album to it }
-            }
-            else -> Unit
-        }
-    } catch (_: IOException) {
-    } catch (_: RuntimeException) {
-        // A broken file has no details
-    }
-    return found
 }
 
 @Composable
@@ -202,23 +168,47 @@ private fun Checksums(shell: Shell, item: Item) {
     }
 }
 
+private enum class Naming { NUMBERS, REPLACE, CONTENT }
+
 @Composable
 fun NewNamesPage(shell: Shell, items: List<Item>) {
-    var isNumbered by remember { mutableStateOf(true) }
+    var how by remember { mutableStateOf(Naming.NUMBERS) }
     var word by remember { mutableStateOf("") }
     var first by remember { mutableStateOf("1") }
     var find by remember { mutableStateOf("") }
     var by by remember { mutableStateOf("") }
-    val names = newNames(items, if (isNumbered) NewNames.Numbered(word, first.toIntOrNull() ?: 1) else NewNames.Replaced(find, by))
     val folders = items.map { it.place to it.place.parent(it.path).orEmpty() }.distinct()
     // Names that are in the folder already and stay
-    val others by produceState(emptyList<String>(), items) {
+    val others by produceState<List<String>?>(null, items) {
         value = withContext(Dispatchers.IO) {
             val own = items.mapTo(HashSet()) { it.key }
             folders.flatMap { (place, folder) -> runCatching { place.list(folder) }.getOrDefault(emptyList()) }.filter { it.key !in own }.map { it.name }
         }
     }
-    val problem = problemWithAll(names, others)
+    // Read when somebody asks for it. null: not yet
+    var known by remember { mutableStateOf<Map<String, String>?>(null) }
+    var looked by remember { mutableIntStateOf(0) }
+    val canLook = remember(items) { items.any(::hasNameInside) }
+    if (how == Naming.CONTENT) LaunchedEffect(items) {
+        looked = 0
+        if (known == null) known = withContext(Dispatchers.IO) {
+            val found = HashMap<String, String>()
+            for (item in items) {
+                ensureActive()
+                if (hasNameInside(item)) nameInside(item)?.let { found[item.key] = it }
+                looked++
+            }
+            found
+        }
+    }
+    val content = known
+    val names = when (how) {
+        Naming.NUMBERS -> newNames(items, NewNames.Numbered(word, first.toIntOrNull() ?: 1))
+        Naming.REPLACE -> newNames(items, NewNames.Replaced(find, by))
+        // The names in the folder too, or one could be taken
+        Naming.CONTENT -> if (content == null || others == null) items.map { it.name } else remember(content, others) { newNames(items, NewNames.ByContent(content, others.orEmpty())) }
+    }
+    val problem = problemWithAll(names, others.orEmpty())
     val isSame = names == items.map { it.name }
     ToolScreen(stringResource(R.string.rename), shell::closePage, {
         if (problem == null && !isSame) IconAction(R.drawable.ic_check, stringResource(R.string.rename), {
@@ -227,9 +217,13 @@ fun NewNamesPage(shell: Shell, items: List<Item>) {
         })
     }) {
         Column(Modifier.page()) {
-            Tabs(listOf(true to stringResource(R.string.with_numbers), false to stringResource(R.string.find_replace)), isNumbered) { isNumbered = it }
-            Row(Modifier.padding(horizontal = SidePadding, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
-                if (isNumbered) {
+            Tabs(listOfNotNull(Naming.NUMBERS to stringResource(R.string.with_numbers), Naming.REPLACE to stringResource(R.string.find_replace), if (canLook) Naming.CONTENT to stringResource(R.string.by_content) else null), how) { how = it }
+            if (how == Naming.CONTENT) {
+                val silent = if (content == null) 0 else items.count { it.key !in content }
+                val note = if (content == null) stringResource(R.string.reading_files) + " · " + stringResource(R.string.found_of, looked, items.size) else if (silent > 0) pluralStringResource(R.plurals.names_kept, silent, silent) else stringResource(R.string.by_content_note)
+                Text(note, Modifier.padding(horizontal = SidePadding, vertical = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            } else Row(Modifier.padding(horizontal = SidePadding, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
+                if (how == Naming.NUMBERS) {
                     LineField(word, { word = it }, stringResource(R.string.word), Modifier.weight(2f))
                     LineField(first, { new -> first = new.filter { it.isDigit() }.take(6) }, stringResource(R.string.from_number), Modifier.weight(1f), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done))
                 } else {

@@ -60,6 +60,9 @@ sealed interface NewNames {
     // "Lapland 1.jpg", "Lapland 2.jpg"; with zeros, so other programs sort them well: "Lapland 01.jpg"
     class Numbered(val word: String, val first: Int) : NewNames
     class Replaced(val find: String, val by: String) : NewNames
+
+    // known: what each file says about itself, by its key. others: names that stay in the folder.
+    class ByContent(val known: Map<String, String>, val others: Collection<String>) : NewNames
 }
 
 fun newNames(items: List<Item>, how: NewNames): List<String> = when (how) {
@@ -71,6 +74,27 @@ fun newNames(items: List<Item>, how: NewNames): List<String> = when (how) {
         val (start, ending) = splitName(item.name, item.isFolder)
         if (how.find.isEmpty()) item.name else start.replace(how.find, how.by, ignoreCase = true) + ending
     }
+    is NewNames.ByContent -> byContent(items, how)
+}
+
+// Several photos in one second, or a song twice: "(2)"
+private fun byContent(items: List<Item>, how: NewNames.ByContent): List<String> {
+    val taken = how.others.mapTo(HashSet()) { it.lowercase() }
+    val wanted = items.map { item -> how.known[item.key]?.let { cleanName(it, splitName(item.name).second) } }
+    // What has its name already keeps it, also with a number. Those come first, so nobody else takes it.
+    val names = items.zip(wanted) { item, name -> if (name == null || isAlready(item.name, name)) item.name.also { taken += it.lowercase() } else null }
+    return names.zip(wanted) { kept, name -> kept ?: freeName(name!!, false) { it.lowercase() in taken }.also { taken += it.lowercase() } }
+}
+
+private fun isAlready(name: String, wanted: String): Boolean {
+    val (start, ending) = splitName(name)
+    return name == wanted || (numbered.matchEntire(start)?.groupValues?.get(1) ?: start) + ending == wanted
+}
+
+// What is written in a file comes from strangers too. null: nothing is left of it.
+fun cleanName(text: String, ending: String): String? {
+    val word = text.replace('/', '_').replace('\\', '_').trim().trimStart('.').trim()
+    return if (word.isEmpty()) null else safePath(word + ending)
 }
 
 // others: names in the folder that don't change. Compared without case, as phones do.

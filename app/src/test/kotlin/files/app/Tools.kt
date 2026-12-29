@@ -2,6 +2,10 @@ package files.app
 
 import files.app.pages.Drawers
 import files.app.pages.Drawer
+import files.app.play.Player
+import files.app.play.Players
+import androidx.compose.ui.unit.IntSize
+import androidx.exifinterface.media.ExifInterface
 import files.app.data.Trouble
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -35,6 +39,7 @@ class TestApp : FilesApp() {
 
     override fun onCreate() {
         Drawers.make = { TestDrawer() }
+        Players.make = { _, item, isFilm -> TestPlayer(item.name, isFilm) }
         super.onCreate()
     }
 
@@ -80,6 +85,62 @@ class TestDrawer : Drawer {
     }
 
     override fun close() = Unit
+}
+
+// Nothing here can play. A file called "broken…" can't be opened.
+class TestPlayer(private val name: String, private val isFilm: Boolean) : Player() {
+    override val length = 200_000
+    override var at = 0
+
+    override suspend fun open() {
+        if (name.startsWith("broken")) throw Trouble(R.string.cant_play)
+        isReady = true
+        if (isFilm) size = IntSize(640, 360)
+        play()
+    }
+
+    override fun play() {
+        isPlaying = true
+        isEnded = false
+    }
+
+    override fun pause() {
+        isPlaying = false
+    }
+
+    override fun goTo(time: Int) {
+        at = time
+        if (time >= length) {
+            isPlaying = false
+            isEnded = true
+        }
+    }
+
+    override fun showOn(surface: android.view.Surface?) = Unit
+
+    override fun close() {
+        closed += name
+        isPlaying = false
+    }
+
+    companion object {
+        val closed = ArrayList<String>()
+    }
+}
+
+// A photo with a date and a place
+fun photo(file: File, taken: String, format: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG): File {
+    file.parentFile!!.mkdirs()
+    file.outputStream().use { Bitmap.createBitmap(80, 60, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF336699.toInt()) }.compress(format, 90, it) }
+    ExifInterface(file).run {
+        setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, taken)
+        setAttribute(ExifInterface.TAG_MODEL, "Camera 7")
+        setAttribute(ExifInterface.TAG_ORIENTATION, "6")
+        setAttribute(ExifInterface.TAG_USER_COMMENT, "secret comment")
+        setLatLong(60.1699, 24.9384)
+        saveAttributes()
+    }
+    return file
 }
 
 // The real one is native code for phones. These read and write normal ZIP files. A file called "locked…" needs the password "secret".

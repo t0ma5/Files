@@ -102,7 +102,7 @@ fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteAr
     var at by remember { mutableIntStateOf(0) }
     var asksToSave by remember { mutableStateOf(false) }
     var parts by remember { mutableStateOf<Pair<String, List<Part>?>?>(null) }
-    WhenLocked(shell, item) {
+    WhenLocked(shell.app, item) {
         file = null
         text = ""
         saved = ""

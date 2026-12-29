@@ -22,10 +22,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
-import android.content.pm.ShortcutInfo
-import android.content.pm.ShortcutManager
 import android.content.res.Resources
-import android.graphics.drawable.Icon
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.lazy.LazyListState
@@ -33,12 +30,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
-import files.app.EXTRA_FOLDER
 import files.app.FilesApp
-import files.app.MainActivity
 import files.app.OpenFiles
 import files.app.R
 import files.app.Running
+import files.app.addFolderIcon
+import files.app.moveFolderIcons
 import files.app.closed.ClosedPlace
 import files.app.data.ArchiveKind
 import files.app.data.ArchivePlace
@@ -55,6 +52,12 @@ import files.app.data.Step
 import files.app.data.Transfer
 import files.app.data.Trouble
 import files.app.data.compress
+import files.app.data.copyWithoutLocation
+import files.app.data.Kind
+import files.app.data.Move
+import files.app.data.kindOf
+import files.app.data.mayBeKnown
+import files.app.data.moveOf
 import files.app.data.freeName
 import files.app.data.isArchive
 import files.app.data.isText
@@ -132,6 +135,7 @@ sealed interface Page {
     class Text(val item: Item, val words: String? = null) : Page
     class Pdf(val item: Item) : Page
     class Pictures(val items: List<Item>, val at: Int) : Page
+    class Play(val items: List<Item>, val at: Int) : Page
     class Details(val items: List<Item>) : Page
     class Choose(val title: Int, val action: Int, val start: Spot?, val onChoose: (Spot) -> Unit) : Page
     class NewNamesOf(val items: List<Item>) : Page
@@ -151,6 +155,7 @@ val Page.isLocked get() = when (this) {
     is Page.Text -> item.place is LockedPlace
     is Page.Pdf -> item.place is LockedPlace
     is Page.Pictures -> items.any { it.place is LockedPlace }
+    is Page.Play -> items.any { it.place is LockedPlace }
     else -> false
 }
 
@@ -230,8 +235,12 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
 
     private fun undoing(steps: List<Step>): (() -> Unit) = {
         quickly {
-            val failed = undo(steps, app.bin);
-            { if (failed > 0) app.tell(count(R.plurals.undo_failed, failed)) }
+            val moves = ArrayList<Move>()
+            val failed = undo(steps, app.bin) { moves += it };
+            {
+                follow(moves)
+                if (failed > 0) app.tell(count(R.plurals.undo_failed, failed))
+            }
         }
     }
 
@@ -283,6 +292,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
             }
             broken?.let { throw it }
         }) { error ->
+            work?.let { follow(it.moves) }
             tellAbout(work, error, isMove, target, roots, earlier, removed, check, answer)
             if (error == null && work?.failed.isNullOrEmpty()) onGood()
         }
@@ -425,15 +435,17 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         val to = item.place.child(item.place.parent(item.path).orEmpty(), name)
         item.place.rename(item.path, to);
         {
-            follow(item, to)
-            app.tell(text(R.string.renamed), undoing(listOf(Step.Moved(item.place, item.path, to))))
+            val step = Step.Moved(item.place, item.path, to, mayBeKnown(item))
+            if (step.isKnown) follow(listOf(moveOf(step)))
+            app.tell(text(R.string.renamed), undoing(listOf(step)))
         }
     }
 
-    // A star belongs to the place of a folder
-    private fun follow(item: Item, to: String) {
-        val stars = app.settings.stars
-        if (item.place is PhonePlace && item.path in stars) app.settings.stars = stars - item.path + to
+    // Stars, sortings, backups, pages of PDFs and icons belong to a folder or a file, not to its old name
+    private fun follow(moves: List<Move>) {
+        if (moves.isEmpty()) return
+        app.settings.follow(moves)
+        app.scope.launch(Dispatchers.IO) { quietly { moveFolderIcons(app, moves) } }
     }
 
     // Through names nobody has, so that two can change places
@@ -445,12 +457,12 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                 val folder = item.place.parent(item.path).orEmpty()
                 val first = item.place.child(folder, waitingName(item.name))
                 item.place.rename(item.path, first)
-                steps += Step.Moved(item.place, item.path, first)
+                steps += Step.Moved(item.place, item.path, first, mayBeKnown(item))
                 Triple(item, first, item.place.child(folder, name))
             }
             for ((item, first, to) in between) {
                 item.place.rename(first, to)
-                steps += Step.Moved(item.place, first, to)
+                steps += Step.Moved(item.place, first, to, mayBeKnown(item))
             }
         } catch (e: IOException) {
             val failed = undo(steps, app.bin)
@@ -458,7 +470,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
             return@quickly null
         };
         {
-            for ((item, name) in changing) follow(item, item.place.child(item.place.parent(item.path).orEmpty(), name))
+            follow(steps.filterIsInstance<Step.Moved>().filter { it.isKnown }.map(::moveOf))
             app.tell(count(R.plurals.renamed_many, changing.size), undoing(steps))
         }
     }
@@ -770,8 +782,11 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         isText(item.name) -> show(Page.Text(item))
         isPdf(item.name) -> show(Page.Pdf(item))
         canDraw(item.name) -> beside.filter { canDraw(it.name) }.let { all -> show(Page.Pictures(all, all.indexOf(item).coerceAtLeast(0))) }
+        kindOf(item.name) == Kind.VIDEO || kindOf(item.name) == Kind.MUSIC -> beside.filter { kindOf(it.name) == kindOf(item.name) }.let { all -> show(Page.Play(all, all.indexOf(item).coerceAtLeast(0))) }
         else -> openWith(item)
     }
+
+    fun openAsText(item: Item) = showInside(item, Page.Text(item))
 
     // For the process that draws. It can only read from the one file that it gets, and must be able to jump in it.
     // Closed here in any case, also when the page is left at the wrong moment.
@@ -830,15 +845,31 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         is SafPlace -> place.uriOf(item.path)
         is ClosedPlace -> OpenFiles.offer(app, OpenFiles.ClosedSource(item.path, item.name, item.size))
         is LockedPlace -> OpenFiles.offer(app, OpenFiles.LockedSource(item.path, item.name, item.size))
-        else -> {
-            // One folder for each, so two files with one name don't meet. The app empties it when it starts.
-            val folder = File(app.externalCacheDir ?: throw IOException("No cache"), "opened/${System.nanoTime()}")
-            if (!folder.mkdirs()) throw IOException("No cache")
-            val copy = File(folder, item.name)
-            copyOut(item, copy)
-            FileProvider.getUriForFile(app, app.packageName + ".files", copy)
-        }
+        else -> copyFor(item) { copyOut(item, it) }
     }
+
+    // One folder for each, so two files with one name don't meet. The app empties it when it starts.
+    private inline fun copyFor(item: Item, write: (File) -> Unit): Uri {
+        val folder = File(app.externalCacheDir ?: throw IOException("No cache"), "opened/${System.nanoTime()}")
+        if (!folder.mkdirs()) throw IOException("No cache")
+        val copy = File(folder, item.name)
+        var isWhole = false
+        try {
+            write(copy)
+            isWhole = true
+        } finally {
+            if (!isWhole) folder.deleteRecursively()
+        }
+        return FileProvider.getUriForFile(app, app.packageName + ".files", copy)
+    }
+
+    private fun addressWithoutLocation(item: Item): Uri = try {
+        copyFor(item) { copyWithoutLocation(item, it) }
+    } catch (e: Trouble) {
+        throw if (e.text == R.string.location_stays) LocationStays(item.name) else e
+    }
+
+    private class LocationStays(val name: String) : IOException("Location stays")
 
     fun openWith(item: Item, choose: Boolean = false) {
         app.jobs.start(R.string.opening, {
@@ -864,14 +895,18 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         start(if (choose) Intent.createChooser(intent, null) else intent)
     }
 
-    fun share(items: List<Item>) {
+    // withoutLocation: only photos. Either all of them can do it, or nothing is shared.
+    fun share(items: List<Item>, withoutLocation: Boolean = false) {
         val files = items.filter { !it.isFolder }
         if (files.isEmpty()) {
             app.tell(text(R.string.no_folders_shared))
             return
         }
         app.jobs.start(R.string.opening, {
-            val uris = ArrayList(files.map { addressOf(it) })
+            val uris = ArrayList(files.map {
+                currentCoroutineContext().ensureActive()
+                if (withoutLocation) addressWithoutLocation(it) else addressOf(it)
+            })
             withContext(Dispatchers.Main) {
                 val intent = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0]) else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
                 intent.type = mimeOf(files.map { it.name })
@@ -880,7 +915,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                 intent.clipData = ClipData.newRawUri(null, uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
                 start(Intent.createChooser(intent, null))
             }
-        }, isShort = true) { error -> if (error != null && error !is CancellationException) app.tell(wordsFor(error)) }
+        }, isShort = true) { error -> if (error != null && error !is CancellationException) app.tell(if (error is LocationStays) text(R.string.location_left, error.name) else wordsFor(error)) }
     }
 
     fun start(intent: Intent) {
@@ -904,12 +939,6 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     }
 
     fun addToHome(item: Item) {
-        val manager = app.getSystemService(ShortcutManager::class.java)
-        if (!manager.isRequestPinShortcutSupported) {
-            app.tell(text(R.string.no_home))
-            return
-        }
-        val open = Intent(app, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_FOLDER, item.path)
-        manager.requestPinShortcut(ShortcutInfo.Builder(app, item.path).setShortLabel(item.name).setIcon(Icon.createWithResource(app, R.mipmap.ic_folder)).setIntent(open).build(), null)
+        if (!addFolderIcon(app, item)) app.tell(text(R.string.no_home))
     }
 }

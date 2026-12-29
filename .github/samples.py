@@ -39,6 +39,11 @@ if importlib.util.find_spec("pillow_heif"):
     from PIL import Image
     import pillow_heif
 
+    details = Image.Exif()
+    details[0x0110] = "Camera 7"
+    details.get_ifd(0x8769)[0x9003] = "2026:07:14 15:30:12"
+    details.get_ifd(0x8825).update({1: "N", 2: (60.0, 10.0, 11.64), 3: "E", 4: (24.0, 56.0, 18.24)})
+    Image.new("RGB", (400, 300), (30, 90, 160)).save(to / "photo.jpg", exif=details, quality=90)
     pillow_heif.from_pillow(Image.new("RGB", (800, 400), (220, 30, 30))).save(to / "photo.heic", quality=80)
 for name, short in NAMES.items():
     url = f"https://raw.githubusercontent.com/libarchive/libarchive/{COMMIT}/libarchive/test/{name}.uu"

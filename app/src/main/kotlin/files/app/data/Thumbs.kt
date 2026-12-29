@@ -6,7 +6,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.CancellationException
 import files.app.pages.Drawers
 import files.app.pages.Drawer
+import files.app.FilesApp
+import files.app.OpenFiles
 import files.app.R
+import files.app.play.LockedSource
+import java.util.concurrent.atomic.AtomicInteger
+import android.media.MediaMetadataRetriever
 import android.os.Looper
 import android.os.Handler
 import android.content.Context
@@ -26,7 +31,19 @@ import kotlinx.coroutines.withContext
 
 private const val SIDE = 128
 
-class Thumbs(private val context: Context) {
+class Thumbs(private val app: FilesApp) {
+    private val context: Context get() = app
+
+    // Those of the locked folder are never written anywhere, and are gone as soon as it is locked
+    private val locked = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+
+    // Goes up with each locking: what was begun before it must not be kept
+    private val lockings = AtomicInteger()
+
+    private fun keptFor(item: Item) = if (item.place is LockedPlace) locked else kept
+
     private val kept = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
@@ -37,19 +54,21 @@ class Thumbs(private val context: Context) {
     // A long list must not start hundreds at once
     private val few = Semaphore(3)
 
-    private fun keyOf(item: Item) = item.path + "/" + item.changed + "/" + item.size
+    private fun keyOf(item: Item) = item.place.id + ":" + item.path + "/" + item.changed + "/" + item.size
 
-    fun canHave(item: Item) = item.place is PhonePlace && !item.isFolder && (endingOf(item.name) == "pdf" || kindOf(item.name) in setOf(Kind.PICTURE, Kind.VIDEO, Kind.MUSIC) || endingOf(item.name) == "apk")
-    fun ready(item: Item): Bitmap? = kept.get(keyOf(item))
+    fun canHave(item: Item) = if (item.place is LockedPlace) isPdf(item.name) || canDraw(item.name) || kindOf(item.name) == Kind.VIDEO else item.place is PhonePlace && !item.isFolder && (endingOf(item.name) == "pdf" || kindOf(item.name) in setOf(Kind.PICTURE, Kind.VIDEO, Kind.MUSIC) || endingOf(item.name) == "apk")
+    fun ready(item: Item): Bitmap? = keptFor(item).get(keyOf(item))
 
     suspend fun load(item: Item): Bitmap? {
         val key = keyOf(item)
-        kept.get(key)?.let { return it }
+        val place = item.place
+        keptFor(item).get(key)?.let { return it }
         if (none.get(key) != null) return null
         return few.withPermit {
             withContext(Dispatchers.IO) {
+                val before = lockings.get()
                 val picture = try {
-                    make(File(item.path), item.name)
+                    if (place is LockedPlace) makeLocked(item) else make(File(item.path), item.name)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: IOException) {
@@ -60,8 +79,14 @@ class Thumbs(private val context: Context) {
                 } catch (_: OutOfMemoryError) {
                     null
                 }
-                if (picture != null) kept.put(key, picture) else none.put(key, true)
-                picture
+                if (place is LockedPlace) {
+                    // Locked meanwhile: that is no reason not to try it again
+                    if (picture != null) locked.put(key, picture) else if (before == lockings.get()) none.put(key, true)
+                    if (before == lockings.get()) picture else null.also { locked.evictAll() }
+                } else {
+                    if (picture != null) kept.put(key, picture) else none.put(key, true)
+                    picture
+                }
             }
         }
     }
@@ -82,27 +107,67 @@ class Thumbs(private val context: Context) {
     }
 
     // In a process without rights, like the PDF page. It stays for a moment, as a list has many of them.
-    private val pdfs = Mutex()
-    private var drawer: Drawer? = null
-    private val handler = Handler(Looper.getMainLooper())
-    private val end = Runnable {
-        if (pdfs.tryLock()) {
+    private inner class Lasting {
+        private val one = Mutex()
+
+        @Volatile
+        private var drawer: Drawer? = null
+        private val handler = Handler(Looper.getMainLooper())
+        private val end = Runnable {
+            if (one.tryLock()) {
+                stop()
+                one.unlock()
+            }
+        }
+
+        suspend fun <T> use(block: suspend (Drawer) -> T): T = one.withLock {
+            handler.removeCallbacks(end)
+            val now = drawer ?: Drawers.make(context).also { drawer = it }
+            try {
+                block(now)
+            } finally {
+                handler.postDelayed(end, 10_000)
+            }
+        }
+
+        // Also while it draws
+        fun stop() {
             drawer?.close()
             drawer = null
-            pdfs.unlock()
         }
     }
 
-    private suspend fun firstPage(file: File): Bitmap = pdfs.withLock {
-        handler.removeCallbacks(end)
-        val drawer = drawer ?: Drawers.make(context).also { drawer = it }
-        try {
-            drawer.openPdf(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
-            val (width, height) = drawer.sizes(0, 1)
-            if (width < 1 || height < 1) throw Trouble(R.string.cant_show)
-            drawer.page(0, SIDE, (SIDE.toLong() * height / width).coerceIn(1, 4L * SIDE).toInt())
-        } finally {
-            handler.postDelayed(end, 10_000)
+    // What is locked never meets the files of others
+    private val pages = Lasting()
+    private val lockedPages = Lasting()
+
+    private suspend fun firstPage(file: File): Bitmap = pages.use { firstPage(it, ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)) }
+
+    private suspend fun firstPage(drawer: Drawer, file: ParcelFileDescriptor): Bitmap {
+        drawer.openPdf(file)
+        val (width, height) = drawer.sizes(0, 1)
+        if (width < 1 || height < 1) throw Trouble(R.string.cant_show)
+        return drawer.page(0, SIDE, (SIDE.toLong() * height / width).coerceIn(1, 4L * SIDE).toInt())
+    }
+
+    private suspend fun makeLocked(item: Item): Bitmap? = when {
+        isPdf(item.name) -> lockedPages.use { firstPage(it, OpenFiles.openLocked(app, item.path, isOurs = true)) }
+        canDraw(item.name) -> lockedPages.use { it.picture(OpenFiles.openLocked(app, item.path, isOurs = true), 2 * SIDE, 2 * SIDE) }
+        // Android reads films in closed-off processes of its own
+        kindOf(item.name) == Kind.VIDEO -> LockedSource(app.locked.openToRead(item.path)).use { source ->
+            MediaMetadataRetriever().use { media ->
+                media.setDataSource(source)
+                media.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, SIDE, SIDE)
+            }
+        }
+        else -> null
+    }
+
+    init {
+        app.locked.whenClosed {
+            lockings.incrementAndGet()
+            lockedPages.stop()
+            locked.evictAll()
         }
     }
 

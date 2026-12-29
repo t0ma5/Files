@@ -5,6 +5,7 @@ import android.content.res.Resources
 import files.app.R
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -54,6 +55,9 @@ fun shortTime(time: Long, today: LocalDate = LocalDate.now()): String {
 }
 
 fun exactTime(time: Long): String = exact.format(Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()))
+
+// Without a time zone, such as the clock of a camera
+fun exactTime(time: LocalDateTime): String = exact.format(time)
 
 // "1:15", "1:02:09"
 fun lengthText(milliseconds: Long): String {

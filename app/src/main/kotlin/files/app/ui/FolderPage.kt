@@ -40,6 +40,17 @@ import files.app.data.sizeText
 import files.app.data.sorted
 import java.io.File
 import java.io.IOException
+import android.os.FileObserver
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import files.app.data.BIN
+import files.app.data.isPart
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -54,7 +65,10 @@ fun realSpot(app: FilesApp, spot: Spot): Spot = if (spot.place is PhonePlace && 
 fun rememberListing(app: FilesApp, spot: Spot, onlyFolders: Boolean = false): Listing {
     val settings = app.settings
     var listing by remember(spot, onlyFolders) { mutableStateOf(Listing()) }
-    LaunchedEffect(spot, app.version, settings.sortingOf(spot.key), settings.foldersFirst, settings.hidden, app.closed.isOpen, onlyFolders) {
+    // Goes up when another app changes something in it, such as a download that is done
+    var changes by remember(spot) { mutableIntStateOf(0) }
+    if (spot.place is PhonePlace) Watched(app, spot.path) { changes++ }
+    LaunchedEffect(spot, changes, app.version, settings.sortingOf(spot.key), settings.foldersFirst, settings.hidden, app.closed.isOpen, onlyFolders) {
         val sort = settings.sortingOf(spot.key)
         val foldersFirst = settings.foldersFirst
         val hidden = settings.hidden
@@ -69,6 +83,40 @@ fun rememberListing(app: FilesApp, spot: Spot, onlyFolders: Boolean = false): Li
         }
     }
     return listing
+}
+
+private const val WATCHED = FileObserver.CREATE or FileObserver.DELETE or FileObserver.MOVED_FROM or FileObserver.MOVED_TO or FileObserver.CLOSE_WRITE or FileObserver.DELETE_SELF or FileObserver.MOVE_SELF
+
+@Composable
+private fun Watched(app: FilesApp, path: String, onChange: () -> Unit) {
+    val lifecycle = LocalLifecycleOwner.current
+    val change by rememberUpdatedState(onChange)
+    LaunchedEffect(path, lifecycle) {
+        // Coming back looks again anyway
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // However many there are, one is enough
+            val events = Channel<Unit>(Channel.CONFLATED)
+            @Suppress("DEPRECATION")
+            val observer = object : FileObserver(path, WATCHED) {
+                override fun onEvent(event: Int, name: String?) {
+                    if (name == null || name != BIN && !isPart(name)) events.trySend(Unit)
+                }
+            }
+            try {
+                withContext(Dispatchers.IO) { observer.startWatching() }
+                for (event in events) {
+                    delay(500)
+                    // Own work says itself when it is done
+                    snapshotFlow { app.jobs.running.isEmpty() }.first { it }
+                    change()
+                    // A folder with thousands of files must not be read without end
+                    delay(1_500)
+                }
+            } finally {
+                observer.stopWatching()
+            }
+        }
+    }
 }
 
 // Name of a folder for the title
