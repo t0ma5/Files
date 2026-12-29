@@ -90,6 +90,7 @@ fun SettingsPage(shell: Shell) {
             Setting(R.string.system_folders, R.string.system_note, settings.system) { settings.system = it }
 
             Group(R.string.more)
+            Setting(R.string.reminds, R.string.reminds_note, settings.reminds) { settings.reminds = it }
             Setting(R.string.check_copies, R.string.check_note, settings.check) { settings.check = it }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 Press(stringResource(R.string.notifications), stringResource(R.string.notifications_note)) { notify.launch(android.Manifest.permission.POST_NOTIFICATIONS) }

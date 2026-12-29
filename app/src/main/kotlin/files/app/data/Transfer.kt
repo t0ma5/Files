@@ -60,6 +60,14 @@ class Transfer(
         if (mayBeKnown(item)) moves += Move(Where(item.place.id, item.path), Where(target.id, to))
     }
 
+    // What the user chose and where it is now, for "Last changes"
+    val things = ArrayList<Thing>()
+
+    // Files that the drive can't hold. They are left out at once, not after four gigabytes.
+    var tooLarge = 0
+        private set
+    private var largest = Long.MAX_VALUE
+
     // Something was moved to another storage: putting it back would be a new job
     var canUndo = true
         private set
@@ -151,12 +159,23 @@ class Transfer(
     suspend fun run(items: List<Item>, target: Place, folder: String) {
         // It may run several times, for several folders
         val before = allBytes
+        largest = target.largest(folder)
         for (item in items) count(item, target, folder)
         val free = target.free(folder)
         if (free in 0 until allBytes - before) throw Trouble(R.string.no_space)
         report(this)
-        for (item in items) take(item, target, folder, isInNew = false)
+        for (item in items) {
+            val steps = this.steps.size
+            val files = this.files - skipped
+            take(item, target, folder, isInNew = false)
+            if (this.steps.size == steps && this.files - skipped <= files) continue
+            // Its name may be another one: "letter (2).txt"
+            val to = this.steps.drop(steps).firstNotNullOfOrNull { if (it is Step.Made) it.path else if (it is Step.Moved) it.to else null }?.takeIf { target.parent(it) == folder } ?: target.child(folder, item.name)
+            things += Thing(Where(item.place.id, item.path), Where(target.id, to))
+        }
     }
+
+    private var skipped = 0
 
     private fun isRename(item: Item, target: Place, folder: String) = isMove && item.place === target && target.isSameStorage(item.path, folder)
 
@@ -164,7 +183,7 @@ class Transfer(
         coroutineContext.ensureActive()
         if (isRename(item, target, folder) || !item.isFolder || item.isLink) {
             allFiles++
-            if (!isRename(item, target, folder)) allBytes += item.size.coerceAtLeast(0)
+            if (!isRename(item, target, folder)) if (item.size > largest) tooLarge++ else allBytes += item.size.coerceAtLeast(0)
         } else {
             val inside = try {
                 item.place.list(item.path)
@@ -190,7 +209,10 @@ class Transfer(
                     if (isMove) throw Trouble(R.string.here_already) else put(item, target, folder, target.freeName(folder, item.name, item.isFolder), null, isInNew)
                 old.isFolder && item.isFolder && !old.isLink && !item.isLink -> join(item, target, old)
                 else -> when (decide(item, old)) {
-                    Clash.SKIP -> files++
+                    Clash.SKIP -> {
+                        files++
+                        skipped++
+                    }
                     Clash.KEEP_BOTH -> put(item, target, folder, target.freeName(folder, item.name, item.isFolder), null, isInNew)
                     Clash.REPLACE -> {
                         // The old one is a folder that holds the new one
@@ -266,6 +288,7 @@ class Transfer(
     }
 
     private suspend fun putFile(item: Item, target: Place, folder: String, name: String, old: Item?) {
+        if (item.size > largest) throw Trouble(R.string.too_large)
         val to = target.child(folder, name)
         // Without temporary names the old one stays until the new one is whole, so the new one needs another name
         val first = when {

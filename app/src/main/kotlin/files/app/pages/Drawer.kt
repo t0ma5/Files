@@ -1,6 +1,7 @@
 // The side of the app that asks for pages and pictures. Each viewer has a process for itself, which ends with it.
 package files.app.pages
 
+import android.graphics.RectF
 import android.os.Build
 import android.content.ComponentName
 import android.content.Context
@@ -33,6 +34,10 @@ interface Drawer {
     suspend fun sizes(from: Int, count: Int): IntArray
     suspend fun page(page: Int, width: Int, height: Int): Bitmap
     suspend fun picture(file: ParcelFileDescriptor, width: Int, height: Int): Bitmap
+
+    // Each place where the words are, in the measures of sizes. More than one area when it goes on in the next line.
+    val canFind: Boolean
+    suspend fun find(page: Int, words: String): List<List<RectF>>
     fun close()
 }
 
@@ -72,6 +77,15 @@ private class ClosedOff(private val context: Context) : Drawer {
 
     override suspend fun sizes(from: Int, count: Int): IntArray = ask { it.sizes(from, count) }.also { if (it.size != 2 * count) throw Trouble(R.string.cant_show) }
     override suspend fun page(page: Int, width: Int, height: Int): Bitmap = ask { it.page(page, width, height) }.also { if (it.width != width || it.height != height) throw Trouble(R.string.cant_show) }
+
+    override val canFind: Boolean get() = files.app.pages.canFind()
+
+    override suspend fun find(page: Int, words: String): List<List<RectF>> {
+        val found = ask { it.find(page, words) }
+        // It comes from the process that read the file, so nobody knows what it is
+        if (found.size % 5 != 0 || found.size > 5 * MOST_AREAS || found.any { !it.isFinite() }) throw Trouble(R.string.cant_show)
+        return (found.indices step 5).groupBy({ found[it] }, { RectF(found[it + 1], found[it + 2], found[it + 3], found[it + 4]) }).values.toList()
+    }
 
     override suspend fun picture(file: ParcelFileDescriptor, width: Int, height: Int): Bitmap = file.use {
         // Android reads these in closed-off processes of its own, and those can't be reached from ours

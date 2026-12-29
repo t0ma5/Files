@@ -27,6 +27,9 @@ class SafPlace(private val resolver: ContentResolver, val tree: Uri, val title: 
 
     override fun canChange(path: String) = true
 
+    // Cards and USB drives: "1A2B-3C4D:Backup"
+    override fun largest(path: String) = if (tree.authority == "com.android.externalstorage.documents") largestOn(DocumentsContract.getTreeDocumentId(tree).substringBefore(':')) else Long.MAX_VALUE
+
     private inline fun <T> safely(block: () -> T): T = try {
         block()
     } catch (e: IOException) {

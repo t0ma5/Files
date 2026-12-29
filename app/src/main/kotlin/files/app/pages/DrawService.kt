@@ -2,6 +2,11 @@
 // If a file is made to attack the program that reads it, this is all it gets.
 package files.app.pages
 
+import android.graphics.RectF
+import android.graphics.pdf.PdfRendererPreV
+import android.os.Build
+import android.os.ext.SdkExtensions
+import androidx.annotation.RequiresExtension
 import android.app.Service
 import android.content.Intent
 import android.content.res.AssetFileDescriptor
@@ -19,14 +24,35 @@ import java.io.IOException
 // About 48 MB for one picture
 const val MOST_DOTS = 12_000_000
 
+const val MOST_AREAS = 2_000
+
+// Built into Android 15. Android 12 to 14 may have got it with the updates of Google Play.
+fun canFind() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 13
+
+// A class of its own, as Android 11 doesn't know what is in it. The file belongs to it.
+@RequiresExtension(Build.VERSION_CODES.S, 13)
+private class Older(file: ParcelFileDescriptor) : AutoCloseable {
+    private val document = PdfRendererPreV(file)
+    fun find(page: Int, words: String): List<List<RectF>> = document.openPage(page).use { one -> one.searchText(words).map { it.bounds } }
+    override fun close() = document.close()
+}
+
 class DrawService : Service() {
     private var document: PdfRenderer? = null
+
+    // Before Android 15 only a second one can search
+    private var older: AutoCloseable? = null
+    private var spare: ParcelFileDescriptor? = null
 
     private val own = object : IDrawer.Stub() {
         @Synchronized
         override fun openPdf(file: ParcelFileDescriptor): Int = plainly {
             document?.close()
             document = null
+            quietly { older?.close() }
+            older = null
+            quietly { spare?.close() }
+            spare = if (canFind() && Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) file.dup() else null
             val opened = try {
                 PdfRenderer(file)
             } catch (e: Exception) {
@@ -61,6 +87,22 @@ class DrawService : Service() {
                 it.render(picture, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 picture
             }
+        }
+
+        @Synchronized
+        override fun find(page: Int, words: String): FloatArray = plainly {
+            val found = when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM -> open().openPage(page).use { one -> one.searchText(words).map { it.bounds } }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 13 -> {
+                    val now = older as? Older ?: Older(spare ?: throw IllegalStateException("No document")).also {
+                        older = it
+                        spare = null
+                    }
+                    now.find(page, words)
+                }
+                else -> emptyList()
+            }
+            found.flatMapIndexed { i, areas -> areas.flatMap { listOf(i.toFloat(), it.left, it.top, it.right, it.bottom) } }.take(5 * MOST_AREAS).toFloatArray()
         }
 
         @Synchronized

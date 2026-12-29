@@ -226,6 +226,51 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
         }
     }
 
+    // A text that was written here, so it is never anywhere unlocked. id: null for a new one.
+    // The old one stays until the new one was read again. Gives back the id.
+    @Synchronized
+    fun write(id: String?, name: String, bytes: ByteArray, folder: String = ""): String {
+        val key = identity ?: throw Trouble(R.string.locked_shut)
+        val known = if (id == null) null else files.find { it.id == id } ?: throw Trouble(R.string.file_gone)
+        val own = id ?: ByteArray(12).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        val file = at(own + SEALED_ENDING)
+        val between = at(partName())
+        var isWhole = false
+        try {
+            plainly { Age.encryptStream(listOf(key.recipient()), phone.write(between, sync = true)).use { it.write(bytes) } }
+            val again = ByteArrayOutputStream()
+            phone.read(between).use { plainly { Age.decryptStream(listOf(key), it, again) } }
+            if (!again.toByteArray().contentEquals(bytes)) throw Trouble(R.string.not_whole)
+            val about = JSONObject().put("name", known?.name ?: name).put("size", bytes.size.toLong()).put("changed", System.currentTimeMillis()).put("folder", known?.folder ?: folder).toString()
+            fun writeAbout(to: OutputStream) = plainly { Age.encryptStream(listOf(key.recipient()), ByteArrayInputStream(about.toByteArray()), to) }
+            if (id == null) {
+                writeWhole(own + NAME_ENDING, ::writeAbout)
+                phone.rename(between, file)
+            } else {
+                if (phone.item(file) == null) throw Trouble(R.string.file_gone)
+                phone.replace(between, file)
+            }
+            isWhole = true
+            // Only its size and date are old if this fails
+            if (id != null) quietly {
+                val next = at(partName())
+                try {
+                    phone.write(next, sync = true).use(::writeAbout)
+                    phone.replace(next, at(own + NAME_ENDING))
+                } catch (e: IOException) {
+                    quietly { phone.remove(next) }
+                }
+            }
+            phone.settle(this.folder)
+            return own
+        } finally {
+            if (!isWhole) {
+                quietly { phone.remove(between) }
+                if (id == null) quietly { phone.remove(at(own + NAME_ENDING)) }
+            }
+        }
+    }
+
     // Back to a normal file, which is whole before the locked one goes
     suspend fun takeOut(file: LockedFile, to: String): String {
         val key = identity ?: throw Trouble(R.string.locked_shut)

@@ -64,7 +64,7 @@ class Settings(context: Context) {
         val taken = moved.mapTo(HashSet()) { (_, new) -> new.substringAfter('|') }
         if (moved.isNotEmpty()) sorts = (moved.map { it.second } + same.map { it.second }.filter { it.substringAfter('|') !in taken }).toSet()
         val pairs = backups
-        if (pairs.isNotEmpty()) change(backupText, textOf(pairs.map { BackupPair(moves.placeOf(it.from), moves.placeOf(it.to), it.last, it.check) }.distinctBy { it.key })) { backupText = it }
+        if (pairs.isNotEmpty()) change(backupText, textOf(pairs.map { it.copy(from = moves.placeOf(it.from), to = moves.placeOf(it.to)) }.distinctBy { it.key })) { backupText = it }
     }
 
     // The last three folders something went to, one in each line
@@ -77,6 +77,12 @@ class Settings(context: Context) {
     var system by Saved(store, "system", false)
 
     var askedNotification by Saved(store, "askedNotification", false)
+
+    // A line on the first page when a backup is a month old
+    var reminds by Saved(store, "reminds", true)
+
+    // "Last changes"
+    var writesDown by Saved(store, "writesDown", true)
 
     // Copies are read again and compared
     var check by Saved(store, "check", false)
@@ -113,7 +119,7 @@ class Settings(context: Context) {
         lastFolders = (listOf(folder) + lastFolders.lines().filter { it.isNotEmpty() && it != folder }).take(3).joinToString("\n")
     }
 
-    private val inFile = listOf("light", "foldersFirst", "hidden", "pictures", "longNames", "sort", "startFolder", "stars", "check", "sorts", "reopen", "formatted")
+    private val inFile = listOf("light", "foldersFirst", "hidden", "pictures", "longNames", "sort", "startFolder", "stars", "check", "sorts", "reopen", "formatted", "reminds", "writesDown")
 
     fun export(): String {
         val all = store.all
@@ -142,6 +148,8 @@ class Settings(context: Context) {
         flag("check") { check = it }
         flag("reopen") { reopen = it }
         flag("formatted") { formatted = it }
+        flag("reminds") { reminds = it }
+        flag("writesDown") { writesDown = it }
         (values.opt("sort") as? String)?.let { name -> if (Sort.entries.any { it.name == name }) sort = name }
         (values.opt("startFolder") as? String)?.let { startFolder = it }
         values.optJSONArray("stars")?.let { list -> stars = stars + (0 until list.length()).mapNotNull { list.opt(it) as? String } }

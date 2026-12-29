@@ -1,6 +1,12 @@
 // Details, many names at once, used space, duplicates, the bin
 package files.app.ui
 
+import androidx.compose.ui.platform.LocalResources
+import files.app.data.Did
+import files.app.data.Thing
+import files.app.data.Where
+import files.app.data.dayOf
+import files.app.data.dayText
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
@@ -250,7 +256,11 @@ fun NewNamesPage(shell: Shell, items: List<Item>) {
 private fun scanned(shell: Shell): Int {
     var count by remember { mutableIntStateOf(0) }
     val app = shell.app
-    LaunchedEffect(app.version) { shell.scan = withContext(Dispatchers.IO) { scan(app.phone, app.storages.map { it.path }) { count = it } } }
+    LaunchedEffect(app.version) { 
+        val (found, grown) = withContext(Dispatchers.IO) { scan(app.phone, app.storages.map { it.path }) { count = it }.let { it to app.space.look(it.sizes) } }
+        shell.grown = grown
+        shell.scan = found
+    }
     return count
 }
 
@@ -264,7 +274,7 @@ fun SpacePage(shell: Shell) {
     var binned by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(app.version) { binned = withContext(Dispatchers.IO) { app.bin.list().sumOf { app.bin.sizeOf(it) } } }
     ToolScreen(stringResource(R.string.used_space), shell::closePage, { DeleteChosen(shell, found?.files.orEmpty(), chosen) { chosen = emptySet() } }) {
-        Tabs(listOf(0 to stringResource(R.string.kinds), 1 to stringResource(R.string.large_files), 2 to stringResource(R.string.large_folders)), tab) { tab = it }
+        Tabs(listOf(0 to stringResource(R.string.kinds), 1 to stringResource(R.string.large_files), 2 to stringResource(R.string.large_folders), 3 to stringResource(R.string.grown)), tab) { tab = it }
         JobRows(app)
         when {
             tab == 0 -> Column(Modifier.page().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 32.dp)) {
@@ -303,6 +313,15 @@ fun SpacePage(shell: Shell) {
             tab == 1 -> {
                 val rows = remember(found) { found.largest().map { Shown.One(it, shell.placeOf(it), sizeText(it.size)) } }
                 if (rows.isEmpty()) Empty(stringResource(R.string.folder_empty)) else FileList(app, rows, rememberLazyListState(), chosen, { chosen = it }) { shell.open(it, null) }
+            }
+            tab == 3 -> {
+                val grown = shell.grown
+                Text(
+                    if (grown == null) stringResource(R.string.grown_later) else stringResource(R.string.grown_since, dayText(LocalResources.current, dayOf(grown.since))), Modifier.page().padding(horizontal = SidePadding, vertical = 12.dp),
+                    MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                )
+                val rows = remember(grown) { grown?.folders.orEmpty().map { (path, more) -> Item(app.phone, path, path.substringAfterLast('/'), true, -1, -1).let { Shown.One(it, shell.placeOf(it), "+" + sizeText(more)) } } }
+                if (grown != null && rows.isEmpty()) Empty(stringResource(R.string.none_grown)) else FileList(app, rows, rememberLazyListState(), null, {}) { shell.goTo(Where(app.phone.id, it.path)) }
             }
             else -> {
                 val rows = remember(found) { found.folders.map { (folder, size) -> Shown.One(folder, shell.placeOf(folder), sizeText(size)) } }
@@ -388,15 +407,17 @@ fun BinPage(shell: Shell) {
         shell.quickly {
             var done = 0
             var error: IOException? = null
+            val things = ArrayList<Thing>()
             for (one in all) {
                 try {
-                    app.bin.restore(one)
+                    things += Thing(null, Where(app.phone.id, app.bin.restore(one)))
                     done++
                 } catch (e: IOException) {
                     error = e
                 }
             }
-            val why = error;
+            val why = error
+            shell.note(Did.RESTORED, things);
             { app.tell(if (why == null) shell.count(R.plurals.restored, done) else shell.wordsFor(why)) }
         }
     }

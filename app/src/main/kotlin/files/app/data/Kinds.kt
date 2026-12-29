@@ -21,7 +21,7 @@ private val endings = mapOf(
 fun kindOf(name: String) = endings[endingOf(name)] ?: Kind.OTHER
 
 // Endings that open in the text page
-private val texts = ("txt md markdown log csv json xml html htm css js ts kt kts java py sh bat ps1 c h cpp hpp cs go rs rb php sql ini cfg conf properties gradle toml yaml yml " +
+private val texts = ("txt md markdown log csv tsv json xml html htm css js ts kt kts java py sh bat ps1 c h cpp hpp cs go rs rb php sql ini cfg conf properties gradle toml yaml yml " +
     "srt vtt gitignore env tex bib nfo m3u m3u8 pem pub asc").split(' ').toSet()
 
 fun isText(name: String) = endingOf(name) in texts && kindOf(name) != Kind.VIDEO || name.startsWith(".") && '.' !in name.drop(1)

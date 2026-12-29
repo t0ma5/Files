@@ -71,6 +71,9 @@ interface Place {
 
     // -1: not known
     fun free(path: String): Long = -1
+
+    // The largest file that can be there
+    fun largest(path: String): Long = Long.MAX_VALUE
 }
 
 // For what is nice to have. If it fails, nothing is lost.
@@ -220,6 +223,7 @@ class PhonePlace(private val storages: () -> List<String>) : Place {
     override fun settle(folder: String) = quietly { FileChannel.open(at(folder), StandardOpenOption.READ).use { it.force(true) } }
 
     override fun free(path: String) = File(path).usableSpace
+    override fun largest(path: String) = storageOf(path)?.let { largestOn(it.substringAfterLast('/')) } ?: Long.MAX_VALUE
 }
 
 // Is it this folder, or something in it?

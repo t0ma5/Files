@@ -9,7 +9,9 @@ import org.json.JSONObject
 data class Where(val place: String, val path: String)
 
 // last: when everything was in the backup for the last time. 0: never
-class BackupPair(val from: Where, val to: Where, val last: Long, val check: Boolean) {
+// ran: when nothing new was left to copy. Files that the user leaves out on purpose don't count.
+// checked: when all of it was read for the last time. book: the name of its list of checksums, empty until then
+data class BackupPair(val from: Where, val to: Where, val last: Long, val check: Boolean, val ran: Long = 0, val checked: Long = 0, val book: String = "") {
     val key get() = listOf(from.place, from.path, to.place, to.path).joinToString("\n")
 }
 
@@ -18,7 +20,7 @@ fun backupsIn(text: String): List<BackupPair> = try {
     (0 until all.length()).map { i ->
         val one = all.getJSONObject(i)
         fun where(name: String) = one.getJSONObject(name).let { Where(it.getString("place"), it.getString("path")) }
-        BackupPair(where("from"), where("to"), one.optLong("last"), one.optBoolean("check", true))
+        BackupPair(where("from"), where("to"), one.optLong("last"), one.optBoolean("check", true), one.optLong("ran"), one.optLong("checked"), one.optString("book"))
     }
 } catch (_: JSONException) {
     emptyList()
@@ -26,7 +28,7 @@ fun backupsIn(text: String): List<BackupPair> = try {
 
 fun textOf(pairs: List<BackupPair>): String {
     fun where(one: Where) = JSONObject().put("place", one.place).put("path", one.path)
-    return JSONArray(pairs.map { JSONObject().put("from", where(it.from)).put("to", where(it.to)).put("last", it.last).put("check", it.check) }).toString()
+    return JSONArray(pairs.map { JSONObject().put("from", where(it.from)).put("to", where(it.to)).put("last", it.last).put("check", it.check).put("ran", it.ran).put("checked", it.checked).put("book", it.book) }).toString()
 }
 
 // newer: changed in the backup later than in the original, so nobody knows which one is right
@@ -58,3 +60,11 @@ fun planOf(compared: Compared): BackupPlan {
     }
     return BackupPlan(new, changed, newer, left)
 }
+
+private const val DAY = 24 * 3600_000L
+const val BACKUP_DAYS = 30
+
+// Those that nobody ran for a month
+fun overdue(pairs: List<BackupPair>, now: Long): List<BackupPair> = pairs.filter { daysSince(it, now) >= BACKUP_DAYS || maxOf(it.last, it.ran) == 0L }
+
+fun daysSince(pair: BackupPair, now: Long): Int = ((now - maxOf(pair.last, pair.ran)) / DAY).coerceIn(0, 100_000).toInt()

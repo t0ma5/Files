@@ -1,5 +1,12 @@
 package files.app
 
+import files.app.data.Where
+import files.app.data.BackupPair
+import files.app.data.Changes
+import files.app.data.Checkup
+import files.app.data.SpaceBook
+import files.app.data.SumBook
+import java.io.File
 import android.Manifest
 import android.app.Activity
 import android.app.Application
@@ -55,6 +62,15 @@ open class FilesApp : Application() {
         private set
     lateinit var thumbs: Thumbs
         private set
+    lateinit var changes: Changes
+        private set
+    lateinit var space: SpaceBook
+        private set
+
+    // What was found when backups were checked, by the key of each. Until the app ends.
+    var checkups by mutableStateOf<Map<String, Checkup>>(emptyMap())
+    private val books get() = File(filesDir, "sums")
+    fun bookOf(pair: BackupPair) = SumBook(File(books, pair.book))
 
     // The first one is the phone, the others are SD cards
     var storages by mutableStateOf<List<Storage>>(emptyList())
@@ -66,6 +82,17 @@ open class FilesApp : Application() {
     var version by mutableIntStateOf(0)
         private set
     val news = Channel<News>(4, BufferOverflow.DROP_OLDEST)
+
+    // A file or a folder was locked away: its name must not stay in any of the lists that this app keeps
+    suspend fun forgetNames(path: String) {
+        changes.forget(Where(phone.id, path))
+        space.forget(path)
+        for (pair in settings.backups) {
+            if (pair.book.isEmpty() || pair.to.place != phone.id || !path.startsWith(pair.to.path + "/")) continue
+            val own = path.removePrefix(pair.to.path + "/")
+            quietly { bookOf(pair).run { write(read().filterKeys { it != own && !it.startsWith("$own/") }) } }
+        }
+    }
 
     val main get() = storages.first().path
     private var safPlaces = emptyMap<String, SafPlace>()
@@ -161,9 +188,14 @@ open class FilesApp : Application() {
         closed = Closed(this, paths)
         locked = Locked(this, phone) { main }
         thumbs = Thumbs(this)
+        changes = Changes(File(filesDir, "changes.json"), scope)
+        space = SpaceBook(File(filesDir, "space.json"))
         hasAccess = mayAll()
         registerActivityLifecycleCallbacks(Leaving())
         scope.launch(Dispatchers.IO) { quietly { offerShortcuts(this@FilesApp) } }
+        // Lists of backups that were forgotten. Not at once, as that can be undone.
+        val wanted = settings.backups.mapTo(HashSet()) { it.book }
+        scope.launch(Dispatchers.IO) { books.listFiles()?.forEach { if (it.name !in wanted && it.lastModified() < System.currentTimeMillis() - 24 * 3600_000L) it.delete() } }
         // Copies of files from archives that were opened with another app
         scope.launch(Dispatchers.IO) {
             externalCacheDir?.resolve("opened")?.deleteRecursively()

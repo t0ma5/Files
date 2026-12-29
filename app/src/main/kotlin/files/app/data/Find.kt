@@ -168,7 +168,10 @@ private fun indexed(resolver: ContentResolver, since: Long): List<String>? {
 
 // Looked at once for "Used space", large files and duplicates
 // empty: folders without any file below them, only the uppermost ones
-class Scan(val files: List<Item>, val folders: List<Pair<Item, Long>>, val kinds: Map<Kind, Long>, val empty: List<Item> = emptyList())
+// sizes: of the folders near the top, by path, and of the top folders themselves
+class Scan(val files: List<Item>, val folders: List<Pair<Item, Long>>, val kinds: Map<Kind, Long>, val empty: List<Item> = emptyList(), val sizes: Map<String, Long> = emptyMap())
+
+private const val DEEP = 4
 
 private const val MOST_LARGE = 200
 
@@ -214,9 +217,11 @@ suspend fun scan(place: Place, top: List<String>, onCount: (Int) -> Unit): Scan 
         if (folder in used || self == null || !canGo(self, top)) empty += without
         return size
     }
-    for (folder in top) add(folder)
+    val sizes = HashMap<String, Long>()
+    for (folder in top) sizes[folder] = add(folder)
+    for ((folder, size) in folders) if (size >= LEAST_GROWN && top.any { folder.path.startsWith("$it/") && folder.path.count { letter -> letter == '/' } - it.count { letter -> letter == '/' } <= DEEP }) sizes[folder.path] = size
     val kinds = files.groupingBy { kindOf(it.name) }.fold(0L) { sum, item -> sum + item.size }
-    return Scan(files, folders.sortedByDescending { it.second }.take(MOST_LARGE), kinds, empty)
+    return Scan(files, folders.sortedByDescending { it.second }.take(MOST_LARGE), kinds, empty, sizes)
 }
 
 fun Scan.largest() = files.sortedByDescending { it.size }.take(MOST_LARGE)

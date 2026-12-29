@@ -1,6 +1,10 @@
 // What is in a folder, and the row with the path
 package files.app.ui
 
+import files.app.data.Where
+import files.app.data.daysSince
+import files.app.data.overdue
+import androidx.compose.ui.res.pluralStringResource
 import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -186,6 +190,11 @@ fun PathRow(app: FilesApp, spot: Spot, onOpen: (Spot) -> Unit) {
     }
 }
 
+private fun nameOf(app: FilesApp, places: List<SafPlace>, where: Where): String {
+    val storage = app.storages.find { it.path == where.path }
+    return storage?.name ?: where.path.substringAfterLast('/').ifEmpty { places.find { it.id == where.place }?.title.orEmpty() }
+}
+
 // The rows above the main folder: cards, folders of other apps, the locked folder, starred folders
 @Composable
 private fun waysOf(shell: Shell, pane: Pane): List<Shown> {
@@ -207,6 +216,14 @@ private fun waysOf(shell: Shell, pane: Pane): List<Shown> {
         }
     }
     val rows = ArrayList<Shown>()
+    // Above everything else, or nobody would see it. Not while one is running.
+    val old = if (app.settings.reminds && app.jobs.running.isEmpty()) overdue(app.settings.backups, System.currentTimeMillis()) else emptyList()
+    old.singleOrNull()?.let { pair ->
+        val name = stringResource(R.string.backup_of, pair.from.path.substringAfterLast('/').ifEmpty { stringResource(R.string.phone) }, nameOf(app, places, pair.to))
+        val days = daysSince(pair, System.currentTimeMillis())
+        rows += Shown.Way("backup", name, R.drawable.ic_copy, if (maxOf(pair.last, pair.ran) == 0L) stringResource(R.string.never_backed_up) else pluralStringResource(R.plurals.last_backup, days, days)) { shell.openBackupOf(pair) }
+    }
+    if (old.size > 1) rows += Shown.Way("backup", stringResource(R.string.backups), R.drawable.ic_copy, pluralStringResource(R.plurals.old_backups, old.size, old.size)) { shell.show(Page.Backups) }
     for (card in app.storages.drop(1)) {
         rows += Shown.Way(card.path, card.name.orEmpty(), R.drawable.ic_card, sizes[card.path]?.let { (free, all) -> stringResource(R.string.free_of, sizeText(free), sizeText(all)) }) { pane.open(Spot(app.phone, card.path)) }
     }

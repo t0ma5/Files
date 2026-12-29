@@ -1,6 +1,15 @@
 // What the pages have in common: which folder is open, what is chosen, and what can be done with it
 package files.app.ui
 
+import files.app.data.Grown
+import files.app.data.Change
+import files.app.data.Checkup
+import files.app.data.Did
+import files.app.data.Thing
+import files.app.data.Where
+import files.app.data.checkUp
+import files.app.data.hasWords
+import java.util.UUID
 import files.app.data.sorted
 import files.app.data.isPdf
 import files.app.data.canDraw
@@ -141,6 +150,11 @@ sealed interface Page {
     class NewNamesOf(val items: List<Item>) : Page
     class Compare(val first: Spot, val second: Spot) : Page
     class Backup(val from: Spot, val to: Spot) : Page
+    class BringBack(val backup: Spot, val to: Spot) : Page
+    class Harmed(val from: Spot, val to: Spot, val key: String) : Page
+    class Words(val item: Item) : Page
+    class Changed(val change: Change) : Page
+    data object Changes : Page
     data object Backups : Page
     data object CleanUp : Page
     data object Space : Page
@@ -154,6 +168,7 @@ sealed interface Page {
 val Page.isLocked get() = when (this) {
     is Page.Text -> item.place is LockedPlace
     is Page.Pdf -> item.place is LockedPlace
+    is Page.Words -> item.place is LockedPlace
     is Page.Pictures -> items.any { it.place is LockedPlace }
     is Page.Play -> items.any { it.place is LockedPlace }
     else -> false
@@ -184,6 +199,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
 
     // Kept while the pages of "Used space" and "Duplicates" are open
     var scan by mutableStateOf<Scan?>(null)
+    var grown by mutableStateOf<Grown?>(null)
 
     fun show(page: Page) {
         pages = pages + page
@@ -192,6 +208,21 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     fun closePage() {
         pages = pages.dropLast(1)
         if (pages.isEmpty()) scan = null
+    }
+
+    // A folder that a page wants to show in the list below the pages
+    var wanted by mutableStateOf<Spot?>(null)
+
+    fun goTo(folder: Where) = quickly {
+        val spot = spotOf(app, folder) ?: throw Trouble(R.string.folder_gone);
+        { wanted = spot }
+    }
+
+    // "Phone/Documents/Travel"
+    fun wayText(spot: Spot): String {
+        val top = if (spot.place is SafPlace) spot.place.title else app.storages.find { spot.path == it.path || spot.path.startsWith(it.path + "/") }?.let { it.name ?: text(R.string.phone) }.orEmpty()
+        val below = if (spot.place is SafPlace) spot.path else spot.path.removePrefix(app.phone.storageOf(spot.path).orEmpty()).trim('/')
+        return if (below.isEmpty()) top else "$top/$below"
     }
 
     fun leaveLocked() {
@@ -233,10 +264,14 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         }
     }
 
-    private fun undoing(steps: List<Step>): (() -> Unit) = {
+    // For "Last changes". Gives back what "Undo" needs to mark it there.
+    fun note(did: Did, things: List<Thing>): List<Long> = if (app.settings.writesDown && things.isNotEmpty()) listOf(app.changes.add(did, things)) else emptyList()
+
+    private fun undoing(steps: List<Step>, notes: List<Long> = emptyList()): (() -> Unit) = {
         quickly {
             val moves = ArrayList<Move>()
-            val failed = undo(steps, app.bin) { moves += it };
+            val failed = undo(steps, app.bin) { moves += it }
+            if (failed == 0 && notes.isNotEmpty()) app.changes.undone(notes);
             {
                 follow(moves)
                 if (failed > 0) app.tell(count(R.plurals.undo_failed, failed))
@@ -257,7 +292,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     }
 
     // What was done before "Try again", so that "Undo" takes back all of it
-    class Earlier(val steps: List<Step>, val canUndo: Boolean, val files: Int)
+    class Earlier(val steps: List<Step>, val canUndo: Boolean, val files: Int, val notes: List<Long> = emptyList())
 
     // groups: a folder, and what goes into it. roots: what the user chose in the beginning
     // answer: instead of asking the user, when it is clear. onGood: nothing went wrong
@@ -267,8 +302,14 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     ) {
         var work: Transfer? = null
         var removed = false
+        var toldTooLarge = false
         app.jobs.start(if (isMove) R.string.moving else R.string.copying, { running ->
             val transfer = Transfer(app.bin, isMove, answer ?: running::ask, check) {
+                // At once, not after an hour. At the end they are in the list of what is not done.
+                if (it.tooLarge > 0 && !toldTooLarge) {
+                    toldTooLarge = true
+                    app.tell(count(R.plurals.too_large_left, it.tooLarge))
+                }
                 running.tell(it.part, if (it.checked >= 0) text(R.string.checking_of, it.checked, it.toCheck) else text(if (isMove) R.string.moving_of else R.string.copying_of, it.files, it.allFiles))
             }
             work = transfer
@@ -321,11 +362,12 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     private fun tellAbout(work: Transfer?, error: Exception?, isMove: Boolean, target: Place, roots: List<Item>, earlier: Earlier?, removed: Boolean, check: Boolean, answer: (suspend (Clashing) -> Answer)?) {
         val steps = earlier?.steps.orEmpty() + work?.steps.orEmpty()
         val canUndo = !removed && work?.canUndo != false && earlier?.canUndo != false
-        val undo = undoing(steps).takeIf { steps.isNotEmpty() && canUndo }
+        val notes = earlier?.notes.orEmpty() + note(if (isMove) Did.MOVED else Did.COPIED, work?.things.orEmpty())
+        val undo = undoing(steps, notes).takeIf { steps.isNotEmpty() && canUndo }
         val failed: List<Failed> = work?.failed.orEmpty()
         val done = (work?.files ?: 0) + (earlier?.files ?: 0)
         // A box, as a message would be gone before anybody read the names
-        if (failed.isNotEmpty() && error !is CancellationException) app.notDone += NotDone(failed, isMove, target, roots, Earlier(steps, canUndo, done), check, answer, undo)
+        if (failed.isNotEmpty() && error !is CancellationException) app.notDone += NotDone(failed, isMove, target, roots, Earlier(steps, canUndo, done, notes), check, answer, undo)
         val unchecked = work?.unchecked ?: 0
         val more = if (unchecked > 0) ". " + count(R.plurals.not_checked, unchecked) else ""
         when {
@@ -347,9 +389,10 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         }
     }
 
-    fun backUp(from: Spot, to: Spot, todo: List<Different>, check: Boolean) {
-        val known = app.settings.backups.find { it.from == whereOf(from) && it.to == whereOf(to) }
-        app.settings.saveBackup(BackupPair(whereOf(from), whereOf(to), known?.last ?: 0, check))
+    // onGood: what is remembered when nothing went wrong
+    fun backUp(from: Spot, to: Spot, todo: List<Different>, check: Boolean, onGood: (BackupPair) -> BackupPair = { it }) {
+        fun known() = app.settings.backups.find { it.from == whereOf(from) && it.to == whereOf(to) }
+        app.settings.saveBackup(known()?.copy(check = check) ?: BackupPair(whereOf(from), whereOf(to), 0, check))
         val seen = todo.mapNotNull { it.second }.associateBy { it.path }
         val groups = todo.mapNotNull { one -> one.first?.let { (if (one.folder.isEmpty()) to.path else to.place.child(to.path, one.folder)) to it } }.groupBy({ it.first }, { it.second })
         // Only what was shown is replaced. If it changed since, it stays, and the page shows it again.
@@ -357,7 +400,61 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
             val old = seen[clash.old.path]
             Answer(if (old != null && old.size == clash.old.size && old.changed == clash.old.changed) Clash.REPLACE else Clash.SKIP, false)
         }
-        transfer(groups.toList(), false, to.place, groups.values.flatten(), null, check, answer)
+        transfer(groups.toList(), false, to.place, groups.values.flatten(), null, check, answer) { known()?.let { app.settings.saveBackup(onGood(it)) } }
+    }
+
+    // Reads the whole backup and compares it with what it was the last time. Changes nothing in it.
+    fun checkForDamage(from: Spot, to: Spot, known: BackupPair) {
+        val pair = if (known.book.isEmpty()) known.copy(book = UUID.randomUUID().toString()).also(app.settings::saveBackup) else known
+        var found: Checkup? = null
+        app.jobs.start(R.string.checking_backup, { running ->
+            val file = app.bookOf(pair)
+            val book = file.read().toMutableMap()
+            try {
+                found = checkUp(from.place, from.path, to.place, to.path, book) { done, all, part -> running.tell(part, text(R.string.checking_of, done, all)) }
+            } finally {
+                withContext(NonCancellable) { file.write(book) }
+            }
+        }) { error ->
+            val result = found
+            if (error != null || result == null) {
+                app.tell(if (error is CancellationException) text(R.string.stopped) else wordsFor(error ?: IOException()))
+            } else {
+                // The folder may have a new name by now
+                app.settings.backups.find { it.book == pair.book }?.let {
+                    app.settings.saveBackup(it.copy(checked = result.time))
+                    app.checkups += it.key to result
+                }
+                val since = if (result.changed > 0) " " + count(R.plurals.changed_since, result.changed) else ""
+                app.tell(
+                    when {
+                        result.harmed.isNotEmpty() -> count(R.plurals.harmed, result.harmed.size)
+                        result.good + result.changed == 0 -> count(R.plurals.remembered, result.new)
+                        else -> count(R.plurals.as_they_were, result.good) + since
+                    },
+                )
+            }
+        }
+    }
+
+    // From the first page. If one of the two is not there, the list says so.
+    fun openBackupOf(pair: BackupPair) = quickly {
+        val from = spotOf(app, pair.from)
+        val to = spotOf(app, pair.to);
+        { show(if (from != null && to != null) Page.Backup(from, to) else Page.Backups) }
+    }
+
+    fun openBringBack(backup: Spot, to: Spot) {
+        when {
+            !canBackUp(backup) || !canBackUp(to) -> app.tell(text(R.string.no_backup_there))
+            backup.place === to.place && (backup.place.isInside(backup.path, to.path) || backup.place.isInside(to.path, backup.path)) -> app.tell(text(R.string.backup_inside))
+            else -> show(Page.BringBack(backup, to))
+        }
+    }
+
+    fun bringBack(missing: List<Different>, to: Spot) = quickly {
+        if (to.place is PhonePlace && !File(to.path).isDirectory && !File(to.path).mkdirs()) throw Trouble(R.string.folder_gone);
+        { copyInto(missing.groupBy({ if (it.folder.isEmpty()) to.path else to.place.child(to.path, it.folder) }, { it.second }).mapValues { (_, all) -> all.filterNotNull() }, to.place) }
     }
 
     fun chooseAndTransfer(items: List<Item>, isMove: Boolean, onDone: () -> Unit) {
@@ -386,11 +483,12 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                         error = e
                     }
                 }
+                val notes = note(Did.DELETED, steps.mapNotNull { step -> (step as? Step.Deleted)?.let { Thing(Where(app.phone.id, it.thing.from), null) } });
                 {
                     val why = error
                     if (steps.isNotEmpty()) {
                         val done = count(R.plurals.in_bin, steps.size)
-                        app.tell(if (why == null) done else done + ". " + wordsFor(why), undoing(steps))
+                        app.tell(if (why == null) done else done + ". " + wordsFor(why), undoing(steps, notes))
                     } else if (why != null) {
                         app.tell(wordsFor(why))
                     }
@@ -404,6 +502,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
 
     fun deleteForGood(items: List<Item>) {
         var done = 0
+        val gone = ArrayList<Thing>()
         app.jobs.start(R.string.deleting, { running ->
             var failed: IOException? = null
             for (item in items) {
@@ -411,6 +510,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                     val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
                     item.place.removeAll(item) { if (job?.isActive == false) throw CancellationException() }
                     done++
+                    gone += Thing(Where(item.place.id, item.path), null)
                     running.tell(done.toFloat() / items.size, text(R.string.deleting_of, done, items.size))
                 } catch (e: IOException) {
                     failed = e
@@ -418,6 +518,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
             }
             failed?.let { throw it }
         }) { error ->
+            note(Did.GONE, gone)
             app.tell(withCount(error, count(R.plurals.deleted, done), done))
         }
     }
@@ -437,7 +538,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         {
             val step = Step.Moved(item.place, item.path, to, mayBeKnown(item))
             if (step.isKnown) follow(listOf(moveOf(step)))
-            app.tell(text(R.string.renamed), undoing(listOf(step)))
+            app.tell(text(R.string.renamed), undoing(listOf(step), note(Did.RENAMED, listOf(Thing(Where(item.place.id, item.path), Where(item.place.id, to))))))
         }
     }
 
@@ -445,7 +546,9 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     private fun follow(moves: List<Move>) {
         if (moves.isEmpty()) return
         app.settings.follow(moves)
-        app.scope.launch(Dispatchers.IO) { quietly { moveFolderIcons(app, moves) } }
+        app.scope.launch(Dispatchers.IO) { quietly { moveFolderIcons(app, moves) }
+            app.space.follow(moves)
+        }
     }
 
     // Through names nobody has, so that two can change places
@@ -474,7 +577,8 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         };
         {
             follow(steps.filterIsInstance<Step.Moved>().filter { it.isKnown }.map(::moveOf))
-            app.tell(count(R.plurals.renamed_many, changing.size), undoing(steps))
+            val notes = note(Did.RENAMED, changing.map { (item, name) -> Thing(Where(item.place.id, item.path), Where(item.place.id, item.place.child(item.place.parent(item.path).orEmpty(), name))) })
+            app.tell(count(R.plurals.renamed_many, changing.size), undoing(steps, notes))
         }
     }
 
@@ -697,7 +801,13 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
             if (items.any(app.locked::holds)) throw Trouble(R.string.locked_itself)
             app.locked.busy.incrementAndGet()
             try {
-                for (item in items) add(item, "")
+                for (item in items) {
+                    try {
+                        add(item, "")
+                    } finally {
+                        withContext(NonCancellable) { app.forgetNames(item.path) }
+                    }
+                }
             } finally {
                 app.locked.busy.decrementAndGet()
                 app.locked.refresh()
@@ -762,7 +872,9 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                 showInside(item, Page.Pictures(all, all.indexOfFirst { it.path == item.path }.coerceAtLeast(0)))
             }
             comesInParts(item.name) -> readParts(item)
-            else -> openWith(item)
+            hasWords(item.name) && item.place is ArchivePlace -> showInside(item, Page.Words(item))
+            // An office app shows more than the text. Without one, the text is better than nothing.
+            else -> openWith(item, onNone = if (hasWords(item.name)) ({ show(Page.Words(item)) }) else null)
         }
     }
 
@@ -784,12 +896,13 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     fun openLocked(item: Item, beside: List<Item>) = when {
         isText(item.name) -> show(Page.Text(item))
         isPdf(item.name) -> show(Page.Pdf(item))
+        hasWords(item.name) -> show(Page.Words(item))
         canDraw(item.name) -> beside.filter { canDraw(it.name) }.let { all -> show(Page.Pictures(all, all.indexOf(item).coerceAtLeast(0))) }
         kindOf(item.name) == Kind.VIDEO || kindOf(item.name) == Kind.MUSIC -> beside.filter { kindOf(it.name) == kindOf(item.name) }.let { all -> show(Page.Play(all, all.indexOf(item).coerceAtLeast(0))) }
         else -> openWith(item)
     }
 
-    fun openAsText(item: Item) = showInside(item, Page.Text(item))
+    fun openAsText(item: Item) = showInside(item, if (hasWords(item.name)) Page.Words(item) else Page.Text(item))
 
     // For the process that draws. It can only read from the one file that it gets, and must be able to jump in it.
     // Closed here in any case, also when the page is left at the wrong moment.
@@ -874,10 +987,11 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
 
     private class LocationStays(val name: String) : IOException("Location stays")
 
-    fun openWith(item: Item, choose: Boolean = false) {
+    // onNone: no app can open it
+    fun openWith(item: Item, choose: Boolean = false, onNone: (() -> Unit)? = null) {
         app.jobs.start(R.string.opening, {
             val uri = addressOf(item)
-            withContext(Dispatchers.Main) { view(uri, mimeOf(item.name), choose, item.place is PhonePlace || item.place is SafPlace) }
+            withContext(Dispatchers.Main) { view(uri, mimeOf(item.name), choose, item.place is PhonePlace || item.place is SafPlace, onNone) }
         }, isShort = true) { error ->
             val archive = item.place as? ArchivePlace
             when {
@@ -892,10 +1006,10 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         }
     }
 
-    fun view(uri: Uri, type: String, choose: Boolean, canWrite: Boolean) {
+    fun view(uri: Uri, type: String, choose: Boolean, canWrite: Boolean, onNone: (() -> Unit)? = null) {
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         if (canWrite) intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        start(if (choose) Intent.createChooser(intent, null) else intent)
+        start(if (choose) Intent.createChooser(intent, null) else intent, onNone)
     }
 
     // withoutLocation: only photos. Either all of them can do it, or nothing is shared.
@@ -921,11 +1035,11 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         }, isShort = true) { error -> if (error != null && error !is CancellationException) app.tell(if (error is LocationStays) text(R.string.location_left, error.name) else wordsFor(error)) }
     }
 
-    fun start(intent: Intent) {
+    fun start(intent: Intent, onNone: (() -> Unit)? = null) {
         try {
             activity.startActivity(intent)
         } catch (_: ActivityNotFoundException) {
-            app.tell(if (intent.data?.scheme == "https") text(R.string.no_browser, intent.data.toString()) else text(R.string.no_app))
+            if (onNone != null) onNone() else app.tell(if (intent.data?.scheme == "https") text(R.string.no_browser, intent.data.toString()) else text(R.string.no_app))
         } catch (_: SecurityException) {
             app.tell(text(R.string.not_allowed))
         }

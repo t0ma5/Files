@@ -80,6 +80,12 @@ class TestDrawer : Drawer {
         return picture
     }
 
+    override val canFind get() = true
+
+    // The title is on each page, and once more on the second
+    override suspend fun find(page: Int, words: String): List<List<android.graphics.RectF>> =
+        if (title.orEmpty().contains(words, ignoreCase = true)) List(if (page == 1) 2 else 1) { listOf(android.graphics.RectF(21f, 26f + it * 100, 80f, 38f + it * 100)) } else emptyList()
+
     override suspend fun picture(file: ParcelFileDescriptor, width: Int, height: Int): Bitmap = ParcelFileDescriptor.AutoCloseInputStream(file).use {
         android.graphics.BitmapFactory.decodeStream(it) ?: throw Trouble(R.string.cant_show)
     }
@@ -178,6 +184,25 @@ object ZipTools {
         }
     }
 }
+
+// Only what a Word file must have
+fun paper(file: File, xml: String, name: String = "word/document.xml") {
+    file.parentFile!!.mkdirs()
+    ZipOutputStream(file.outputStream()).use { zip ->
+        for ((entry, text) in listOf("mimetype" to "x", name to xml)) {
+            zip.putNextEntry(ZipEntry(entry))
+            zip.write(text.toByteArray())
+        }
+    }
+}
+
+const val LETTER = """<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><w:body>
+<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr><w:r><w:t>Our trip</w:t></w:r></w:p>
+<w:p><w:r><w:t xml:space="preserve">We leave </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>on Friday</w:t></w:r><w:r><w:delText>never</w:delText></w:r><w:r><w:tab/><w:t>early &amp; dry</w:t></w:r></w:p>
+<w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>boots</w:t></w:r></w:p>
+<mc:AlternateContent><mc:Choice><w:p><w:r><w:t>once</w:t></w:r></w:p></mc:Choice><mc:Fallback><w:p><w:r><w:t>twice</w:t></w:r></w:p></mc:Fallback></mc:AlternateContent>
+<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Day</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Place</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Harbor</w:t></w:r></w:p><w:p><w:r><w:t>Island</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+</w:body></w:document>"""
 
 fun paint(file: File, width: Int, height: Int, color: Int) {
     file.parentFile!!.mkdirs()

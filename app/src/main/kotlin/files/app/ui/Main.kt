@@ -104,7 +104,7 @@ fun Frame(app: FilesApp, shell: Shell, content: @Composable () -> Unit) {
             Box(Modifier.fillMaxSize().quietIf(shell.pages.isNotEmpty())) { content() }
             shell.pages.forEachIndexed { i, page ->
                 // Touches where the page has nothing must not reach what is under it
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) { }.quietIf(i < shell.pages.lastIndex)) { if (isOpen || !page.isLocked) PageOf(shell, page) }
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) { }.quietIf(i < shell.pages.lastIndex)) { if (!page.isLocked) PageOf(shell, page) else if (isOpen) NotLearned { PageOf(shell, page) } }
             }
             Boxes(shell)
             // Not over the button of the page where a folder is chosen
@@ -117,6 +117,11 @@ fun Frame(app: FilesApp, shell: Shell, content: @Composable () -> Unit) {
 private fun PageOf(shell: Shell, page: Page) = when (page) {
     is Page.Text -> TextPage(shell, page.item, page.words, shell::closePage)
     is Page.Pdf -> PdfPage(shell, page.item, shell::closePage)
+    is Page.Words -> WordsPage(shell, page.item, shell::closePage)
+    is Page.BringBack -> BringBackPage(shell, page.backup, page.to)
+    is Page.Harmed -> HarmedPage(shell, page.from, page.to, page.key)
+    is Page.Changed -> ChangedPage(shell, page.change)
+    Page.Changes -> ChangesPage(shell)
     is Page.Pictures -> PicturesPage(shell, page.items, page.at, shell::closePage)
     is Page.Play -> PlayPage(shell, page.items, page.at, shell::closePage)
     is Page.Details -> DetailsPage(shell, page.items)
@@ -221,6 +226,15 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
                 }
             }
             onStarted()
+        }
+    }
+    LaunchedEffect(shell.wanted) {
+        shell.wanted?.let { spot ->
+            while (shell.pages.isNotEmpty()) shell.closePage()
+            words = null
+            tab = Tab.FOLDERS
+            pane.open(spot)
+            shell.wanted = null
         }
     }
     val chosen = shown.filter { it.key in pane.chosen }
@@ -408,6 +422,7 @@ private fun Top(
                 if (isHome) Choice(R.string.backup) { shell.show(Page.Backups) } else null,
                 Choice(R.string.used_space) { shell.show(Page.Space) },
                 Choice(R.string.bin) { shell.show(Page.Bin) },
+                if (isHome) Choice(R.string.last_changes) { shell.show(Page.Changes) } else null,
                 Choice(R.string.settings, divider = true) { shell.show(Page.Settings) },
             )
         }

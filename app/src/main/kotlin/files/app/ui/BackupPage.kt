@@ -39,7 +39,7 @@ fun whereOf(spot: Spot) = Where(spot.place.id, spot.path)
 fun canBackUp(spot: Spot) = spot.place is PhonePlace || spot.place is SafPlace
 
 // null: the drive or the card is not there
-private fun spotOf(app: FilesApp, where: Where): Spot? =
+fun spotOf(app: FilesApp, where: Where): Spot? =
     if (where.place == app.phone.id) Spot(app.phone, where.path).takeIf { app.phone.storageOf(where.path) != null && File(where.path).isDirectory } else app.places().find { it.id == where.place }?.let { Spot(it, where.path) }
 
 @Composable
@@ -57,23 +57,38 @@ fun BackupsPage(shell: Shell) {
             })
         })
     }
-    ToolScreen(stringResource(R.string.backups), shell::closePage, { if (pairs.isNotEmpty()) IconAction(R.drawable.ic_add, stringResource(R.string.new_backup), add) }) {
+    // Also on a new phone, that knows nothing of the backup yet
+    val bringBack = {
+        shell.show(Page.Choose(R.string.bring_back_from, R.string.use_backup, null) { backup ->
+            shell.closePage()
+            shell.show(Page.Choose(R.string.bring_back_to, R.string.bring_back_here, Spot(app.phone, app.main)) { to ->
+                shell.closePage()
+                shell.openBringBack(backup, to)
+            })
+        })
+    }
+    ToolScreen(stringResource(R.string.backups), shell::closePage, {
+        if (pairs.isNotEmpty()) MenuAction(R.drawable.ic_add, stringResource(R.string.new_thing)) { listOf(Choice(R.string.new_backup, action = add), Choice(R.string.bring_back, action = bringBack)) }
+    }) {
         JobRows(app)
         val found = spots
         when {
-            pairs.isEmpty() -> EmptyStart(stringResource(R.string.no_backups), Action(stringResource(R.string.new_backup), strong = true, onClick = add))
+            pairs.isEmpty() -> EmptyStart(stringResource(R.string.no_backups), Action(stringResource(R.string.new_backup), strong = true, onClick = add), Action(stringResource(R.string.bring_back), onClick = bringBack))
             found == null -> Waiting()
             else -> {
                 val rows = pairs.map { pair ->
                     val (from, to) = found[pair.key] ?: (null to null)
                     val name = stringResource(R.string.backup_of, nameOf(app, from, pair.from), nameOf(app, to, pair.to))
+                    // Deleted on the phone, but the backup is there
+                    val isLost = from == null && to != null && pair.from.place == app.phone.id && app.phone.storageOf(pair.from.path) != null
                     val note = when {
+                        isLost -> stringResource(R.string.folder_lost)
                         from == null || to == null -> stringResource(R.string.not_connected)
                         pair.last > 0 -> stringResource(R.string.backed_up_at, exactTime(pair.last))
                         else -> stringResource(R.string.backup_not_whole)
                     }
                     Shown.Way(pair.key, name, R.drawable.ic_copy, note) {
-                        if (from == null || to == null) app.tell(shell.text(R.string.not_connected_note)) else shell.show(Page.Backup(from, to))
+                        if (isLost && to != null) shell.openBringBack(to, Spot(app.phone, pair.from.path)) else if (from == null || to == null) app.tell(shell.text(R.string.not_connected_note)) else shell.show(Page.Backup(from, to))
                     }
                 }
                 FileList(app, rows, rememberLazyListState(), null, {}) { }
@@ -84,13 +99,6 @@ fun BackupsPage(shell: Shell) {
 
 @Composable
 private fun nameOf(app: FilesApp, spot: Spot?, where: Where) = if (spot != null) titleOf(app, spot) else where.path.substringAfterLast('/').ifEmpty { stringResource(R.string.other_app) }
-
-@Composable
-private fun wayTo(app: FilesApp, spot: Spot): String {
-    val top = if (spot.place is SafPlace) spot.place.title else app.storages.find { spot.path == it.path || spot.path.startsWith(it.path + "/") }?.let { it.name ?: stringResource(R.string.phone) }.orEmpty()
-    val below = if (spot.place is SafPlace) spot.path else spot.path.removePrefix(app.phone.storageOf(spot.path).orEmpty()).trim('/')
-    return if (below.isEmpty()) top else "$top/$below"
-}
 
 @Composable
 fun BackupPage(shell: Shell, from: Spot, to: Spot) {
@@ -112,17 +120,21 @@ fun BackupPage(shell: Shell, from: Spot, to: Spot) {
             val found = withContext(Dispatchers.IO) { planOf(compare(from.place, from.path, to.place, to.path, trustsNewer = to.place is SafPlace) { count = it }) }
             plan = found
             isLooking = false
-            app.settings.backups.find { it.key == key }?.let { if (found.isDone) app.settings.saveBackup(BackupPair(it.from, it.to, System.currentTimeMillis(), it.check)) }
+            val now = System.currentTimeMillis()
+            app.settings.backups.find { it.key == key }?.let {
+                if (found.isDone) app.settings.saveBackup(it.copy(last = now, ran = now)) else if (found.new.isEmpty() && found.changed.isEmpty()) app.settings.saveBackup(it.copy(ran = now))
+            }
         }
     }
     val now = plan
     val todo = now?.let { it.new + it.changed + if (withNewer) it.newer else emptyList() }.orEmpty()
     val hasBin = to.place is PhonePlace
-    val start = { all: List<Different> -> shell.backUp(from, to, all, check) }
+    val start = { all: List<Different> -> shell.backUp(from, to, all, check) { it.copy(ran = System.currentTimeMillis()) } }
+    val harmed = app.checkups[key]?.harmed.orEmpty()
     ToolScreen(stringResource(R.string.backup), shell::closePage, {
         if (known != null) {
             MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) {
-                listOf(Choice(R.string.forget_backup) {
+                listOf(Choice(R.string.check_for_damage) { if (app.jobs.running.isEmpty()) shell.checkForDamage(from, to, known) }, Choice(R.string.bring_back) { shell.openBringBack(to, from) }, Choice(R.string.forget_backup, divider = true) {
                     app.settings.forgetBackup(known)
                     shell.closePage()
                     app.tell(shell.text(R.string.backup_forgotten)) { app.settings.saveBackup(known) }
@@ -132,9 +144,11 @@ fun BackupPage(shell: Shell, from: Spot, to: Spot) {
     }) {
         JobRows(app)
         Column(Modifier.page().padding(horizontal = SidePadding, vertical = 8.dp), Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.from_place, wayTo(app, from)), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
-            Text(stringResource(R.string.to_place, wayTo(app, to)), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.from_place, shell.wayText(from)), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.to_place, shell.wayText(to)), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+            if (known != null && known.checked > 0) Text(stringResource(R.string.checked_at, exactTime(known.checked)), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
+        if (harmed.isNotEmpty()) Notice(pluralStringResource(R.plurals.harmed, harmed.size, harmed.size), Action(stringResource(R.string.show)) { shell.show(Page.Harmed(from, to, key)) })
         when {
             now == null -> Waiting(stringResource(R.string.comparing, count))
             now.isDone && !isLooking -> Empty(stringResource(R.string.all_backed_up))
@@ -146,7 +160,7 @@ fun BackupPage(shell: Shell, from: Spot, to: Spot) {
                     if (now.newer.isNotEmpty()) CheckRow(pluralStringResource(R.plurals.also_newer, now.newer.size, now.newer.size), withNewer) { withNewer = it }
                     CheckRow(stringResource(R.string.check_copies), check) {
                         check = it
-                        known?.let { pair -> app.settings.saveBackup(BackupPair(pair.from, pair.to, pair.last, check)) }
+                        known?.let { pair -> app.settings.saveBackup(pair.copy(check = check)) }
                     }
                     val canStart = todo.isNotEmpty() && !isLooking && app.jobs.running.isEmpty()
                     LineButton(stringResource(R.string.back_up), { if (canStart) { if (!hasBin && todo.any { it.second != null }) asks = todo else start(todo) } }, strong = true, enabled = canStart)

@@ -1,5 +1,6 @@
 package files.app
 
+import files.app.data.without
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import files.app.data.Answer
@@ -1022,6 +1023,334 @@ class EngineTest {
         work.close()
         assertEquals(1, work.failed.size)
         assertEquals(listOf("letter.txt=the only copy"), tree(file.parentFile!!))
+    }
+
+    // Backups, looked at later
+
+    private suspend fun checkUp(book: MutableMap<String, files.app.data.Sum>, to: Place = phone) = files.app.data.checkUp(phone, inside.path, to, card.path, book)
+
+    @Test
+    fun damageIsFound() = runBlocking {
+        val old = now / 1000 * 1000 - 5 * DAY
+        for (folder in listOf(inside, card)) for (name in listOf("good.txt", "bad.txt", "both.txt", "sub/changed.txt", "sub/gone.txt")) folder.with(name, "text of $name").setLastModified(old)
+        val book = HashMap<String, files.app.data.Sum>()
+        val first = checkUp(book)
+        assertEquals(listOf(0, 5, 0), listOf(first.good, first.new, first.changed))
+        assertTrue(first.harmed.isEmpty())
+        // The drive changes a letter, and nobody sees it from outside
+        fun harm(folder: File, name: String) = File(folder, name).run {
+            writeText(readText().replaceFirst('t', 'x'))
+            setLastModified(old)
+        }
+        harm(card, "bad.txt")
+        harm(card, "both.txt")
+        harm(inside, "both.txt")
+        File(card, "sub/changed.txt").writeText("a new text")
+        File(card, "sub/gone.txt").delete()
+        card.with("sub/new.txt")
+        val second = checkUp(book)
+        assertEquals(listOf(1, 1, 1), listOf(second.good, second.new, second.changed))
+        val harmed = second.harmed.associateBy { it.copy.name }
+        assertEquals(setOf("bad.txt", "both.txt", "gone.txt"), harmed.keys)
+        assertEquals(files.app.data.Harm.OTHER, harmed.getValue("bad.txt").harm)
+        assertEquals(File(inside, "bad.txt").path, harmed.getValue("bad.txt").original?.path)
+        // The original is not what it was either, so it must not be copied over anything
+        assertEquals(null, harmed.getValue("both.txt").original)
+        assertEquals(files.app.data.Harm.GONE to "sub", harmed.getValue("gone.txt").let { it.harm to it.folder })
+        // Damaged stays damaged, missing is told once
+        assertEquals(setOf("bad.txt", "both.txt"), checkUp(book).harmed.map { it.copy.name }.toSet())
+        // Copied again
+        File(inside, "bad.txt").copyTo(File(card, "bad.txt"), overwrite = true).setLastModified(old)
+        assertEquals(setOf("both.txt"), checkUp(book).harmed.map { it.copy.name }.toSet())
+    }
+
+    // In summer all dates of a FAT drive are an hour off. A damaged file must not look like a changed one because of that.
+    @Test
+    fun damageIsFoundInSummer() = runBlocking {
+        val old = now / 1000 * 1000 - 5 * DAY
+        val file = card.with("photo.raw", "abc").apply { setLastModified(old) }
+        val book = HashMap<String, files.app.data.Sum>()
+        checkUp(book)
+        file.writeText("abX")
+        file.setLastModified(old + 3600_000)
+        assertEquals(1, checkUp(book).harmed.size)
+        file.setLastModified(old + 3600_000 + 60_000)
+        assertEquals(1, checkUp(book).changed)
+    }
+
+    // Pulled out in the middle: that is no damage
+    @Test
+    fun aDriveThatIsGoneIsNotDamaged() = runBlocking {
+        for (i in 1..3) card.with("$i.txt")
+        var isGone = false
+        class Drive : Place by phone {
+            override fun list(path: String) = if (isGone) throw IOException("gone") else phone.list(path).map { it.copy(place = this) }
+            override fun read(path: String) = if (path.endsWith("2.txt")) throw IOException("gone").also { isGone = true } else phone.read(path)
+        }
+        val book = HashMap<String, files.app.data.Sum>()
+        checkUp(book)
+        val before = book.keys.toSet()
+        try {
+            checkUp(book, Drive())
+            fail("Went on")
+        } catch (e: Trouble) {
+            assertEquals(R.string.not_connected_note, e.text)
+        }
+        assertEquals(before, book.keys)
+        // Only this one can't be read
+        class Scratched : Place by phone {
+            override fun list(path: String) = phone.list(path).map { it.copy(place = this) }
+            override fun read(path: String) = if (path.endsWith("2.txt")) throw IOException("scratch") else phone.read(path)
+        }
+        val harmed = checkUp(book, Scratched()).harmed.single()
+        assertEquals(files.app.data.Harm.UNREAD to "2.txt", harmed.harm to harmed.copy.name)
+    }
+
+    @Test
+    fun sumsAreKept() {
+        val file = files.app.data.SumBook(File(inside, "book"))
+        assertTrue(file.read().isEmpty())
+        val hash = "a".repeat(64)
+        val names = listOf("a b.txt", "line\nend", "back\\slash\\n", "sub/ä.txt")
+        file.write(names.associateWith { files.app.data.Sum(3, 4, hash) })
+        assertEquals(names.toSet(), file.read().keys)
+        assertEquals(4L, file.read().getValue("a b.txt").changed)
+        File(inside, "book").writeText("broken\n" + hash + " x 1 a\n")
+        assertTrue(file.read().isEmpty())
+    }
+
+    @Test
+    fun oldBackups() {
+        val pair = BackupPair(Where("phone", "/a"), Where("phone", "/b"), 0, true)
+        val all = listOf(pair, pair.copy(last = now - 29 * DAY), pair.copy(last = now - 31 * DAY), pair.copy(last = now - 90 * DAY, ran = now - DAY))
+        assertEquals(listOf(all[0], all[2]), files.app.data.overdue(all, now))
+        assertEquals(31, files.app.data.daysSince(all[2], now))
+        // All of it goes to the settings and back, also from an older version
+        val whole = pair.copy(last = 1, ran = 2, checked = 3, book = "x")
+        assertEquals(listOf(whole), backupsIn(files.app.data.textOf(listOf(whole))))
+        assertEquals(BackupPair(pair.from, pair.to, 5, false), backupsIn("[{\"from\":{\"place\":\"phone\",\"path\":\"/a\"},\"to\":{\"place\":\"phone\",\"path\":\"/b\"},\"last\":5,\"check\":false}]").single())
+    }
+
+    // Drives that stop at 4 GB
+
+    @Test
+    fun largestFile() {
+        val mounts = "/dev/fuse /storage/1A2B-3C4D fuse rw 0 0\n/dev/block/vold/public:8,1 /mnt/media_rw/1A2B-3C4D vfat rw 0 0\n/dev/block/vold/public:8,2 /mnt/media_rw/5E6F-7081 exfat rw 0 0\n"
+        assertEquals(4_294_967_295L, files.app.data.largestOn(mounts, "1A2B-3C4D"))
+        assertEquals(Long.MAX_VALUE, files.app.data.largestOn(mounts, "5E6F-7081"))
+        assertEquals(Long.MAX_VALUE, files.app.data.largestOn(mounts, "0"))
+    }
+
+    @Test
+    fun tooLargeIsLeftOutAtOnce() = runBlocking {
+        class Small : Place by phone {
+            override fun largest(path: String) = 5L
+            override fun item(path: String) = phone.item(path)?.copy(place = this)
+        }
+        inside.with("trip/film.mp4", "123456")
+        inside.with("trip/note.txt", "1")
+        // What is there under this name stays too
+        card.with("film.mp4", "old")
+        for (isMove in listOf(false, true)) {
+            val work = Transfer(bin, isMove, answer(Clash.REPLACE))
+            work.run(listOf(item(File(inside, "trip")), item(File(inside, "trip/film.mp4"))), Small(), card.path)
+            assertEquals(2, work.tooLarge)
+            assertEquals(setOf(R.string.too_large), work.failed.map { (it.why as Trouble).text }.toSet())
+            assertEquals("old", File(card, "film.mp4").readText())
+            assertEquals("123456", File(inside, "trip/film.mp4").readText())
+            assertEquals("1", File(card, "trip/note.txt").readText())
+        }
+    }
+
+    // Last changes
+
+    @Test
+    fun transferSaysWhereThingsWent() {
+        inside.with("a/one.txt")
+        inside.with("a/two.txt")
+        card.with("one.txt", "other")
+        val copied = transfer(false, listOf(File(inside, "a/one.txt"), File(inside, "a/two.txt")), card, answer(Clash.KEEP_BOTH))
+        assertEquals(listOf("one (2).txt", "two.txt"), copied.things.map { it.name })
+        assertEquals(File(inside, "a/one.txt").path, copied.things[0].from?.path)
+        val skipped = transfer(false, listOf(File(inside, "a/one.txt")), card, answer(Clash.SKIP))
+        assertTrue(skipped.things.isEmpty())
+        val moved = transfer(true, listOf(File(inside, "a")), card)
+        assertEquals(File(card, "a").path, moved.things.single().to?.path)
+    }
+
+    private fun List<files.app.data.Change>.forgetting(where: Where) = without(where)
+
+    private fun changed(did: files.app.data.Did, from: String?, to: String?, id: Long = 0) = files.app.data.Change(id, now, did, listOf(files.app.data.Thing(from?.let { Where("phone", it) }, to?.let { Where("phone", it) })))
+
+    @Test
+    fun lockedNamesAreForgotten() {
+        val did = files.app.data.Did.MOVED
+        // The newest first
+        val all = listOf(
+            changed(files.app.data.Did.RENAMED, "/s/b/diary.txt", "/s/b/old diary.txt"),
+            changed(did, "/s/other.txt", "/s/b/other.txt"),
+            // The folder around it had another name before
+            changed(files.app.data.Did.RENAMED, "/s/a", "/s/b"),
+            changed(did, "/s/secret plans.txt", "/s/a/diary.txt"),
+            changed(files.app.data.Did.DELETED, "/s/x.txt", null),
+        )
+        val left = all.forgetting(Where("phone", "/s/b/old diary.txt"))
+        assertEquals(listOf("other.txt", "b", "x.txt"), left.map { it.things.single().name })
+        // A whole folder
+        assertEquals(listOf("x.txt"), all.forgetting(Where("phone", "/s/b")).map { it.things.single().name })
+    }
+
+    @Test
+    fun changesAreKept() = runBlocking {
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        val file = File(inside, "changes.json")
+        val changes = files.app.data.Changes(file, scope)
+        val ids = (1..310).map { changes.add(files.app.data.Did.MOVED, changed(files.app.data.Did.MOVED, "/a/$it", "/b/$it").things) }
+        changes.undone(listOf(ids.last())).join()
+        assertEquals(300, changes.all.size)
+        val again = files.app.data.Changes(file, scope)
+        again.undone(emptyList()).join()
+        assertEquals(changes.all, again.all)
+        assertEquals("310" to true, again.all[0].let { it.things[0].name to it.isUndone })
+        again.forget(Where("phone", "/b/310"))
+        assertFalse("310" in file.readText())
+        file.writeText("broken")
+        files.app.data.Changes(file, scope).let {
+            it.undone(emptyList()).join()
+            assertTrue(it.all.isEmpty())
+        }
+    }
+
+    // What grew
+
+    @Test
+    fun whatGrew() {
+        val mega = 1_000_000L
+        val before = mapOf("/s" to 100 * mega, "/s/DCIM" to 50 * mega, "/s/DCIM/Camera" to 49 * mega, "/s/Music" to 20 * mega)
+        val now = mapOf("/s" to 300 * mega, "/s/DCIM" to 150 * mega, "/s/DCIM/Camera" to 148 * mega, "/s/Music" to 20 * mega, "/s/New" to 90 * mega, "/card" to 500 * mega, "/card/Films" to 400 * mega)
+        // The folder inside tells more, and a card that was not there didn't grow
+        assertEquals(listOf("/s/DCIM/Camera" to 99 * mega, "/s/New" to 90 * mega), files.app.data.grown(before, now))
+        val book = files.app.data.SpaceBook(File(inside, "space.json"))
+        val start = 1_700_000_000_000L
+        assertEquals(null, book.look(before, start))
+        assertEquals(null, book.look(now, start + 3600_000))
+        assertEquals(start, book.look(now, start + 2 * DAY)?.since)
+        // About a month ago rather than two days ago
+        assertEquals(start + 2 * DAY, book.look(now, start + 33 * DAY)?.since)
+        book.follow(listOf(files.app.data.Move(Where("phone", "/s/DCIM"), Where("phone", "/s/Photos"))))
+        book.forget("/s/New")
+        val text = File(inside, "space.json").readText().replace("\\/", "/")
+        assertTrue("/s/Photos/Camera" in text)
+        assertFalse("/s/DCIM" in text || "/s/New" in text)
+    }
+
+    @Test
+    fun sizesOfFolders() = runBlocking {
+        inside.with("a/b/c/d/e/large.bin", "x".repeat(1_500_000))
+        inside.with("small/x.txt")
+        val scan = files.app.data.scan(phone, listOf(inside.path)) { }
+        assertEquals(setOf("", "/a", "/a/b", "/a/b/c", "/a/b/c/d"), scan.sizes.keys.map { it.removePrefix(inside.path).replace('\\', '/') }.toSet())
+    }
+
+    // Tables and the text of Word files
+
+    @Test
+    fun tables() {
+        assertEquals(listOf(listOf("a", "b"), listOf("1, 2", "say \"hi\"\nyes"), listOf("", "3")), files.app.data.rowsOf("a,b\r\n\"1, 2\",\"say \"\"hi\"\"\nyes\"\r\n\r\n,3"))
+        assertEquals(listOf(listOf("a", "1,5"), listOf("b", "2,5")), files.app.data.rowsOf("a;1,5\nb;2,5\n"))
+        assertEquals(listOf(listOf("a,b", "c")), files.app.data.rowsOf("sep=;\na,b;c"))
+        assertEquals(listOf(listOf("a", "b")), files.app.data.rowsOf("a\tb"))
+        for (none in listOf("", "one\ntwo", "a,\"b", ",".repeat(500))) assertEquals(none.take(9), null, files.app.data.rowsOf(none))
+        assertEquals(500, files.app.data.rowsOf("a," + "x".repeat(9_000))!![0][1].length)
+        assertEquals(2, files.app.ui.tableOf("a,b\n1,2")!!.size)
+    }
+
+    @Test
+    fun wordsOfPapers() {
+        val file = File(inside, "letter.docx")
+        paper(file, LETTER)
+        val found = files.app.data.wordsIn(file.inputStream())
+        assertTrue(found.isWhole)
+        assertEquals(listOf("Our trip", "We leave on Friday\tearly & dry", "boots", "once", ""), found.blocks.map { it.text })
+        assertEquals(listOf(1, 0, 0, 0, 0), found.blocks.map { it.level })
+        assertEquals(2, found.blocks[2].indent)
+        assertEquals(listOf(listOf("Day", "Place"), listOf("1", "Harbor\nIsland")), found.blocks[4].rows)
+        assertEquals(6, files.app.ui.partsOf(found.blocks).size)
+
+        val space = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\""
+        paper(
+            file,
+            "<office:document-content $space><office:body><office:text><text:tracked-changes><text:p>deleted</text:p></text:tracked-changes><text:h text:outline-level=\"2\">Plan</text:h>" +
+                "<text:p>a<text:s text:c=\"3\"/>b<text:span>c</text:span><office:annotation><text:p>note</text:p></office:annotation></text:p><text:list><text:list-item><text:p>milk</text:p></text:list-item></text:list>" +
+                "<table:table><table:table-row><table:table-cell><text:p>1</text:p></table:table-cell><table:table-cell><text:p>2</text:p></table:table-cell></table:table-row></table:table></office:text></office:body></office:document-content>",
+            "content.xml",
+        )
+        val other = files.app.data.wordsIn(file.inputStream()).blocks
+        assertEquals(listOf("Plan", "a   bc", "milk", ""), other.map { it.text })
+        assertEquals(listOf(2, 0, 0, 0), other.map { it.level })
+        assertEquals(1, other[2].indent)
+        assertEquals(listOf(listOf("1", "2")), other[3].rows)
+    }
+
+    // Made to break the app
+    @Test
+    fun badPapers() {
+        val file = File(inside, "bad.docx")
+        val start = "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
+        val bombs = "<!DOCTYPE x [<!ENTITY a \"" + "ha".repeat(1_000) + "\"><!ENTITY b \"" + "&a;".repeat(1_000) + "\"><!ENTITY c \"" + "&b;".repeat(1_000) + "\">]>"
+        for (xml in listOf("", "no xml", "$start<w:p><w:t>cut", "$bombs$start<w:p><w:r><w:t>&c;</w:t></w:r></w:p></w:document>", start + "</w:p></w:tbl></w:document>")) {
+            paper(file, xml)
+            try {
+                assertTrue(xml.take(40), files.app.data.wordsIn(file.inputStream()).blocks.sumOf { it.text.length } < 3_000_000)
+            } catch (_: IOException) {
+            }
+        }
+        file.writeText("not a zip")
+        try {
+            files.app.data.wordsIn(file.inputStream())
+            fail("Read")
+        } catch (e: Trouble) {
+            assertEquals(R.string.cant_show, e.text)
+        }
+        // Very long, and very deep
+        paper(file, start + "<w:p><w:r><w:t>${"word ".repeat(20)}</w:t></w:r></w:p>".repeat(30_000) + "</w:document>")
+        assertFalse(files.app.data.wordsIn(file.inputStream()).isWhole)
+        paper(file, start + "<w:tbl><w:tr><w:tc>".repeat(5_000) + "<w:p><w:r><w:t>x</w:t></w:r></w:p>" + "</w:tc></w:tr></w:tbl>".repeat(5_000) + "</w:document>")
+        assertEquals("x", files.app.data.wordsIn(file.inputStream()).blocks.single().rows!!.single().single())
+    }
+
+    @Test
+    fun writingInTheLockedFolder() = runBlocking {
+        val locked = Locked(ApplicationProvider.getApplicationContext<Application>(), phone) { inside.path }
+        locked.make("correct horse")
+        val id = locked.write(null, "diary.txt", "first".toByteArray(), "Trip")
+        locked.refresh()
+        val place = files.app.data.LockedPlace(locked)
+        fun text() = place.read(id).use { it.readBytes().decodeToString() }
+        assertEquals("first", text())
+        val before = File(locked.folder).list()!!.toSet()
+        assertEquals(id, locked.write(id, "ignored", "second and longer".toByteArray()))
+        locked.refresh()
+        assertEquals("second and longer", text())
+        locked.files.single().let { assertEquals(listOf("diary.txt", "Trip", 17L), listOf(it.name, it.folder, it.size)) }
+        // Nothing is left over, and nothing can be read
+        assertEquals(before, File(locked.folder).list()!!.toSet())
+        for (one in File(locked.folder).listFiles()!!) one.readText(Charsets.ISO_8859_1).let { assertFalse("second" in it || "diary" in it) }
+        val back = locked.takeOut(locked.files.single(), card.path)
+        assertEquals("second and longer", File(back).readText())
+        try {
+            locked.write(id, "", "x".toByteArray())
+            fail("Written")
+        } catch (e: Trouble) {
+            assertEquals(R.string.file_gone, e.text)
+        }
+        locked.close()
+        try {
+            locked.write(null, "a.txt", "x".toByteArray())
+            fail("Written")
+        } catch (e: Trouble) {
+            assertEquals(R.string.locked_shut, e.text)
+        }
     }
 
     // What the app remembers about folders

@@ -150,6 +150,114 @@ class RealAppTest {
         }
     }
 
+    // Real text in a real PDF, looked for in the process without rights
+    @Test
+    fun findsWordsInPdfs() = runBlocking {
+        val file = File(folder, "words.pdf")
+        PdfDocument().run {
+            for (i in 1..2) {
+                val page = startPage(PdfDocument.PageInfo.Builder(400, 600, i).create())
+                val paint = android.graphics.Paint().apply { textSize = 20f }
+                page.canvas.drawText("Harbor and island", 50f, 100f, paint)
+                if (i == 2) page.canvas.drawText("The harbor again", 50f, 500f, paint)
+                finishPage(page)
+            }
+            file.outputStream().use(::writeTo)
+            close()
+        }
+        val drawer = files.app.pages.Drawers.make(app)
+        try {
+            assertTrue(drawer.canFind)
+            drawer.openPdf(open(file))
+            assertEquals(1, drawer.find(0, "harbor").size)
+            val found = drawer.find(1, "harbor")
+            assertEquals(2, found.size)
+            // Measured from the top left, as the marks are drawn
+            val (first, second) = found.map { it.single() }
+            assertTrue("$first", first.left in 45f..55f && first.right in 90f..130f && first.top in 75f..95f && first.bottom in 98f..110f)
+            assertTrue("$second", second.top in 475f..495f && second.bottom in 498f..510f)
+            assertTrue(drawer.find(0, "nothing").isEmpty())
+            assertFails("no such page") { drawer.find(9, "harbor") }
+        } finally {
+            drawer.close()
+        }
+    }
+
+    // A real FAT drive, made by Android itself: the size limit is known before copying
+    @Test
+    fun fatDriveSaysNoAtOnce() = runBlocking {
+        shell("sm set-virtual-disk true")
+        try {
+            fun wait(what: String, find: () -> String?): String {
+                for (i in 1..60) {
+                    find()?.let { return it }
+                    Thread.sleep(500)
+                }
+                throw AssertionError("Not there: $what. " + shell("sm list-disks") + shell("sm list-volumes all"))
+            }
+            val disk = wait("the disk") { shell("sm list-disks").lines().firstOrNull { it.startsWith("disk:") }?.trim() }
+            shell("sm partition $disk public")
+            val name = wait("the drive") { shell("sm list-volumes public").lines().firstOrNull { " mounted " in it }?.trim()?.substringAfterLast(' ') }
+            val drive = "/storage/$name"
+            instrumentation.runOnMainSync { app.lookAgain() }
+            wait("the card") {
+                instrumentation.runOnMainSync { app.lookAgain() }
+                app.storages.find { it.path == drive }?.path
+            }
+            assertEquals(shell("cat /proc/mounts").lines().filter { name in it }.joinToString("\n"), 4_294_967_295L, app.phone.largest("$drive/any"))
+            assertEquals(Long.MAX_VALUE, app.phone.largest(folder.path))
+            // Only a name and a size, without anything in it
+            val large = File(folder, "film.mkv").apply { java.io.RandomAccessFile(this, "rw").use { it.setLength(5_000_000_000L) } }
+            val small = File(folder, "note.txt").apply { writeText("small") }
+            val work = files.app.data.Transfer(app.bin, false, { throw AssertionError() }, check = true)
+            val start = System.nanoTime()
+            work.run(listOf(large, small).map { app.phone.item(it.path)!! }, app.phone, drive)
+            work.checkAll()
+            work.close()
+            assertTrue((System.nanoTime() - start) / 1_000_000_000 < 20)
+            assertEquals(R.string.too_large, (work.failed.single().why as files.app.data.Trouble).text)
+            assertEquals("small", File(drive, "note.txt").readText())
+            assertEquals(setOf("note.txt"), File(drive).list()!!.filter { !it.startsWith(".") && it != "Android" && it != "LOST.DIR" }.toSet())
+            // The bin works there too
+            val thing = app.bin.put(app.phone.item("$drive/note.txt")!!)
+            assertFalse(File(drive, "note.txt").exists())
+            app.bin.restore(thing)
+            assertEquals("small", File(drive, "note.txt").readText())
+            // A backup on it, checked twice, and damaged in between
+            val from = File(folder, "from").apply { mkdirs() }
+            File(from, "a.txt").writeText("abc")
+            val to = File(drive, "backup").apply { mkdirs() }
+            files.app.data.Transfer(app.bin, false, { throw AssertionError() }).run(app.phone.list(from.path), app.phone, to.path)
+            val book = HashMap<String, files.app.data.Sum>()
+            suspend fun check() = files.app.data.checkUp(app.phone, from.path, app.phone, to.path, book)
+            assertEquals(1, check().new)
+            assertEquals(1, check().good)
+            val date = File(to, "a.txt").lastModified()
+            File(to, "a.txt").run {
+                writeText("abX")
+                setLastModified(date)
+            }
+            assertEquals(File(from, "a.txt").path, check().harmed.single().original?.path)
+        } finally {
+            shell("sm set-virtual-disk false")
+            Thread.sleep(2_000)
+            instrumentation.runOnMainSync { app.lookAgain() }
+        }
+    }
+
+    // Android's own reader of XML is another one than in the tests without a phone
+    @Test
+    fun readsWordFiles() {
+        val file = File(folder, "letter.docx")
+        val xml = "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:pPr><w:pStyle w:val=\"Heading2\"/></w:pPr><w:r><w:t>Käse &amp; Brot</w:t></w:r></w:p></w:body></w:document>"
+        java.util.zip.ZipOutputStream(file.outputStream()).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("word/document.xml"))
+            zip.write(xml.toByteArray())
+        }
+        val block = files.app.data.wordsIn(file.inputStream()).blocks.single()
+        assertEquals("Käse & Brot" to 2, block.text to block.level)
+    }
+
     // Out of the locked folder nothing is written anywhere on the way
     @Test
     fun drawsLockedFiles() = runBlocking {

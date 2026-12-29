@@ -1,6 +1,10 @@
 // Reading and changing a text
 package files.app.ui
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import files.app.data.LockedPlace
+import files.app.data.isTable
 import files.app.data.isMarkdown
 import files.app.data.MOST_TO_EDIT
 import androidx.core.net.toUri
@@ -70,21 +74,36 @@ import kotlinx.coroutines.withContext
 // The file as it was when it was read or saved last
 private class Known(var item: Item)
 
+private fun saveOnPhone(item: Item, known: Known, bytes: ByteArray) {
+    val now = item.place.item(item.path)
+    if (now == null || now.size != known.item.size || now.changed != known.item.changed) throw Trouble(R.string.changed_elsewhere)
+    saveText(item, bytes)
+    item.place.item(item.path)?.let { known.item = it }
+}
+
 @Composable
 fun TextPage(shell: Shell, item: Item, firstWords: String?, onClose: () -> Unit) {
+    val app = shell.app
     val known = remember(item) { Known(item) }
     val save = { bytes: ByteArray ->
-        val now = item.place.item(item.path)
-        if (now == null || now.size != known.item.size || now.changed != known.item.changed) throw Trouble(R.string.changed_elsewhere)
-        saveText(item, bytes)
-        item.place.item(item.path)?.let { known.item = it }
-        Unit
+        if (item.place is LockedPlace) {
+            // The folder must not lock itself in the middle
+            app.locked.busy.incrementAndGet()
+            try {
+                app.locked.write(item.path, item.name, bytes)
+                app.locked.refresh()
+            } finally {
+                app.locked.busy.decrementAndGet()
+            }
+        } else {
+            saveOnPhone(item, known, bytes)
+        }
     }
     val read = {
         item.place.item(item.path)?.let { known.item = it }
         item.place.read(item.path)
     }
-    TextPage(shell, item.name, read, save.takeIf { item.place is PhonePlace }, { shell.openWith(item, choose = true) }, onClose, firstWords, item) {
+    TextPage(shell, item.name, read, save.takeIf { item.place is PhonePlace || item.place is LockedPlace }, { shell.openWith(item, choose = true) }, onClose, firstWords, item) {
         // So the next try asks again
         (item.place as? ArchivePlace)?.password = null
     }
@@ -125,7 +144,7 @@ fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteAr
     val open = file
     val canEdit = save != null && open?.canEdit == true
     val settings = shell.app.settings
-    val canFormat = isMarkdown(name) && open != null && text.length <= MOST_TO_EDIT
+    val canFormat = (isMarkdown(name) || isTable(name)) && open != null && text.length <= MOST_TO_EDIT
     // While searching the text itself is shown, with the place that was found
     val isFormatted = canFormat && settings.formatted && words == null
     LaunchedEffect(isFormatted, text) {
@@ -133,7 +152,7 @@ fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteAr
             val whole = text
             val found = withContext(Dispatchers.Default) {
                 try {
-                    partsOf(whole) { shell.start(Intent(Intent.ACTION_VIEW, it.toUri())) }
+                    if (isTable(name)) tableOf(whole) else partsOf(whole) { shell.start(Intent(Intent.ACTION_VIEW, it.toUri())) }
                 } catch (_: RuntimeException) {
                     null
                 } catch (_: StackOverflowError) {
@@ -158,6 +177,22 @@ fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteAr
                     shell.app.tell(shell.wordsFor(e))
                 } catch (e: SecurityException) {
                     shell.app.tell(shell.wordsFor(e))
+                }
+            }
+        }
+    }
+    if (item?.place is LockedPlace) {
+        // A minute later the folder locks itself, and what is not saved would be gone
+        LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+            if (isChanged && open != null && save != null) {
+                val now = text
+                shell.app.scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { save(bytesOf(now, open)) }
+                        if (!isGone(shell.app, item)) saved = now
+                    } catch (e: IOException) {
+                        shell.app.tell(shell.wordsFor(e))
+                    }
                 }
             }
         }
@@ -221,7 +256,7 @@ fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteAr
 }
 
 @Composable
-private fun SearchField(words: String, onWords: (String) -> Unit, modifier: Modifier) {
+fun SearchField(words: String, onWords: (String) -> Unit, modifier: Modifier) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val label = stringResource(R.string.search)

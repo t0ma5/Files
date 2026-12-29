@@ -1,6 +1,8 @@
 // Markdown as it is meant to look. Pictures in it are not loaded, and nothing in it runs.
 package files.app.ui
 
+import files.app.data.Block
+import files.app.data.rowsOf
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -96,6 +98,22 @@ fun partsOf(text: String, onLink: (String) -> Unit): List<Part> {
     return Reader(onLink).apply { read(parser.parse(text), 0, 0, null) }.parts
 }
 
+// null: it is no table
+fun tableOf(text: String): List<Part>? = rowsOf(text)?.let { rows -> Reader { }.apply { cells(rows.map { row -> row.map(::AnnotatedString) }, 0, 0, null) }.parts }
+
+// Of a Word or LibreOffice file
+fun partsOf(blocks: List<Block>): List<Part> = Reader { }.apply {
+    for (block in blocks) {
+        val rows = block.rows
+        when {
+            rows == null -> say(AnnotatedString(block.text), block.level, block.indent, 0, if (block.indent > 0) "•" else null)
+            // Many tables are only there to put texts beside each other
+            rows.maxOf { it.size } !in 2..MOST_COLUMNS || rows.any { row -> row.any { it.length > LONGEST_CELL } } -> for (cell in rows.flatten()) if (cell.isNotBlank()) say(AnnotatedString(cell), 0, 0, 0, null)
+            else -> cells(rows.map { row -> row.map(::AnnotatedString) }, 0, 0, null)
+        }
+    }
+}.parts
+
 private fun Node.inside() = generateSequence(firstChild) { it.next }
 
 private class Reader(private val onLink: (String) -> Unit) {
@@ -128,7 +146,7 @@ private class Reader(private val onLink: (String) -> Unit) {
         }
     }
 
-    private fun say(text: AnnotatedString, level: Int, indent: Int, quotes: Int, mark: String?) {
+    fun say(text: AnnotatedString, level: Int, indent: Int, quotes: Int, mark: String?) {
         var from = 0
         do {
             var to = minOf(from + LONGEST_WORDS, text.length)
@@ -164,6 +182,11 @@ private class Reader(private val onLink: (String) -> Unit) {
             fixed(rows.joinToString("\n") { row -> row.joinToString(" | ") { it.text } }, indent, quotes, mark)
             return
         }
+        cells(rows, indent, quotes, mark)
+    }
+
+    fun cells(rows: List<List<AnnotatedString>>, indent: Int, quotes: Int, mark: String?) {
+        val columns = rows.maxOf { it.size }
         val table = Table((0 until columns).map { i -> (rows.maxOf { it.getOrNull(i)?.length ?: 0 } * 9 + 24).coerceIn(56, 260) })
         rows.forEachIndexed { i, row -> parts += Part.Cells(row, i == 0, i == rows.lastIndex, table, indent, quotes, mark.takeIf { i == 0 }) }
     }

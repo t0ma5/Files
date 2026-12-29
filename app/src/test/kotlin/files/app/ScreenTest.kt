@@ -495,6 +495,203 @@ class ToolScreenTest : Screens() {
     }
 
     @Test
+    fun backupIsChecked() = with(hands) {
+        val old = System.currentTimeMillis() / 1000 * 1000 - 40 * 86_400_000L
+        for (folder in listOf("Documents", "Keep")) for ((name, text) in listOf("letter.txt" to "Dear Anna", "list.md" to "milk")) main.with("$folder/$name", text).setLastModified(old)
+        main.with("Keep/lost/photo.txt", "photo").setLastModified(old)
+        fun where(name: String) = files.app.data.Where("phone", File(main, name).path)
+        rule.runOnUiThread {
+            app.settings.saveBackup(files.app.data.BackupPair(where("Documents"), where("Keep"), old, true))
+            app.lookAgain()
+        }
+        // On the first page, until somebody looks
+        waitForText("Last backup 40 days ago")
+        picture("reminder")
+        tap("Documents to Keep")
+        waitForText("Everything is backed up")
+        menu("Check for damage")
+        waitForText("3 files are remembered. The next check shows if one was damaged.")
+        waitForText("Checked for damage on", part = true)
+        File(main, "Keep/letter.txt").run {
+            writeText("Dear Anne")
+            setLastModified(old)
+        }
+        menu("Check for damage")
+        waitForText("Show")
+        tap("Show")
+        waitForText("Damaged")
+        picture("damaged")
+        tap("Copy again")
+        waitFor("repaired") { File(main, "Keep/letter.txt").readText() == "Dear Anna" }
+        assertFalse(sees("Show"))
+        menu("Bring back")
+        waitForText("lost")
+        picture("bring-back")
+        tap("Bring back all")
+        waitFor("back") { File(main, "Documents/lost/photo.txt").exists() }
+        waitForText("Nothing is missing here")
+        press("Back")
+        press("Back")
+        waitUntilGone("Last backup 40 days ago")
+        assertFalse(sees("Documents to Keep"))
+    }
+
+    // The folder is gone, or this is another phone
+    @Test
+    fun wholeFolderComesBack() = with(hands) {
+        main.with("Keep/trip/one.txt", "1")
+        main.with("Keep/two.txt", "2")
+        fun where(name: String) = files.app.data.Where("phone", File(main, name).path)
+        rule.runOnUiThread {
+            app.settings.saveBackup(files.app.data.BackupPair(where("Gone"), where("Keep"), System.currentTimeMillis(), true))
+            app.lookAgain()
+        }
+        menu("Backup")
+        waitForText("The folder is gone. Tap to bring it back.")
+        tap("Gone to Keep")
+        waitForText("trip")
+        tap("Bring back all")
+        waitFor("back") { File(main, "Gone/trip/one.txt").exists() && File(main, "Gone/two.txt").exists() }
+        press("Back")
+        press("New")
+        tap("Bring back")
+        tap("Phone")
+        tap("Keep")
+        tap("Use this backup")
+        tap("Documents")
+        tap("Bring back here")
+        waitForText("two.txt")
+        select("two.txt")
+        tap("Bring back chosen")
+        waitFor("one") { File(main, "Documents/two.txt").exists() }
+        waitForText("trip")
+        assertFalse(File(main, "Documents/trip").exists())
+    }
+
+    @Test
+    fun writeInTheLockedFolder() = with(hands) {
+        app.locked.make("correct horse")
+        rule.runOnUiThread { app.changed() }
+        tap("Locked folder")
+        press("New text")
+        type("Name", "Codes", 0)
+        tap("Create")
+        waitForText("Codes.txt")
+        waitFor("a field") { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasSetTextAction()).performTextReplacement("bicycle 4711")
+        waitForLabel("Save")
+        picture("locked-text")
+        // Left without saving: it saves by itself, as the folder locks a minute later
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        fun text() = files.app.data.LockedPlace(app.locked).let { place -> place.list("").single().let { one -> place.read(one.path).use { it.readBytes().decodeToString() } } }
+        waitFor("saved") { text() == "bicycle 4711" }
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        waitForText("bicycle 4711")
+        rule.onNode(hasSetTextAction()).performTextReplacement("bicycle 4712")
+        press("Save")
+        waitFor("saved again") { text() == "bicycle 4712" }
+        press("Back")
+        waitForText("Codes.txt")
+        assertEquals(12L, app.locked.files.single().size)
+        assertFalse(main.walkTopDown().any { it.isFile && "bicycle" in it.readText(Charsets.ISO_8859_1) })
+    }
+
+    @Test
+    fun lastChanges() = with(hands) {
+        tap("Documents")
+        select("letter.txt")
+        press("Move")
+        tap("Phone")
+        tap("Download")
+        tap("Move here")
+        waitFor("moved") { File(main, "Download/letter.txt").exists() }
+        press("Back")
+        select("notes.txt")
+        press("Delete")
+        waitForText("1 moved to the bin")
+        tap("Undo")
+        waitFor("undone") { File(main, "notes.txt").exists() }
+        menu("Last changes")
+        waitForText("letter.txt")
+        waitForText("Moved to the bin, then undone")
+        picture("changes")
+        tap("letter.txt")
+        waitForText("From Phone/Documents")
+        picture("change")
+        tap("Open the folder")
+        waitForText("report.pdf")
+        assertTrue(sees("letter.txt"))
+        // Locked away, so its name goes from the list too
+        app.locked.make("correct horse")
+        select("letter.txt")
+        menu("Lock away")
+        tap("Lock away")
+        waitForText("1 locked away")
+        waitFor("forgotten") { app.changes.all.none { change -> change.things.any { it.name == "letter.txt" } } }
+        press("Back")
+        menu("Last changes")
+        waitForText("notes.txt")
+        menu("Clear the list")
+        waitForText("No changes yet")
+        menu("Write down changes  •")
+        waitForText("Changes are not written down")
+    }
+
+    @Test
+    fun whatGrew() = with(hands) {
+        main.with("Movies/film.mp4", "x".repeat(3_000_000))
+        val sizes = mapOf(main.path to 1_000L)
+        app.space.look(sizes, System.currentTimeMillis() - 30 * 86_400_000L)
+        menu("Used space")
+        rule.onNode(hasText("Grown")).performScrollTo()
+        tap("Grown")
+        waitForText("+3.0 MB")
+        picture("grown")
+        tap("Movies")
+        waitForText("film.mp4")
+    }
+
+    @Test
+    fun tablesAndWords() = with(hands) {
+        main.with("Documents/costs.csv", "What;Price\nFerry;12,50\nBread;3,20\n")
+        paper(File(main, "Documents/trip.docx"), LETTER)
+        tap("Documents")
+        tap("costs.csv")
+        waitForText("12,50")
+        assertTrue(sees("Ferry"))
+        picture("table")
+        menu("Formatted  •")
+        waitForText("Ferry;12,50", part = true)
+        menu("Formatted")
+        press("Back")
+        select("trip.docx")
+        menu("Open as text")
+        waitForText("Our trip")
+        waitForText("Harbor\nIsland")
+        picture("words")
+    }
+
+    @Test
+    fun searchInPdf() = with(hands) {
+        main.with("Documents/Contract.pdf", "%PDF 12\nContract")
+        tap("Documents")
+        tap("Contract.pdf")
+        waitForLabel("Page 1 of 12")
+        press("Search")
+        type("Search", "contract")
+        waitForText("1 of 13")
+        picture("pdf-search")
+        press("Next")
+        press("Next")
+        waitForText("3 of 13")
+        waitForLabel("Page 2 of 12")
+        type("contract", "nothing", 0)
+        waitForText("Nothing found")
+        press("Close search")
+        waitForText("Contract.pdf")
+    }
+
+    @Test
     fun sortingOfOneFolder() = with(hands) {
         main.with("Documents/a.txt", "a", age = 5 * 86_400_000L)
         tap("Documents")

@@ -137,6 +137,54 @@
     <string name="backup_not_whole">Not everything is in it yet</string>
     <string name="not_connected">Not connected</string>
     <string name="not_connected_note">The folder or drive isn’t there. Connect it, and try again.</string>
+    <string name="bring_back">Bring back</string>
+    <string name="bring_back_from">Bring back from</string>
+    <string name="use_backup">Use this backup</string>
+    <string name="bring_back_to">Bring back to</string>
+    <string name="bring_back_here">Bring back here</string>
+    <string name="bring_back_note">These are only in the backup. You may have deleted some of them yourself.</string>
+    <string name="bring_back_all">Bring back all</string>
+    <string name="bring_back_chosen">Bring back chosen</string>
+    <string name="nothing_missing">Nothing is missing here</string>
+    <string name="folder_lost">The folder is gone. Tap to bring it back.</string>
+    <string name="check_for_damage">Check for damage</string>
+    <string name="checking_backup">Checking the backup</string>
+    <string name="checked_at">Checked for damage on %1$s</string>
+    <string name="check_result">Result</string>
+    <string name="harmed_note">Nobody changed these files, but they are not as they were at the last check. The drive may be failing, so keep another copy.</string>
+    <string name="harmed_gone_note">Missing files are only listed this time. You may have deleted them yourself.</string>
+    <string name="copy_again">Copy again</string>
+    <string name="damaged">Damaged</string>
+    <string name="missing">Missing</string>
+    <string name="never_backed_up">Never finished</string>
+    <string name="reminds">Remind me of backups</string>
+    <string name="reminds_note">A line on the first page when one is 30 days old</string>
+    <string name="last_changes">Last changes</string>
+    <string name="write_down">Write down changes</string>
+    <string name="clear_list">Clear the list</string>
+    <string name="no_changes">No changes yet</string>
+    <string name="not_written_down">Changes are not written down</string>
+    <string name="did_move">Moved</string>
+    <string name="did_copy">Copied</string>
+    <string name="did_delete">Moved to the bin</string>
+    <string name="did_delete_for_good">Deleted for good</string>
+    <string name="did_restore">Restored</string>
+    <string name="moved_into">Moved to %1$s</string>
+    <string name="copied_into">Copied to %1$s</string>
+    <string name="restored_into">Restored to %1$s</string>
+    <string name="renamed_from">Was called %1$s</string>
+    <string name="was_undone">%1$s, then undone</string>
+    <string name="undone_note">This was undone. Everything is back in its old place.</string>
+    <string name="is_in">In %1$s</string>
+    <string name="open_bin">Open the bin</string>
+    <string name="open_folder">Open the folder</string>
+    <string name="new_text">New text</string>
+    <string name="no_text">No text in it</string>
+    <string name="only_words">Only the text. An office app shows it as it was made.</string>
+    <string name="grown">Grown</string>
+    <string name="grown_since">Compared with: %1$s. The sizes are written down when you open this page.</string>
+    <string name="grown_later">Nothing to compare with yet. The sizes of today are written down, so look again in a few days.</string>
+    <string name="none_grown">No folder got much larger</string>
     <string name="forget_backup">Forget this backup</string>
     <string name="backup_forgotten">Forgotten. The files stay.</string>
     <string name="from_place">From %1$s</string>
@@ -457,6 +505,46 @@
     <plurals name="backup_left">
         <item quantity="one">%1$d is left out: not readable, or a folder on one side and a file on the other</item>
         <item quantity="other">%1$d are left out: not readable, or a folder on one side and a file on the other</item>
+    </plurals>
+    <plurals name="others_stay">
+        <item quantity="one">%1$d other is different here and stays as it is.</item>
+        <item quantity="other">%1$d others are different here and stay as they are.</item>
+    </plurals>
+    <plurals name="harmed">
+        <item quantity="one">%1$d file in the backup is damaged or missing</item>
+        <item quantity="other">%1$d files in the backup are damaged or missing</item>
+    </plurals>
+    <plurals name="remembered">
+        <item quantity="one">%1$d file is remembered. The next check shows if it was damaged.</item>
+        <item quantity="other">%1$d files are remembered. The next check shows if one was damaged.</item>
+    </plurals>
+    <plurals name="as_they_were">
+        <item quantity="one">%1$d file is as it was.</item>
+        <item quantity="other">%1$d files are as they were.</item>
+    </plurals>
+    <plurals name="changed_since">
+        <item quantity="one">%1$d was changed since then.</item>
+        <item quantity="other">%1$d were changed since then.</item>
+    </plurals>
+    <plurals name="copy_again_note">
+        <item quantity="one">%1$d original is still good and can be copied again.</item>
+        <item quantity="other">%1$d originals are still good and can be copied again.</item>
+    </plurals>
+    <plurals name="last_backup">
+        <item quantity="one">Last backup %1$d day ago</item>
+        <item quantity="other">Last backup %1$d days ago</item>
+    </plurals>
+    <plurals name="old_backups">
+        <item quantity="one">%1$d is older than 30 days</item>
+        <item quantity="other">%1$d are older than 30 days</item>
+    </plurals>
+    <plurals name="name_and_more">
+        <item quantity="one">%1$s and %2$d more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
+    <plurals name="too_large_left">
+        <item quantity="one">%1$d file is too large for this drive and is left out</item>
+        <item quantity="other">%1$d files are too large for this drive and are left out</item>
     </plurals>
     <plurals name="also_newer">
         <item quantity="one">Also replace %1$d that is newer there</item>

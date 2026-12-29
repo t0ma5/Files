@@ -1,6 +1,9 @@
 // Reading a PDF. The pages are drawn in another process, see DrawService.
 package files.app.ui
 
+import android.graphics.RectF
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import androidx.activity.compose.BackHandler
@@ -90,10 +93,20 @@ class PdfView(val list: LazyListState) {
         zoom = new
     }
 
+    // x: on the page as it is without zoom
+    fun show(x: Float) {
+        left = (x * zoom - width / 2).coerceIn(0f, width * (zoom - 1))
+    }
+
     fun moveBy(x: Float) {
         if (zoom > 1) left = (left - x).coerceIn(0f, width * (zoom - 1))
     }
 }
+
+// A place where the words are. areas: in the measures of the page
+private class Hit(val page: Int, val areas: List<RectF>)
+
+private const val MOST_HITS = 2_000
 
 @Composable
 fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
@@ -101,7 +114,6 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val drawer = remember(item) { Drawers.make(app) }
     DisposableEffect(drawer) { onDispose { drawer.close() } }
-    WhenLocked(shell.app, item) { drawer.close() }
     val isKept = item.place is PhonePlace || item.place is SafPlace
     val view = remember(item) { PdfView(LazyListState(if (isKept) app.settings.pageOf(item.key) else 0)) }
     val sizes = remember(item) { mutableStateMapOf<Int, IntSize>() }
@@ -109,6 +121,11 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
     var error by remember(item) { mutableStateOf<Exception?>(null) }
     var tries by remember { mutableIntStateOf(0) }
     var asksForPage by remember { mutableStateOf(false) }
+    // null: not searching
+    var words by remember(item) { mutableStateOf<String?>(null) }
+    var hits by remember(item) { mutableStateOf<List<Hit>>(emptyList()) }
+    var hitAt by remember(item) { mutableIntStateOf(0) }
+    var isLooking by remember(item) { mutableStateOf(false) }
     LaunchedEffect(item, tries) {
         try {
             suspend fun measure(from: Int, many: Int) {
@@ -144,12 +161,64 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
             }
         }
     }
-    BackHandler(onBack = onClose)
+    WhenLocked(shell.app, item) {
+        drawer.close()
+        words = null
+        hits = emptyList()
+    }
+    // From the open page to the end, then from the beginning
+    LaunchedEffect(drawer, words, count) {
+        hits = emptyList()
+        hitAt = 0
+        val wanted = words?.trim().orEmpty()
+        isLooking = wanted.isNotEmpty() && count > 0
+        if (!isLooking) return@LaunchedEffect
+        delay(300)
+        val first = view.list.firstVisibleItemIndex
+        // In a row. A broken page is no reason to stop, but a broken file is.
+        var failed = 0
+        for (i in 0 until count) {
+            val page = (first + i) % count
+            try {
+                val found = drawer.find(page, wanted)
+                if (isGone(app, item)) return@LaunchedEffect
+                if (found.isNotEmpty()) hits = hits + found.map { Hit(page, it) }
+                failed = 0
+            } catch (_: IOException) {
+                if (++failed > 5) break
+            }
+            if (hits.size >= MOST_HITS) break
+        }
+        isLooking = false
+    }
+    val hit = hits.getOrNull(hitAt)
+    LaunchedEffect(hit) {
+        val area = hit?.areas?.firstOrNull()
+        val size = hit?.let { sizes[it.page] }
+        if (hit != null && area != null && size != null) {
+            view.show((area.left + area.right) / 2 / size.width * view.width)
+            // A little above it, so it isn't at the edge
+            val high = area.top / size.height * heightOf(size, view.width) * view.zoom - view.list.layoutInfo.viewportSize.height / 3
+            view.list.scrollToItem(hit.page, high.toInt().coerceAtLeast(0))
+        }
+    }
+    BackHandler { if (words != null) words = null else onClose() }
     Column(Modifier.fillMaxSize().statusBarsPadding().besideCutout()) {
-        TopRow {
+        if (words != null) TopRow {
+            SearchField(words.orEmpty(), { words = it }, Modifier.weight(1f))
+            val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+            if (hits.isNotEmpty()) {
+                Caps(stringResource(R.string.found_of, hitAt + 1, hits.size), style = MaterialTheme.typography.labelSmall, color = quiet)
+                IconAction(R.drawable.ic_down, stringResource(R.string.next), { hitAt = if (hitAt >= hits.lastIndex) 0 else hitAt + 1 })
+            } else if (!words.isNullOrBlank()) {
+                Caps(stringResource(if (isLooking) R.string.looking else R.string.nothing_found), Modifier.padding(end = 8.dp), MaterialTheme.typography.labelSmall, quiet)
+            }
+            IconAction(R.drawable.ic_close, stringResource(R.string.close_search), { words = null })
+        } else TopRow {
             IconAction(R.drawable.ic_back, stringResource(R.string.back), onClose, Modifier.padding(start = 6.dp))
             Text(item.name, Modifier.weight(1f).padding(start = 6.dp, end = 12.dp).semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
             if (count > 0) Caps(stringResource(R.string.found_of, minOf(current, count - 1) + 1, count), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (count > 0 && drawer.canFind) IconAction(R.drawable.ic_search, stringResource(R.string.search), { words = "" })
             val choices = listOfNotNull(if (count > 1) Choice(R.string.go_to_page) { asksForPage = true } else null) + waysOut(shell, item)
             if (choices.isNotEmpty()) MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) { choices }
         }
@@ -161,7 +230,7 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
                 tries++
             })
             count == 0 -> Waiting()
-            else -> Pages(shell, item, view, drawer, count, sizes)
+            else -> Pages(shell, item, view, drawer, count, sizes, hits, hit)
         }
     }
     if (asksForPage) {
@@ -190,12 +259,13 @@ fun waysOut(shell: Shell, item: Item): List<Choice> = when (item.place) {
 }
 
 @Composable
-private fun Pages(shell: Shell, item: Item, view: PdfView, drawer: Drawer, count: Int, sizes: Map<Int, IntSize>) = BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+private fun Pages(shell: Shell, item: Item, view: PdfView, drawer: Drawer, count: Int, sizes: Map<Int, IntSize>, hits: List<Hit>, current: Hit?) = BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
     val width = constraints.maxWidth
     view.width = width
     // Compose can't lay out anything higher than about 260,000 dots
     view.most = (250_000f / (sizes.values.maxOfOrNull { heightOf(it, width) } ?: 1)).coerceIn(1f, 6f)
     val usual = sizes[0] ?: IntSize(210, 297)
+    val byPage = remember(hits) { hits.groupBy { it.page } }
     LazyColumn(
         Modifier.fillMaxSize().zoomedBy(view::zoomBy) { view.moveBy(it.x) }.pointerInput(view) { detectTapGestures(onDoubleTap = { view.zoomBy(if (view.zoom > 1.05f) 1 / view.zoom else 2.5f, it) }) },
         view.list, verticalArrangement = Arrangement.spacedBy(8.dp * view.zoom),
@@ -203,7 +273,7 @@ private fun Pages(shell: Shell, item: Item, view: PdfView, drawer: Drawer, count
         items(count) { i ->
             val size = sizes[i] ?: usual
             val height = heightOf(size, width)
-            OnePage(shell, item, view, drawer, i, count, width, height)
+            OnePage(shell, item, view, drawer, i, count, width, height, size, byPage[i].orEmpty(), current)
         }
     }
 }
@@ -212,7 +282,7 @@ private fun Pages(shell: Shell, item: Item, view: PdfView, drawer: Drawer, count
 private fun heightOf(size: IntSize, width: Int) = (width.toLong() * size.height / size.width).coerceIn(1, 20L * width).toInt()
 
 @Composable
-private fun OnePage(shell: Shell, item: Item, view: PdfView, drawer: Drawer, page: Int, count: Int, width: Int, height: Int) {
+private fun OnePage(shell: Shell, item: Item, view: PdfView, drawer: Drawer, page: Int, count: Int, width: Int, height: Int, measures: IntSize, hits: List<Hit>, current: Hit?) {
     var picture by remember { mutableStateOf<ImageBitmap?>(null) }
     var isBroken by remember { mutableStateOf(false) }
     WhenLocked(shell.app, item) { picture = null }
@@ -232,7 +302,18 @@ private fun OnePage(shell: Shell, item: Item, view: PdfView, drawer: Drawer, pag
     val shown = picture
     Box(
         Modifier.fillMaxWidth().height(with(LocalDensity.current) { (height * zoom).toDp() }).clipToBounds().background(Color.White)
-            .drawBehind { if (shown != null) drawImage(shown, dstOffset = IntOffset(-view.left.roundToInt(), 0), dstSize = IntSize((width * zoom).roundToInt(), size.height.roundToInt())) }
+            .drawBehind {
+                if (shown != null) drawImage(shown, dstOffset = IntOffset(-view.left.roundToInt(), 0), dstSize = IntSize((width * zoom).roundToInt(), size.height.roundToInt()))
+                // Paper is white in both themes, so these are always dark
+                val x = width * zoom / measures.width
+                val y = size.height / measures.height
+                for (one in hits) for (area in one.areas) {
+                    val from = Offset(area.left * x - view.left, area.top * y)
+                    val all = Size((area.right - area.left) * x, (area.bottom - area.top) * y)
+                    drawRect(Color(0x33000000), from, all)
+                    if (one === current) drawRect(Color.Black, from, all, style = Stroke(2.dp.toPx()))
+                }
+            }
             .semantics { if (shown != null) contentDescription = label },
         Alignment.Center,
     ) {

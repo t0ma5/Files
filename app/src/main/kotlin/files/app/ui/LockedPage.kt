@@ -1,6 +1,9 @@
 // The locked folder: making it, opening it, and what is in it
 package files.app.ui
 
+import files.app.data.Trouble
+import files.app.data.isText
+import files.app.data.problemWith
 import files.app.data.LockedPlace
 import android.app.Activity
 import android.hardware.biometrics.BiometricManager.Authenticators
@@ -160,6 +163,7 @@ private fun Inside(shell: Shell) {
     var chosen by remember { mutableStateOf<Set<String>>(emptySet()) }
     var asksToDelete by remember { mutableStateOf(false) }
     var changes by remember { mutableStateOf(false) }
+    var asksForName by remember { mutableStateOf(false) }
     val files = locked.files
     // The folder that is open, "Travel/Day 1"
     var at by remember { mutableStateOf("") }
@@ -191,6 +195,7 @@ private fun Inside(shell: Shell) {
             })
             IconAction(R.drawable.ic_delete, stringResource(R.string.delete_for_good), { asksToDelete = true })
         } else {
+            IconAction(R.drawable.ic_add, stringResource(R.string.new_text), { asksForName = true })
             MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) {
                 listOfNotNull(
                     if (rows.isNotEmpty()) Choice(R.string.select_all) { chosen = rows.mapTo(HashSet()) { it.item.key } } else null,
@@ -242,6 +247,24 @@ private fun Inside(shell: Shell) {
         }, danger = true)
     }
     if (changes) ChangePassword(shell) { changes = false }
+    if (asksForName) {
+        NameBox(R.string.new_text, "", R.string.make, { asksForName = false }) { typed ->
+            val taken = items.values.mapTo(HashSet()) { it.name }
+            val name = freeName(if (isText(typed)) typed else "$typed.txt", false) { it in taken }
+            val folder = at
+            shell.quickly {
+                problemWith(name)?.let { throw Trouble(it) }
+                locked.busy.incrementAndGet()
+                val id = try {
+                    locked.write(null, name, ByteArray(0), folder).also { locked.refresh() }
+                } finally {
+                    locked.busy.decrementAndGet()
+                }
+                val made = place.item(id);
+                { if (made != null && locked.isOpen) shell.show(Page.Text(made)) }
+            }
+        }
+    }
 }
 
 @Composable
