@@ -169,6 +169,7 @@ class ReadmeTest {
         for ((name, size) in listOf("Manual of the old camera.pdf" to 18_200_000, "Ferry timetable 2025.pdf" to 2_100_000, "Setup.zip" to 7_400_000, "Invoice 0871.pdf" to 164_000)) app.main.let(::File).with("Download/$name", "x".repeat(size), age = 140 * 86_400_000L)
         rule.runOnUiThread { app.lookAgain() }
         menu("Used space")
+        waitForText("Clean up")
         rule.onNode(hasText("Clean up")).performScrollTo()
         tap("Clean up")
         waitForText("Setup.zip")

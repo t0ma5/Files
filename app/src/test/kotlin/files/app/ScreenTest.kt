@@ -512,6 +512,7 @@ class ToolScreenTest : Screens() {
         File(main, "Trip/deep").mkdirs()
         for (name in listOf("Trip/deep", "Trip")) File(main, name).setLastModified(System.currentTimeMillis() - 5 * 86_400_000L)
         menu("Used space")
+        waitForText("Clean up")
         rule.onNode(hasText("Clean up")).performScrollTo()
         tap("Clean up")
         waitForText("old.pdf")
