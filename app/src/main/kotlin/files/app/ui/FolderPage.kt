@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 // items: null while it is not known. ways: rows that are only on the first page
 class Listing(val items: List<Item>? = null, val error: Exception? = null)
@@ -117,17 +118,20 @@ private fun Watched(app: FilesApp, path: String, onChange: () -> Unit) {
             }
             val folder = File(path)
             var date = withContext(Dispatchers.IO) { folder.lastModified() }
+            var looked = System.currentTimeMillis()
             try {
                 app.contentResolver.registerContentObserver(MediaStore.Files.getContentUri("external"), true, list)
                 withContext(Dispatchers.IO) { observer.startWatching() }
                 for (event in events) {
                     delay(500)
                     val now = withContext(Dispatchers.IO) { folder.lastModified() }
-                    if (now == date && !sure.getAndSet(false)) continue
+                    // Cards count in steps of two seconds: a second change just after the last look has the same date
+                    if (now == date && abs(looked - date) > 3_000 && !sure.get()) continue
                     sure.set(false)
                     date = now
                     // Own work says itself when it is done
                     snapshotFlow { app.jobs.running.isEmpty() }.first { it }
+                    looked = System.currentTimeMillis()
                     change()
                     // A folder with thousands of files must not be read without end
                     delay(1_500)

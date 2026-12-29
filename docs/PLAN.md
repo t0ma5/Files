@@ -147,6 +147,10 @@ Looked at before it: a list of about 30 libraries, and about 280 requests at Mat
 **Fifth audit, 29 December 2026,** of this round and of the fixes after the fourth one. No way to lose a file, and no way for a location to stay in a photo. A film could begin to play after the app was left, and
 long paragraphs in Markdown were cut in the middle of a word. Both are fixed, and six small ones too.
 
+**Sixth audit, 29 December 2026,** only of fixes that no audit had read: those after the fifth one, all after the second one, and the rest of those after the first and the third one. Nothing serious or medium.
+Five small ones are fixed, such as a locked text that could stay in memory when the folder locked in the very moment it was read. One thing stays: when another app changes a file without making a new one, an
+open folder may show the old size until it is opened again.
+
 ## Steps
 
 Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.

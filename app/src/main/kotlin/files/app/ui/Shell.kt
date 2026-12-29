@@ -464,7 +464,10 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                 item.place.rename(first, to)
                 steps += Step.Moved(item.place, first, to, mayBeKnown(item))
             }
-        } catch (e: IOException) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Also when another app takes back its permission: no file may keep the name in between
             val failed = undo(steps, app.bin)
             withContext(Dispatchers.Main) { if (failed > 0) app.tell(count(R.plurals.undo_failed, failed)) else app.tell(wordsFor(e)) }
             return@quickly null

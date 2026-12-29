@@ -111,6 +111,7 @@ fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteAr
     LaunchedEffect(Unit) {
         try {
             val found = withContext(Dispatchers.IO) { read().use(::readText) }
+            if (item != null && isGone(shell.app, item)) return@LaunchedEffect
             text = found.text
             saved = found.text
             file = found
@@ -128,14 +129,18 @@ fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteAr
     // While searching the text itself is shown, with the place that was found
     val isFormatted = canFormat && settings.formatted && words == null
     LaunchedEffect(isFormatted, text) {
-        if (isFormatted && parts?.first != text) parts = text to withContext(Dispatchers.Default) {
-            try {
-                partsOf(text) { shell.start(Intent(Intent.ACTION_VIEW, it.toUri())) }
-            } catch (_: RuntimeException) {
-                null
-            } catch (_: StackOverflowError) {
-                null
+        if (isFormatted && parts?.first != text) {
+            val whole = text
+            val found = withContext(Dispatchers.Default) {
+                try {
+                    partsOf(whole) { shell.start(Intent(Intent.ACTION_VIEW, it.toUri())) }
+                } catch (_: RuntimeException) {
+                    null
+                } catch (_: StackOverflowError) {
+                    null
+                }
             }
+            if (item == null || !isGone(shell.app, item)) parts = whole to found
         }
     }
     val isChanged = canEdit && text != saved

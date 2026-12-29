@@ -158,18 +158,24 @@ class PhonePlace(private val storages: () -> List<String>) : Place {
     override fun write(path: String, sync: Boolean): OutputStream {
         // Fails if there is one
         Files.createFile(at(path))
-        return object : FileOutputStream(path) {
-            private var isClosed = false
+        try {
+            return object : FileOutputStream(path) {
+                private var isClosed = false
 
-            override fun close() {
-                if (isClosed) return
-                isClosed = true
-                try {
-                    if (sync) fd.sync()
-                } finally {
-                    super.close()
+                override fun close() {
+                    if (isClosed) return
+                    isClosed = true
+                    try {
+                        if (sync) fd.sync()
+                    } finally {
+                        super.close()
+                    }
                 }
             }
+        } catch (e: IOException) {
+            // Nobody else knows that it was made
+            quietly { Files.deleteIfExists(at(path)) }
+            throw e
         }
     }
 

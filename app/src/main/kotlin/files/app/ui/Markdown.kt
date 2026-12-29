@@ -139,8 +139,22 @@ private class Reader(private val onLink: (String) -> Unit) {
         } while (from < text.length)
     }
 
+    // Not in the middle of a sign
+    private fun pieces(line: String): List<String> {
+        if (line.length <= LONGEST) return listOf(line)
+        val found = ArrayList<String>()
+        var from = 0
+        while (from < line.length) {
+            var to = minOf(from + LONGEST, line.length)
+            if (to < line.length && line[to].isLowSurrogate()) to--
+            found += line.substring(from, to)
+            from = to
+        }
+        return found
+    }
+
     private fun fixed(text: String, indent: Int, quotes: Int, mark: String?) {
-        text.trimEnd('\n').lines().flatMap { if (it.length <= LONGEST) listOf(it) else it.chunked(LONGEST) }.chunked(LINES_AT_ONCE).forEachIndexed { i, lines -> parts += Part.Fixed(lines.joinToString("\n"), indent, quotes, mark.takeIf { i == 0 }) }
+        text.trimEnd('\n').lines().flatMap(::pieces).chunked(LINES_AT_ONCE).forEachIndexed { i, lines -> parts += Part.Fixed(lines.joinToString("\n"), indent, quotes, mark.takeIf { i == 0 }) }
     }
 
     private fun table(block: TableBlock, indent: Int, quotes: Int, mark: String?) {

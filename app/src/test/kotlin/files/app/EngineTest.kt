@@ -656,6 +656,9 @@ class EngineTest {
         val cut = files.app.ui.partsOf("x$signs") { }.filterIsInstance<files.app.ui.Part.Words>()
         assertEquals("x$signs", cut.joinToString("") { it.text.text })
         assertTrue(cut.none { it.text.text.first().isLowSurrogate() })
+        val code = files.app.ui.partsOf("```\nx$signs\n```") { }.filterIsInstance<files.app.ui.Part.Fixed>().flatMap { it.text.lines() }
+        assertEquals("x$signs", code.joinToString(""))
+        assertTrue(code.none { it.first().isLowSurrogate() })
     }
 
     @Test
