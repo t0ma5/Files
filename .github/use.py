@@ -172,8 +172,6 @@ def use():
     shell("mkdir -p /sdcard/Read /sdcard/Other")
     for name in ("paper.pdf", "plan.md"):
         adb("push", str(made / name), f"/sdcard/Read/{name}")
-    shell("cp /sdcard/Read/paper.pdf /sdcard/Read/secret.pdf")
-    shell("cp /sdcard/Documents/picture.png /sdcard/Read/secret.png")
     shell("mkdir -p /sdcard/Keep")
     shell("echo 'given' > /sdcard/Documents/given.txt")
     shell("content call --uri content://media --method scan_volume --arg external_primary", check=False)
@@ -311,6 +309,8 @@ def use():
         raise SystemExit("Not both parts are there")
 
     print("== PDF and Markdown", flush=True)
+    shell("cp /sdcard/Read/paper.pdf /sdcard/Read/secret.pdf")
+    shell("cp /sdcard/Documents/picture.png /sdcard/Read/secret.png")
     start()
     tap("Read", scroll=True)
     tap("paper.pdf")

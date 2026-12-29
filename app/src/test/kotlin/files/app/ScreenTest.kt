@@ -377,7 +377,7 @@ class ToolScreenTest : Screens() {
         tap("notes.txt")
         waitForText("one", part = true)
         rule.runOnUiThread { app.lock() }
-        waitForText("Open the locked folder", part = true)
+        waitForText("Password")
         assertFalse(sees("one", part = true))
         type("Password", "correct horse")
         tap("Open")
@@ -606,7 +606,7 @@ class ToolScreenTest : Screens() {
         waitForText("Our plan")
         waitForText("Buy milk & bread")
         picture("markdown")
-        menu("Formatted")
+        menu("Formatted  •")
         waitForText("# Our plan", part = true)
         rule.onNode(hasSetTextAction()).performTextReplacement("# New plan")
         menu("Formatted")

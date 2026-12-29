@@ -609,6 +609,7 @@ class EngineTest {
         locked.make("correct horse")
         val text = "0123456789".repeat(80_000)
         locked.add(item(inside.with("long.txt", text)))
+        locked.refresh()
         val place = files.app.data.LockedPlace(locked)
         val file = place.list("").single()
         assertEquals("long.txt", file.name)

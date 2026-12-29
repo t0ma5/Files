@@ -74,7 +74,7 @@ sealed class Part(val indent: Int, val quotes: Int, val mark: String?) {
     class Line(indent: Int, quotes: Int) : Part(indent, quotes, null)
 
     // One row, so a long table doesn't have to be drawn at once. All rows of a table move sideways together.
-    class Cells(val cells: List<AnnotatedString>, val isHead: Boolean, val table: Table, indent: Int, quotes: Int, mark: String?) : Part(indent, quotes, mark)
+    class Cells(val cells: List<AnnotatedString>, val isHead: Boolean, val isLast: Boolean, val table: Table, indent: Int, quotes: Int, mark: String?) : Part(indent, quotes, mark)
 }
 
 class Table(val widths: List<Int>) {
@@ -130,7 +130,7 @@ private class Reader(private val onLink: (String) -> Unit) {
         val rows = block.inside().flatMap { half -> half.inside().filterIsInstance<TableRow>() }.map { row -> row.inside().map(::words).toList() }.toList()
         val columns = rows.maxOfOrNull { it.size } ?: return
         val table = Table((0 until columns).map { i -> (rows.maxOf { it.getOrNull(i)?.length ?: 0 } * 9 + 24).coerceIn(56, 260) })
-        rows.forEachIndexed { i, row -> parts += Part.Cells(row, i == 0, table, indent, quotes, mark.takeIf { i == 0 }) }
+        rows.forEachIndexed { i, row -> parts += Part.Cells(row, i == 0, i == rows.lastIndex, table, indent, quotes, mark.takeIf { i == 0 }) }
     }
 
     private fun words(node: Node): AnnotatedString = buildAnnotatedString { add(node) }
@@ -193,7 +193,7 @@ private fun OnePart(part: Part) {
                 Text(part.text, color = colors.onSurface, softWrap = false, style = type.bodySmall.copy(fontFamily = FontFamily.Monospace))
             }
             is Part.Line -> HorizontalDivider(Modifier.weight(1f).padding(vertical = 16.dp), color = colors.outlineVariant)
-            is Part.Cells -> Row(Modifier.weight(1f).horizontalScroll(part.table.scroll).height(IntrinsicSize.Min)) {
+            is Part.Cells -> Row(Modifier.weight(1f).padding(top = if (part.isHead) 10.dp else 0.dp, bottom = if (part.isLast) 10.dp else 0.dp).horizontalScroll(part.table.scroll).height(IntrinsicSize.Min)) {
                 part.table.widths.forEachIndexed { i, width ->
                     Text(
                         part.cells.getOrNull(i) ?: AnnotatedString(""), Modifier.width(width.dp).fillMaxHeight().border(0.5.dp, colors.outlineVariant).padding(horizontal = 10.dp, vertical = 8.dp), colors.onSurface,
