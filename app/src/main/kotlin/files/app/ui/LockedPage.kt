@@ -1,6 +1,7 @@
 // The locked folder: making it, opening it, and what is in it
 package files.app.ui
 
+import files.app.data.LockedPlace
 import android.app.Activity
 import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
@@ -29,13 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import files.app.OpenFiles
 import files.app.R
 import files.app.data.Item
 import files.app.data.LockedFile
 import files.app.data.compareNames
 import files.app.data.freeName
-import files.app.data.mimeOf
 import files.app.data.simple
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -223,8 +222,8 @@ private fun Inside(shell: Shell) {
                     at = base + item.name
                     return@FileList
                 }
-                val file = items.getValue(item.path)
-                shell.view(OpenFiles.offer(app, OpenFiles.LockedSource(file.id, file.name, file.size)), mimeOf(file.name), choose = false, canWrite = false)
+                val place = LockedPlace(locked)
+                shell.openLocked(place.itemOf(items.getValue(item.path)), items.values.map(place::itemOf))
             }
         }
     }

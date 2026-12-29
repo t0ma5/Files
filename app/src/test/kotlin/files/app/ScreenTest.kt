@@ -1,5 +1,11 @@
 package files.app
 
+import androidx.compose.ui.test.center
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.hasContentDescription
 import android.content.Intent
 import android.os.Environment
 import androidx.compose.ui.test.assertIsDisplayed
@@ -54,7 +60,7 @@ abstract class Screens {
 // Runs the real app without a phone, and saves pictures of it in build/screenshots
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", application = TestApp::class, shadows = [NoPdf::class])
+@Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", application = TestApp::class)
 class ScreenTest : Screens() {
     @Test
     fun foldersAndBack() = with(hands) {
@@ -317,7 +323,7 @@ class ScreenTest : Screens() {
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", application = TestApp::class, shadows = [NoPdf::class])
+@Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", application = TestApp::class)
 class ToolScreenTest : Screens() {
     @Test
     fun manyNames() = with(hands) {
@@ -366,6 +372,15 @@ class ToolScreenTest : Screens() {
         tap("Documents")
         waitForText("letter.txt")
         back()
+        waitForText("notes.txt")
+        // Nothing of it goes to another app, and it closes together with the folder
+        tap("notes.txt")
+        waitForText("one", part = true)
+        rule.runOnUiThread { app.lock() }
+        waitForText("Open the locked folder", part = true)
+        assertFalse(sees("one", part = true))
+        type("Password", "correct horse")
+        tap("Open")
         waitForText("notes.txt")
         select("Documents")
         press("Take out")
@@ -526,6 +541,100 @@ class ToolScreenTest : Screens() {
         waitForText("Create locked folder")
         val names = app.getSystemService(android.content.pm.ShortcutManager::class.java).dynamicShortcuts.map { it.shortLabel.toString() }
         assertEquals(setOf("Search", "Recent", "Locked folder"), names.toSet())
+    }
+
+    @Test
+    fun pdf() = with(hands) {
+        main.with("Documents/Contract.pdf", "%PDF 12\nContract")
+        main.with("Documents/broken.pdf", "nothing")
+        tap("Documents")
+        tap("Contract.pdf")
+        waitForLabel("Page 1 of 12")
+        waitForText("1 of 12")
+        picture("pdf")
+        menu("Go to page")
+        type("Page, 1 to 12", "13")
+        waitForText("There is no such page")
+        type("Page, 1 to 12", "7", 0)
+        tap("Go")
+        waitForLabel("Page 7 of 12")
+        rule.onNode(hasContentDescription("Page 7 of 12")).performTouchInput { doubleClick(center) }
+        rule.waitForIdle()
+        picture("pdf-large")
+        rule.onNode(hasContentDescription("Page 7 of 12")).performTouchInput { doubleClick(center) }
+        waitForLabel("Page 7 of 12")
+        val file = "phone:" + File(main, "Documents/Contract.pdf").path
+        waitFor("kept") { app.settings.pageOf(file) == 6 }
+        back()
+        tap("Contract.pdf")
+        waitForLabel("Page 7 of 12")
+        back()
+        tap("broken.pdf")
+        waitForText("This file can’t be shown. It may be broken.")
+    }
+
+    @Test
+    fun picturesInAnArchive() = with(hands) {
+        for ((name, color) in listOf("a.png" to 0xFF336699, "b.png" to 0xFF996633)) paint(File(main, "made/$name"), 400, 300, color.toInt())
+        java.util.zip.ZipOutputStream(File(main, "trip.zip").outputStream()).use { zip ->
+            for (name in listOf("a.png", "b.png", "c.txt")) {
+                zip.putNextEntry(java.util.zip.ZipEntry(name))
+                if (name != "c.txt") zip.write(File(main, "made/$name").readBytes())
+            }
+        }
+        rule.runOnUiThread { app.lookAgain() }
+        tap("trip.zip")
+        tap("a.png")
+        waitForLabel("a.png")
+        waitForText("1 of 2")
+        picture("picture")
+        rule.onNode(hasContentDescription("a.png")).performTouchInput { swipeLeft() }
+        waitForText("2 of 2")
+        waitForLabel("b.png")
+        rule.onNode(hasContentDescription("b.png")).performTouchInput { click(center) }
+        waitUntilGone("2 of 2")
+        back()
+        waitForText("c.txt")
+        assertTrue(File(app.cacheDir, "drawn").list().isNullOrEmpty())
+    }
+
+    @Test
+    fun markdown() = with(hands) {
+        main.with("Documents/plan.md", "# Our plan\n\nBuy **milk** &amp; bread\n\n- [x] done\n- open\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
+        tap("Documents")
+        tap("plan.md")
+        waitForText("Our plan")
+        waitForText("Buy milk & bread")
+        picture("markdown")
+        menu("Formatted")
+        waitForText("# Our plan", part = true)
+        rule.onNode(hasSetTextAction()).performTextReplacement("# New plan")
+        menu("Formatted")
+        waitForText("New plan")
+        press("Save")
+        waitFor("saved") { File(main, "Documents/plan.md").readText() == "# New plan" }
+    }
+
+    @Test
+    fun foldersStayOpen() = with(hands) {
+        tap("Documents")
+        waitForText("letter.txt")
+        menu("Second folder")
+        tap("Download")
+        waitForText("report.pdf")
+        val two = listOf("Documents", "Download").map { File(main, it).path }
+        assertEquals("", app.settings.open)
+        rule.runOnUiThread { app.settings.reopen = true }
+        waitFor("kept") { files.app.data.openIn(app.settings.open)?.let { open -> open.active == 1 && open.folders.map { it.path } == two } == true }
+        // As after Android ended the app
+        rule.activityRule.scenario.recreate()
+        waitForText("report.pdf")
+        tap("Documents")
+        waitForText("letter.txt")
+        File(main, "Download").deleteRecursively()
+        rule.activityRule.scenario.recreate()
+        waitForText("letter.txt")
+        assertFalse(sees("Download"))
     }
 
     @Test

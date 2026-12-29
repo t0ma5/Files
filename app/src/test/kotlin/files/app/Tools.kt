@@ -1,8 +1,10 @@
 package files.app
 
+import files.app.pages.Drawers
+import files.app.pages.Drawer
+import files.app.data.Trouble
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.pdf.PdfRenderer
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.view.inspector.WindowInspector
@@ -22,17 +24,19 @@ import files.app.data.ArchiveWriter
 import files.app.data.Entry
 import files.app.data.NeedsPassword
 import java.io.File
-import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
 
 // Android asks the user for this access on a page of its own, which a test doesn't have
 class TestApp : FilesApp() {
     override fun mayAll() = access
+
+    override fun onCreate() {
+        Drawers.make = { TestDrawer() }
+        super.onCreate()
+    }
 
     // Or it would be a folder in the pictures
     override fun getExternalCacheDir() = File(cacheDir, "outside").apply { mkdirs() }
@@ -42,12 +46,40 @@ class TestApp : FilesApp() {
     }
 }
 
-// The one of Robolectric can't open anything
-@Implements(PdfRenderer::class)
-class NoPdf {
-    @Implementation
-    @Suppress("TestFunctionName", "UNUSED_PARAMETER")
-    protected fun __constructor__(file: ParcelFileDescriptor): Unit = throw IOException("No PDF in tests")
+// Tests have no other process, and no real PDF: a file "%PDF 3" and a title has three pages. Pictures are real ones.
+class TestDrawer : Drawer {
+    private var title: String? = null
+    private var pages = 0
+
+    override suspend fun openPdf(file: ParcelFileDescriptor): Int {
+        val lines = ParcelFileDescriptor.AutoCloseInputStream(file).use { it.readBytes().decodeToString() }.lines()
+        if (!lines[0].startsWith("%PDF ")) throw Trouble(R.string.cant_show)
+        pages = lines[0].substringAfter(' ').toInt()
+        title = lines.getOrElse(1) { "" }
+        return pages
+    }
+
+    override suspend fun sizes(from: Int, count: Int) = IntArray(2 * count) { if (it % 2 == 0) 210 else 297 }
+
+    override suspend fun page(page: Int, width: Int, height: Int): Bitmap {
+        val picture = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(picture).apply { drawColor(android.graphics.Color.WHITE) }
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = width / 18f }
+        canvas.drawText(if (page == 0) title.orEmpty() else "$title, page ${page + 1}", width * 0.1f, height * 0.12f, paint)
+        paint.color = 0xFFB8B8B8.toInt()
+        for (line in 0 until 26) {
+            if (line % 7 == 6) continue
+            val top = height * (0.19f + line * 0.028f)
+            canvas.drawRect(width * 0.1f, top, width * (0.9f - (line * 37 % 11) * 0.012f - if (line % 7 == 5) 0.3f else 0f), top + height * 0.009f, paint)
+        }
+        return picture
+    }
+
+    override suspend fun picture(file: ParcelFileDescriptor, width: Int, height: Int): Bitmap = ParcelFileDescriptor.AutoCloseInputStream(file).use {
+        android.graphics.BitmapFactory.decodeStream(it) ?: throw Trouble(R.string.cant_show)
+    }
+
+    override fun close() = Unit
 }
 
 // The real one is native code for phones. These read and write normal ZIP files. A file called "locked…" needs the password "secret".
@@ -85,6 +117,11 @@ object ZipTools {
             zip.write(text.toByteArray())
         }
     }
+}
+
+fun paint(file: File, width: Int, height: Int, color: Int) {
+    file.parentFile!!.mkdirs()
+    file.outputStream().use { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }.compress(Bitmap.CompressFormat.PNG, 100, it) }
 }
 
 fun File.with(name: String, text: String = name, age: Long = 0): File {

@@ -1,6 +1,11 @@
 // Which page is shown, and the first one with its lists
 package files.app.ui
 
+import java.io.IOException
+import files.app.data.textOf
+import files.app.data.openIn
+import files.app.data.Where
+import files.app.data.OpenFolders
 import files.app.PAGE_LOCKED
 import files.app.PAGE_RECENT
 import files.app.PAGE_SEARCH
@@ -91,12 +96,14 @@ fun Frame(app: FilesApp, shell: Shell, content: @Composable () -> Unit) {
     // Only the window in front takes them, there can be two
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(messages, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { for (news in app.news) messages.show(news.text, news.undo) } }
+    val isOpen = app.locked.isOpen
+    LaunchedEffect(isOpen) { if (!isOpen) shell.leaveLocked() }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().quietIf(shell.pages.isNotEmpty())) { content() }
             shell.pages.forEachIndexed { i, page ->
                 // Touches where the page has nothing must not reach what is under it
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) { }.quietIf(i < shell.pages.lastIndex)) { PageOf(shell, page) }
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) { }.quietIf(i < shell.pages.lastIndex)) { if (isOpen || !page.isLocked) PageOf(shell, page) }
             }
             Boxes(shell)
             // Not over the button of the page where a folder is chosen
@@ -108,6 +115,8 @@ fun Frame(app: FilesApp, shell: Shell, content: @Composable () -> Unit) {
 @Composable
 private fun PageOf(shell: Shell, page: Page) = when (page) {
     is Page.Text -> TextPage(shell, page.item, page.words, shell::closePage)
+    is Page.Pdf -> PdfPage(shell, page.item, shell::closePage)
+    is Page.Pictures -> PicturesPage(shell, page.items, page.at, shell::closePage)
     is Page.Details -> DetailsPage(shell, page.items)
     is Page.Choose -> ChoosePage(shell, stringResource(page.title), stringResource(page.action), page.start, shell::closePage, page.onChoose)
     is Page.NewNamesOf -> NewNamesPage(shell, page.items)
@@ -146,10 +155,34 @@ private enum class Tab { FOLDERS, RECENT }
 @Composable
 private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
     val app = shell.app
-    // After Android ended the app the same folder is open again
-    var kept by rememberSaveable { mutableStateOf(app.settings.startFolder) }
-    val panes = remember { mutableStateOf(listOf(Pane(Spot(app.phone, app.main)).apply { if (kept != app.main && File(kept).isDirectory && app.phone.storageOf(kept) != null) open(Spot(app.phone, kept)) })) }
-    var active by remember { mutableStateOf(0) }
+    // After Android ended the app the same folders are open again. After the user ended it, only if they want that.
+    var kept by rememberSaveable { mutableStateOf(if (app.settings.reopen) app.settings.open else "") }
+    val before = remember { openIn(kept) }
+    val panes = remember { mutableStateOf((before?.folders ?: listOf(null)).map { paneAt(app, it) }) }
+    var active by remember { mutableStateOf(before?.active ?: 0) }
+    // Other apps are asked for their folders, and they may be slow
+    var isAsking by remember { mutableStateOf(before?.folders.orEmpty().any { it.place != app.phone.id }) }
+    LaunchedEffect(Unit) {
+        if (isAsking) before?.folders?.zip(panes.value)?.forEach { (where, pane) ->
+            if (where.place == app.phone.id) return@forEach
+            val first = pane.here
+            val spot = withContext(Dispatchers.IO) {
+                try {
+                    app.places().find { it.id == where.place }?.let { place -> Spot(place, where.path).also { place.list(where.path) } }
+                } catch (_: IOException) {
+                    null
+                } catch (_: RuntimeException) {
+                    null
+                }
+            }
+            // Unless somebody went on meanwhile
+            if (spot != null && pane.here == first) {
+                while (pane.back()) { }
+                pane.open(spot)
+            }
+        }
+        isAsking = false
+    }
     val pane = panes.value[active.coerceAtMost(panes.value.lastIndex)]
     var tab by rememberSaveable { mutableStateOf(Tab.FOLDERS) }
     var words by rememberSaveable { mutableStateOf<String?>(null) }
@@ -157,7 +190,13 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
     // What the open list shows, for "Select all"
     var shown by remember { mutableStateOf<List<Item>>(emptyList()) }
     val here = pane.here
-    LaunchedEffect(here) { if (here.place is PhonePlace) kept = here.path }
+    // Of an archive only the folder it is in
+    val open = panes.value.map { one -> (one.trail.lastOrNull { it.place is PhonePlace || it.place is SafPlace } ?: Spot(app.phone, app.main)).let { Where(it.place.id, it.path) } }
+    LaunchedEffect(open, active, app.settings.reopen, isAsking) {
+        if (isAsking) return@LaunchedEffect
+        kept = textOf(OpenFolders(open, active))
+        app.settings.open = if (app.settings.reopen) kept else ""
+    }
     LaunchedEffect(start) {
         if (start != null) {
             words = null
@@ -239,6 +278,13 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
             }
         }
     }
+}
+
+// null, or a folder that is gone: the one the app begins with
+private fun paneAt(app: FilesApp, where: Where?): Pane {
+    fun isThere(path: String) = path.isNotEmpty() && app.phone.storageOf(path) != null && File(path).isDirectory
+    val path = where?.path?.takeIf { where.place == app.phone.id && isThere(it) } ?: app.settings.startFolder.takeIf(::isThere) ?: app.main
+    return Pane(Spot(app.phone, app.main)).apply { if (path != app.main) open(Spot(app.phone, path)) }
 }
 
 @Composable

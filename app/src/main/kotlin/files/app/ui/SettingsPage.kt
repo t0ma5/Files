@@ -73,6 +73,8 @@ fun SettingsPage(shell: Shell) {
                 })
             }
 
+            Setting(R.string.reopen, R.string.reopen_note, settings.reopen) { settings.reopen = it }
+
             Group(R.string.privacy)
             Press(stringResource(R.string.locked_folder), stringResource(R.string.locked_setting_note)) { shell.show(Page.Locked) }
 

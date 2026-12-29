@@ -21,7 +21,7 @@ import org.robolectric.annotation.GraphicsMode
 // The pictures of the README: the real app with files that nobody owns. They are saved in build/screenshots.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", application = TestApp::class, shadows = [NoPdf::class])
+@Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", application = TestApp::class)
 class ReadmeTest {
     @get:Rule(order = 0)
     val phone = object : ExternalResource() {
@@ -181,6 +181,25 @@ class ReadmeTest {
         tap("Only this folder")
         tap("Newest first")
         picture("readme-sorting")
+    }
+
+    @Test
+    fun pdfAndMarkdown() = with(hands) {
+        app.main.let(::File).with("Documents/Lease 2026.pdf", "%PDF 14\nLease")
+        app.main.let(::File).with(
+            "Documents/Recipes.md",
+            "# Karelian pasties\n\nThin rye crust, *rice porridge* inside. Makes **16**.\n\n## What you need\n\n- [x] rye flour, 3 dl\n- [x] water, 1 dl\n- [ ] rice porridge, cold\n- [ ] butter and eggs for the top\n\n" +
+                "## In the oven\n\n1. Roll the crust as thin as you can\n2. Fill, and fold the edges\n3. Bake\n\n| Oven | Time |\n|---|---|\n| 275 °C | 12 min |\n| 300 °C | 9 min |\n\n> Brush them with butter while they are hot.\n",
+        )
+        rule.runOnUiThread { app.lookAgain() }
+        tap("Documents")
+        tap("Lease 2026.pdf")
+        waitForLabel("Page 1 of 14")
+        picture("readme-pdf")
+        press("Back")
+        tap("Recipes.md")
+        waitForText("Karelian pasties")
+        picture("readme-markdown")
     }
 
     @Test

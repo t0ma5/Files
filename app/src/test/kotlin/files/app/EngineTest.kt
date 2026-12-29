@@ -587,6 +587,48 @@ class EngineTest {
     }
 
     @Test
+    fun foldersAndPagesAreKept() {
+        val open = files.app.data.OpenFolders(listOf(Where("phone", "/a"), Where("saf:content://x/tree/1", "")), 1)
+        assertEquals(open.folders, files.app.data.openIn(files.app.data.textOf(open))?.folders)
+        for (bad in listOf("", "broken", "{}", "{\"folders\":[]}", "{\"folders\":[{\"place\":1}]}")) assertEquals(null, files.app.data.openIn(bad))
+        assertEquals(0, files.app.data.openIn("{\"active\":9,\"folders\":[{\"place\":\"phone\",\"path\":\"/a\"}]}")?.active)
+        val settings = Settings(ApplicationProvider.getApplicationContext<Application>())
+        for (i in 1..150) settings.keepPage("phone:/a/$i.pdf", i)
+        assertEquals(150, settings.pageOf("phone:/a/150.pdf"))
+        // Not without end
+        assertEquals(0, settings.pageOf("phone:/a/1.pdf"))
+        settings.keepPage("phone:/ab.pdf", 3)
+        settings.forgetPages("phone:/a")
+        assertEquals(0, settings.pageOf("phone:/a/150.pdf"))
+        assertEquals(3, settings.pageOf("phone:/ab.pdf"))
+    }
+
+    @Test
+    fun lockedIsRead() = runBlocking {
+        val locked = Locked(ApplicationProvider.getApplicationContext<Application>(), phone) { inside.path }
+        locked.make("correct horse")
+        val text = "0123456789".repeat(80_000)
+        locked.add(item(inside.with("long.txt", text)))
+        val place = files.app.data.LockedPlace(locked)
+        val file = place.list("").single()
+        assertEquals("long.txt", file.name)
+        assertEquals(text, place.read(file.path).use { it.readBytes().decodeToString() })
+    }
+
+    @Test
+    fun markdownParts() {
+        val links = ArrayList<String>()
+        fun words(text: String) = files.app.ui.partsOf(text) { links += it }.filterIsInstance<files.app.ui.Part.Words>()
+        assertEquals(listOf("One", "two three"), words("# One\n\ntwo\nthree").map { it.text.text })
+        assertEquals(listOf("3.", "4.", "•", "☑"), words("3. a\n4. b\n   - c\n\n- [x] d").map { it.mark })
+        assertEquals(1, words("> said")[0].quotes)
+        val address = words("[a](https://example.org) [b](file:///data/x) [c](javascript:x) [d](intent://x)")[0].text
+        assertEquals(1, address.getLinkAnnotations(0, address.length).size)
+        // A file that is made to break it
+        for (bad in listOf("> ".repeat(20_000) + "x", "*a ".repeat(20_000), "[".repeat(20_000), "- ".repeat(5_000), "|a".repeat(3_000) + "\n" + "|-".repeat(3_000))) words(bad)
+    }
+
+    @Test
     fun eachFolderItsSorting() {
         val settings = Settings(ApplicationProvider.getApplicationContext<Application>())
         settings.sortBy("phone:/a", Sort.NEWEST, isOwn = true)

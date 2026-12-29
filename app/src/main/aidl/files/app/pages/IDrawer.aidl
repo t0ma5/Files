@@ -1,0 +1,17 @@
+package files.app.pages;
+
+import android.graphics.Bitmap;
+import android.os.ParcelFileDescriptor;
+
+// Draws files of strangers in a process that can do nothing else. It gets an open file, and gives back pictures.
+interface IDrawer {
+    // How many pages it has. SecurityException: it needs a password.
+    int openPdf(in ParcelFileDescriptor file) = 1;
+    // Width and height of each page, one after the other. 0: that page is broken.
+    int[] sizes(int from, int count) = 2;
+    Bitmap page(int page, int width, int height) = 3;
+    // As large as it fits into this, but never larger than it is
+    Bitmap picture(in ParcelFileDescriptor file, int width, int height) = 4;
+    // Ends the process, also when it hangs
+    oneway void leave() = 5;
+}

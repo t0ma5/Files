@@ -133,6 +133,29 @@ def app_in_parts(to):
             archive.write(made, name)
 
 
+# Three pages, each with its number in large letters
+def pdf(to, pages=3):
+    things = ["<< /Type /Catalog /Pages 2 0 R >>", None, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    kids = []
+    for i in range(pages):
+        text = f"BT /F1 90 Tf 60 400 Td (Page {i + 1}) Tj ET"
+        kids.append(f"{len(things) + 1} 0 R")
+        things.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 594] /Resources << /Font << /F1 3 0 R >> >> /Contents {len(things) + 2} 0 R >>")
+        things.append(f"<< /Length {len(text)} >>\nstream\n{text}\nendstream")
+    things[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {pages} >>"
+    out = b"%PDF-1.4\n"
+    places = []
+    for i, thing in enumerate(things):
+        places.append(len(out))
+        out += f"{i + 1} 0 obj\n{thing}\nendobj\n".encode()
+    table = len(out)
+    out += f"xref\n0 {len(things) + 1}\n0000000000 65535 f \n".encode()
+    for place in places:
+        out += f"{place:010} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(things) + 1} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n".encode()
+    pathlib.Path(to).write_bytes(out)
+
+
 def use():
     adb("install", "-r", str(apk))
     shell(f"appops set {APP} MANAGE_EXTERNAL_STORAGE allow")
@@ -143,6 +166,14 @@ def use():
     for name in ("new.rar", "a.tar.xz"):
         adb("push", str(samples / name), f"/sdcard/Documents/{name}")
     adb("push", str(apk), "/sdcard/Download/own.apk")
+    made = pathlib.Path(tempfile.mkdtemp())
+    pdf(made / "paper.pdf")
+    (made / "plan.md").write_text("# Our plan\n\nBuy **milk** &amp; bread\n")
+    shell("mkdir -p /sdcard/Read /sdcard/Other")
+    for name in ("paper.pdf", "plan.md"):
+        adb("push", str(made / name), f"/sdcard/Read/{name}")
+    shell("cp /sdcard/Read/paper.pdf /sdcard/Read/secret.pdf")
+    shell("cp /sdcard/Documents/picture.png /sdcard/Read/secret.png")
     shell("mkdir -p /sdcard/Keep")
     shell("echo 'given' > /sdcard/Documents/given.txt")
     shell("content call --uri content://media --method scan_volume --arg external_primary", check=False)
@@ -278,6 +309,72 @@ def use():
     find("The app is installed", seconds=60)
     if shell("pm path files.parts").count("package:") != 2:
         raise SystemExit("Not both parts are there")
+
+    print("== PDF and Markdown", flush=True)
+    start()
+    tap("Read", scroll=True)
+    tap("paper.pdf")
+    find("Page 1 of 3")
+    if not re.search("u[0-9]+_a?i[0-9]+ .*:pages", shell("ps -A -o USER,NAME")):
+        raise SystemExit("The pages are not drawn in a process without rights")
+    tap("Menu")
+    tap("Go to page")
+    fill(0, "3")
+    enter()
+    find("Page 3 of 3")
+    (report / "pdf.png").write_bytes(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+    back()
+    tap("plan.md")
+    find("Our plan")
+    find("Buy milk & bread")
+    back()
+
+    print("== Locked pictures", flush=True)
+    hold("secret.pdf")
+    tap("secret.png")
+    tap("Menu")
+    tap("Lock away")
+    if any("password" in one for node in screen() for one in words(node)):
+        fill(0, PASSWORD)
+        enter()
+    enter_or_press("Lock away")
+    find("2 locked away")
+    back()
+    tap("Locked folder", scroll=True)
+    time.sleep(2)
+    if any("password" in one for node in screen() for one in words(node)):
+        fill(0, PASSWORD)
+        enter()
+    tap("secret.pdf")
+    find("Page 1 of 3")
+    back()
+    tap("secret.png")
+    time.sleep(3)
+    # The name is on the row above too, so count: once as the title, once as the picture
+    if sum("secret.png" in words(node) for node in screen()) < 2:
+        raise SystemExit("The locked picture is not drawn")
+    back()
+    back()
+
+    print("== Folders stay open", flush=True)
+    tap("Menu")
+    tap("Settings")
+    tap("Open where I left off", scroll=True)
+    back()
+    tap("Read", scroll=True)
+    tap("Menu")
+    tap("Second folder")
+    tap("Other", scroll=True)
+    time.sleep(2)
+    shell(f"am force-stop {APP}")
+    start()
+    find("Other")
+    tap("Read")
+    find("paper.pdf")
+    back()
+    back()
+    back()
+    start()
 
     print("== Shizuku and root", flush=True)
     tap("Menu")

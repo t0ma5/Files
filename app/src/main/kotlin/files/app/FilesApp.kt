@@ -150,6 +150,8 @@ open class FilesApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // The process that only draws has no right to any of this
+        if (android.os.Process.isIsolated()) return
         settings = Settings(this)
         storages = findStorages()
         val paths = { storages.map { it.path } }
@@ -166,6 +168,8 @@ open class FilesApp : Application() {
         scope.launch(Dispatchers.IO) {
             externalCacheDir?.resolve("opened")?.deleteRecursively()
             cacheDir.resolve("archives").deleteRecursively()
+            // Only what an ended app left behind: a page may be opening right now
+            cacheDir.resolve("drawn").listFiles()?.forEach { if (it.lastModified() < System.currentTimeMillis() - 60_000) it.delete() }
         }
         if (hasAccess) scope.launch(Dispatchers.IO) { quietly { bin.removeOld() } }
     }

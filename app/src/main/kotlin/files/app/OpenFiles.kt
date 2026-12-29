@@ -47,25 +47,14 @@ class OpenFiles : ContentProvider() {
         return try {
             when (source) {
                 is ClosedSource -> app.closed.place.open(source.path)
-                is LockedSource -> {
-                    val opened = app.locked.openToRead(source.id)
-                    val storage = context!!.getSystemService(StorageManager::class.java)
-                    val file = try {
-                        storage.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, Reading(opened), handler)
-                    } catch (e: Exception) {
-                        opened.close()
-                        throw e
-                    }
-                    app.locked.reading.incrementAndGet()
-                    file
-                }
+                is LockedSource -> openLocked(app, source.id, isOurs = false)
             }
         } catch (e: IOException) {
             throw FileNotFoundException(e.message)
         }
     }
 
-    private inner class Reading(private val opened: Locked.Opened) : ProxyFileDescriptorCallback() {
+    private class Reading(private val opened: Locked.Opened, private val onEnd: () -> Unit) : ProxyFileDescriptorCallback() {
         override fun onGetSize() = opened.size
 
         override fun onRead(offset: Long, size: Int, data: ByteArray): Int = try {
@@ -76,7 +65,7 @@ class OpenFiles : ContentProvider() {
 
         override fun onRelease() {
             opened.close()
-            app.locked.reading.decrementAndGet()
+            onEnd()
         }
     }
 
@@ -87,6 +76,20 @@ class OpenFiles : ContentProvider() {
     companion object {
         private val sources = ConcurrentHashMap<String, Source>()
         private val handler by lazy { Handler(HandlerThread("locked files").apply { start() }.looper) }
+
+        // isOurs: a page of this app reads it. That is no reason to keep the locked folder open.
+        fun openLocked(app: FilesApp, id: String, isOurs: Boolean): ParcelFileDescriptor {
+            val opened = app.locked.openToRead(id)
+            val storage = app.getSystemService(StorageManager::class.java)
+            val file = try {
+                storage.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, Reading(opened) { if (!isOurs) app.locked.reading.decrementAndGet() }, handler)
+            } catch (e: Exception) {
+                opened.close()
+                throw e
+            }
+            if (!isOurs) app.locked.reading.incrementAndGet()
+            return file
+        }
 
         fun offer(context: Context, source: Source): Uri {
             val key = UUID.randomUUID().toString()

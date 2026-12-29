@@ -7,6 +7,7 @@
 // The fingerprint is only a shortcut: it opens a copy of the key that Android guards.
 package files.app.data
 
+import java.io.InputStream
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
@@ -333,4 +334,39 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
         quietly { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS) }
         isFingerprintOn = false
     }
+}
+
+// What is in the locked folder, to look at inside this app. Paths are the names it has on the storage.
+class LockedPlace(private val locked: Locked) : Place {
+    override val id = "locked"
+    fun itemOf(file: LockedFile) = Item(this, file.id, file.name, false, file.size, file.changed)
+
+    override fun canChange(path: String) = false
+    override fun list(path: String): List<Item> = locked.files.map(::itemOf)
+    override fun item(path: String): Item? = locked.files.find { it.id == path }?.let(::itemOf)
+    override fun read(path: String): InputStream {
+        val opened = locked.openToRead(path)
+        return object : InputStream() {
+            private var at = 0L
+            override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 0xFF }
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (len == 0) return 0
+                val part = ByteArray(minOf(len, 256 * 1024))
+                val count = opened.read(at, part.size, part)
+                if (count <= 0) return -1
+                part.copyInto(b, off, 0, count)
+                at += count
+                return count
+            }
+
+            override fun close() = opened.close()
+        }
+    }
+
+    private fun never(): Nothing = throw Trouble(R.string.read_only)
+    override fun write(path: String, sync: Boolean): OutputStream = never()
+    override fun makeFolder(path: String): Unit = never()
+    override fun rename(from: String, to: String): Unit = never()
+    override fun remove(path: String): Unit = never()
+    override fun setTime(path: String, time: Long): Unit = never()
 }

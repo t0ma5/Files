@@ -27,6 +27,24 @@ class Settings(context: Context) {
     var startFolder by Saved(store, "startFolder", "")
     var stars by Saved<Set<String>>(store, "stars", emptySet())
 
+    // Where the app was left: always kept, but only used when "reopen" is on
+    var reopen by Saved(store, "reopen", false)
+    var open by Saved(store, "open", "")
+
+    // Markdown as it is meant to look
+    var formatted by Saved(store, "formatted", true)
+
+    // How far each PDF was read
+    private var pages by Saved(store, "pages", "")
+    fun pageOf(file: String) = LastPages(pages).of(file)
+    fun keepPage(file: String, page: Int) {
+        pages = LastPages(pages).with(file, page)
+    }
+
+    fun forgetPages(file: String) {
+        pages = LastPages(pages).without(file)
+    }
+
     // The last three folders something went to, one in each line
     var lastFolders by Saved(store, "lastFolders", "")
 
@@ -73,7 +91,7 @@ class Settings(context: Context) {
         lastFolders = (listOf(folder) + lastFolders.lines().filter { it.isNotEmpty() && it != folder }).take(3).joinToString("\n")
     }
 
-    private val inFile = listOf("light", "foldersFirst", "hidden", "pictures", "longNames", "sort", "startFolder", "stars", "check", "sorts")
+    private val inFile = listOf("light", "foldersFirst", "hidden", "pictures", "longNames", "sort", "startFolder", "stars", "check", "sorts", "reopen", "formatted")
 
     fun export(): String {
         val all = store.all
@@ -100,6 +118,8 @@ class Settings(context: Context) {
         flag("pictures") { pictures = it }
         flag("longNames") { longNames = it }
         flag("check") { check = it }
+        flag("reopen") { reopen = it }
+        flag("formatted") { formatted = it }
         (values.opt("sort") as? String)?.let { name -> if (Sort.entries.any { it.name == name }) sort = name }
         (values.opt("startFolder") as? String)?.let { startFolder = it }
         values.optJSONArray("stars")?.let { list -> stars = stars + (0 until list.length()).mapNotNull { list.opt(it) as? String } }

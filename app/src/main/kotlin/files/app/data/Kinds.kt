@@ -21,10 +21,16 @@ private val endings = mapOf(
 fun kindOf(name: String) = endings[endingOf(name)] ?: Kind.OTHER
 
 // Endings that open in the text page
-private val texts = ("txt md log csv json xml html htm css js ts kt kts java py sh bat ps1 c h cpp hpp cs go rs rb php sql ini cfg conf properties gradle toml yaml yml " +
+private val texts = ("txt md markdown log csv json xml html htm css js ts kt kts java py sh bat ps1 c h cpp hpp cs go rs rb php sql ini cfg conf properties gradle toml yaml yml " +
     "srt vtt gitignore env tex bib nfo m3u m3u8 pem pub asc").split(' ').toSet()
 
 fun isText(name: String) = endingOf(name) in texts && kindOf(name) != Kind.VIDEO || name.startsWith(".") && '.' !in name.drop(1)
+
+fun isPdf(name: String) = endingOf(name) == "pdf"
+fun isMarkdown(name: String) = endingOf(name) in setOf("md", "markdown")
+
+// Pictures that Android can read by itself
+fun canDraw(name: String) = endingOf(name) in setOf("jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp")
 
 // What libarchive can look into. A single file in .gz without .tar is not an archive.
 fun isArchive(name: String): Boolean {
@@ -39,7 +45,7 @@ fun mimeOf(name: String): String {
     val ending = endingOf(name)
     return when (ending) {
         "apk" -> "application/vnd.android.package-archive"
-        "md", "log", "ini", "conf", "cfg", "properties", "kt", "yml", "yaml", "toml" -> "text/plain"
+        "md", "markdown", "log", "ini", "conf", "cfg", "properties", "kt", "yml", "yaml", "toml" -> "text/plain"
         "" -> "application/octet-stream"
         else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ending) ?: "application/octet-stream"
     }

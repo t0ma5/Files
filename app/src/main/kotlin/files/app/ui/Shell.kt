@@ -1,6 +1,14 @@
 // What the pages have in common: which folder is open, what is chosen, and what can be done with it
 package files.app.ui
 
+import files.app.data.sorted
+import files.app.data.isPdf
+import files.app.data.canDraw
+import files.app.data.LockedPlace
+import android.system.OsConstants
+import android.system.Os
+import android.system.ErrnoException
+import android.os.ParcelFileDescriptor
 import files.app.data.BackupPair
 import files.app.data.Different
 import files.app.data.Clashing
@@ -119,6 +127,8 @@ class Pane(first: Spot) {
 sealed interface Page {
     // words: what to look for in it at once
     class Text(val item: Item, val words: String? = null) : Page
+    class Pdf(val item: Item) : Page
+    class Pictures(val items: List<Item>, val at: Int) : Page
     class Details(val items: List<Item>) : Page
     class Choose(val title: Int, val action: Int, val start: Spot?, val onChoose: (Spot) -> Unit) : Page
     class NewNamesOf(val items: List<Item>) : Page
@@ -131,6 +141,14 @@ sealed interface Page {
     data object Bin : Page
     data object Locked : Page
     data object Settings : Page
+}
+
+// Shows something out of the locked folder, so it goes when that is locked
+val Page.isLocked get() = when (this) {
+    is Page.Text -> item.place is LockedPlace
+    is Page.Pdf -> item.place is LockedPlace
+    is Page.Pictures -> items.any { it.place is LockedPlace }
+    else -> false
 }
 
 // A question in a box
@@ -166,6 +184,10 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     fun closePage() {
         pages = pages.dropLast(1)
         if (pages.isEmpty()) scan = null
+    }
+
+    fun leaveLocked() {
+        pages = pages.filterNot { it.isLocked }
     }
 
     fun text(id: Int, vararg values: Any) = resources.getString(id, *values)
@@ -649,6 +671,8 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                 if (now != null && (now.size != item.size || now.changed != item.changed)) throw Trouble(R.string.changed_meanwhile)
                 item.place.remove(item.path)
                 done++
+                // Its name must not stay anywhere else
+                withContext(Dispatchers.Main) { app.settings.forgetPages(item.key) }
             }
             // Before anything is touched
             if (items.any(app.locked::holds)) throw Trouble(R.string.locked_itself)
@@ -710,21 +734,78 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
             item.isFolder -> pane?.open(Spot(item.place, item.path))
             item.name.endsWith(SEALED_ENDING, ignoreCase = true) && item.place !is ArchivePlace -> ask = Ask.Decrypt(item)
             isArchive(item.name) && item.place !is ArchivePlace && pane != null -> openArchive(item, onOpen = pane::open)
-            isText(item.name) -> {
-                val archive = item.place as? ArchivePlace
-                if (archive != null && archive.isSealed(item.path)) {
-                    app.tell(text(R.string.archive_encrypted))
-                } else if (archive != null && archive.hasEncrypted && archive.password == null) {
-                    ask = Ask.ArchivePassword(item, false) {
-                        archive.password = it
-                        show(Page.Text(item, words))
-                    }
-                } else {
-                    show(Page.Text(item, words))
-                }
+            isText(item.name) -> showInside(item, Page.Text(item, words))
+            isPdf(item.name) -> showInside(item, Page.Pdf(item))
+            // Those on the phone open in the app for photos
+            canDraw(item.name) && item.place is ArchivePlace -> {
+                val folder = item.place.parent(item.path).orEmpty()
+                val all = sorted(item.place.list(folder).filter { !it.isFolder && canDraw(it.name) && (app.settings.hidden || !it.name.startsWith(".") || it.path == item.path) }, app.settings.sorting, false)
+                showInside(item, Page.Pictures(all, all.indexOfFirst { it.path == item.path }.coerceAtLeast(0)))
             }
             comesInParts(item.name) -> readParts(item)
             else -> openWith(item)
+        }
+    }
+
+    private fun showInside(item: Item, page: Page) {
+        val archive = item.place as? ArchivePlace
+        if (archive != null && archive.isSealed(item.path)) {
+            app.tell(text(R.string.archive_encrypted))
+        } else if (archive != null && archive.hasEncrypted && archive.password == null) {
+            ask = Ask.ArchivePassword(item, false) {
+                archive.password = it
+                show(page)
+            }
+        } else {
+            show(page)
+        }
+    }
+
+    // beside: what the locked folder shows around it
+    fun openLocked(item: Item, beside: List<Item>) = when {
+        isText(item.name) -> show(Page.Text(item))
+        isPdf(item.name) -> show(Page.Pdf(item))
+        canDraw(item.name) -> beside.filter { canDraw(it.name) }.let { all -> show(Page.Pictures(all, all.indexOf(item).coerceAtLeast(0))) }
+        else -> openWith(item)
+    }
+
+    // For the process that draws. It can only read from the one file that it gets, and must be able to jump in it.
+    suspend fun openToDraw(item: Item): ParcelFileDescriptor = withContext(Dispatchers.IO) {
+        try {
+            when (val place = item.place) {
+                is PhonePlace -> ParcelFileDescriptor.open(File(item.path), ParcelFileDescriptor.MODE_READ_ONLY)
+                is LockedPlace -> OpenFiles.openLocked(app, item.path, isOurs = true)
+                is ClosedPlace -> place.open(item.path)
+                is SafPlace -> withJumps(app.contentResolver.openFileDescriptor(place.uriOf(item.path), "r")) ?: copied(item)
+                is GivenPlace -> withJumps(place.open(item.path)) ?: copied(item)
+                else -> copied(item)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SecurityException) {
+            throw e
+        } catch (e: RuntimeException) {
+            // Other apps have many ways to fail
+            throw IOException(e)
+        }
+    }
+
+    // null: it comes through a pipe
+    private fun withJumps(file: ParcelFileDescriptor?): ParcelFileDescriptor? = try {
+        file?.also { Os.lseek(it.fileDescriptor, 0, OsConstants.SEEK_SET) }
+    } catch (_: ErrnoException) {
+        quietly { file?.close() }
+        null
+    }
+
+    // Has no name any more when this returns, so it is gone as soon as nobody reads it
+    private suspend fun copied(item: Item): ParcelFileDescriptor {
+        val copy = File.createTempFile("page", null, File(app.cacheDir, "drawn").apply { mkdirs() })
+        try {
+            copyOut(item, copy)
+            return ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY)
+        } finally {
+            copy.delete()
         }
     }
 
@@ -733,6 +814,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         is PhonePlace -> FileProvider.getUriForFile(app, app.packageName + ".files", File(item.path))
         is SafPlace -> place.uriOf(item.path)
         is ClosedPlace -> OpenFiles.offer(app, OpenFiles.ClosedSource(item.path, item.name, item.size))
+        is LockedPlace -> OpenFiles.offer(app, OpenFiles.LockedSource(item.path, item.name, item.size))
         else -> {
             // One folder for each, so two files with one name don't meet. The app empties it when it starts.
             val folder = File(app.externalCacheDir ?: throw IOException("No cache"), "opened/${System.nanoTime()}")

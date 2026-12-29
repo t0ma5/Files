@@ -1,6 +1,7 @@
 # Archives for the tests on the emulator. Nobody but WinRAR can make RAR files, so they come from the tests of libarchive.
 # Runs on GitHub: python3 .github/samples.py <folder>
 import binascii
+import importlib.util
 import io
 import pathlib
 import sys
@@ -32,6 +33,13 @@ def fetch(url):
 
 to = pathlib.Path(sys.argv[1])
 to.mkdir(parents=True, exist_ok=True)
+
+# A photo as many phones make it
+if importlib.util.find_spec("pillow_heif"):
+    from PIL import Image
+    import pillow_heif
+
+    pillow_heif.from_pillow(Image.new("RGB", (800, 400), (220, 30, 30))).save(to / "photo.heic", quality=80)
 for name, short in NAMES.items():
     url = f"https://raw.githubusercontent.com/libarchive/libarchive/{COMMIT}/libarchive/test/{name}.uu"
     lines = fetch(url).splitlines()

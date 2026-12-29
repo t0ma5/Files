@@ -108,6 +108,10 @@ dependencies {
     implementation(libs.shizuku.provider)
     implementation(libs.libsu.core)
     implementation(libs.libsu.service)
+    implementation(libs.commonmark)
+    implementation(libs.commonmark.strikethrough)
+    implementation(libs.commonmark.tables)
+    implementation(libs.commonmark.tasks)
 
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)

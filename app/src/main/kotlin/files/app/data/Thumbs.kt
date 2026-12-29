@@ -1,16 +1,21 @@
 // Small pictures for the lists: photos, videos, covers of songs, first pages of PDFs, icons of apps
 package files.app.data
 
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.CancellationException
+import files.app.pages.Drawers
+import files.app.pages.Drawer
+import files.app.R
+import android.os.Looper
+import android.os.Handler
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.graphics.ImageDecoder
-import android.graphics.pdf.PdfRenderer
 import android.media.ThumbnailUtils
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
 import android.util.Size
-import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toBitmap
 import java.io.File
 import java.io.IOException
@@ -45,6 +50,8 @@ class Thumbs(private val context: Context) {
             withContext(Dispatchers.IO) {
                 val picture = try {
                     make(File(item.path), item.name)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: IOException) {
                     null
                 } catch (_: RuntimeException) {
@@ -59,7 +66,7 @@ class Thumbs(private val context: Context) {
         }
     }
 
-    private fun make(file: File, name: String): Bitmap? = when {
+    private suspend fun make(file: File, name: String): Bitmap? = when {
         endingOf(name) == "pdf" -> firstPage(file)
         endingOf(name) == "apk" -> icon(file)
         else -> when (kindOf(name)) {
@@ -74,14 +81,28 @@ class Thumbs(private val context: Context) {
         }
     }
 
-    private fun firstPage(file: File): Bitmap = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { open ->
-        PdfRenderer(open).use { document ->
-            document.openPage(0).use { page ->
-                val picture = createBitmap(SIDE, (SIDE * page.height / page.width.coerceAtLeast(1)).coerceIn(1, 4 * SIDE))
-                picture.eraseColor(Color.WHITE)
-                page.render(picture, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                picture
-            }
+    // In a process without rights, like the PDF page. It stays for a moment, as a list has many of them.
+    private val pdfs = Mutex()
+    private var drawer: Drawer? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val end = Runnable {
+        if (pdfs.tryLock()) {
+            drawer?.close()
+            drawer = null
+            pdfs.unlock()
+        }
+    }
+
+    private suspend fun firstPage(file: File): Bitmap = pdfs.withLock {
+        handler.removeCallbacks(end)
+        val drawer = drawer ?: Drawers.make(context).also { drawer = it }
+        try {
+            drawer.openPdf(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
+            val (width, height) = drawer.sizes(0, 1)
+            if (width < 1 || height < 1) throw Trouble(R.string.cant_show)
+            drawer.page(0, SIDE, (SIDE.toLong() * height / width).coerceIn(1, 4L * SIDE).toInt())
+        } finally {
+            handler.postDelayed(end, 10_000)
         }
     }
 

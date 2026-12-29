@@ -1,6 +1,7 @@
 // The window that other apps open: a text, an archive, "Save to Files", or choosing a file for them
 package files.app.ui
 
+import files.app.data.isPdf
 import android.app.Activity
 import android.content.ClipData
 import android.content.ContentResolver
@@ -73,6 +74,8 @@ class GivenPlace(private val resolver: ContentResolver, uris: List<Uri>) : Place
         }
     }
 
+    fun open(path: String) = all[path]?.let { resolver.openFileDescriptor(it.first, "r") }
+
     fun items() = all.values.map { it.second.copy(size = -1) }
     fun first() = all.values.firstOrNull()
     override fun canChange(path: String) = false
@@ -133,7 +136,7 @@ fun OutsideScreens(app: FilesApp, activity: OutsideActivity, intent: Intent) {
         when (val now = wish) {
             null -> Unit
             Wish.Nothing -> FailedPage(stringResource(R.string.nothing_given), Action(stringResource(R.string.close), onClick = activity::finish))
-            is Wish.View -> View(shell, now.place, activity)
+            is Wish.View -> View(shell, now.place, intent.type == "application/pdf", activity)
             is Wish.Save -> if (!app.hasAccess) AskAccess(shell) else ChoosePage(shell, stringResource(R.string.save_to), stringResource(R.string.save_here), null, activity::finish) { to ->
                 shell.transfer(now.place.items(), false, to)
                 // The permission to read these files ends with this window, so it stays until they are copied
@@ -146,8 +149,12 @@ fun OutsideScreens(app: FilesApp, activity: OutsideActivity, intent: Intent) {
 }
 
 @Composable
-private fun View(shell: Shell, place: GivenPlace, activity: Activity) {
+private fun View(shell: Shell, place: GivenPlace, isPdf: Boolean, activity: Activity) {
     val item = place.first()?.second ?: return
+    if (isPdf || isPdf(item.name)) {
+        PdfPage(shell, item, activity::finish)
+        return
+    }
     if (!isArchive(item.name)) {
         TextPage(shell, item.name, { place.read(item.path) }, null, null, activity::finish)
         return

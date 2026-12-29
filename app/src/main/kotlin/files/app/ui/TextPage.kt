@@ -1,6 +1,10 @@
 // Reading and changing a text
 package files.app.ui
 
+import files.app.data.isMarkdown
+import files.app.data.MOST_TO_EDIT
+import androidx.core.net.toUri
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -112,6 +116,22 @@ fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteAr
     }
     val open = file
     val canEdit = save != null && open?.canEdit == true
+    val settings = shell.app.settings
+    val canFormat = isMarkdown(name) && open != null && text.length <= MOST_TO_EDIT
+    // While searching the text itself is shown, with the place that was found
+    val isFormatted = canFormat && settings.formatted && words == null
+    var parts by remember { mutableStateOf<Pair<String, List<Part>?>?>(null) }
+    LaunchedEffect(isFormatted, text) {
+        if (isFormatted && parts?.first != text) parts = text to withContext(Dispatchers.Default) {
+            try {
+                partsOf(text) { shell.start(Intent(Intent.ACTION_VIEW, it.toUri())) }
+            } catch (_: RuntimeException) {
+                null
+            } catch (_: StackOverflowError) {
+                null
+            }
+        }
+    }
     val isChanged = canEdit && text != saved
     val doSave = { then: () -> Unit ->
         if (open != null && save != null) {
@@ -153,7 +173,14 @@ fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteAr
                 Text(name, Modifier.weight(1f).padding(start = 6.dp, end = 12.dp).semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                 if (isChanged) IconAction(R.drawable.ic_check, stringResource(R.string.save), { doSave {} })
                 if (open != null) IconAction(R.drawable.ic_search, stringResource(R.string.search), { words = "" })
-                if (onOpenWith != null) MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) { listOf(Choice(R.string.open_with, action = onOpenWith)) }
+                if (onOpenWith != null || canFormat) {
+                    MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) {
+                        listOfNotNull(
+                            if (canFormat) Choice(R.string.formatted, settings.formatted) { settings.formatted = !settings.formatted } else null,
+                            onOpenWith?.let { Choice(R.string.open_with, action = it) },
+                        )
+                    }
+                }
             }
         }
         when {
@@ -161,9 +188,10 @@ fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteAr
             open == null -> Waiting()
             else -> {
                 if (save != null && !open.canEdit) Notice(stringResource(if (open.isWhole) R.string.only_read else R.string.only_beginning))
-                val isCode = endingOf(name) !in setOf("txt", "md", "")
+                val isCode = endingOf(name) !in setOf("txt", "md", "markdown", "")
                 val style = MaterialTheme.typography.bodyLarge.let { if (isCode) it.copy(fontFamily = FontFamily.Monospace, fontSize = MaterialTheme.typography.bodySmall.fontSize, lineHeight = MaterialTheme.typography.bodySmall.lineHeight) else it }
-                if (canEdit) Edited(name, text, { text = it }, style, current) else OnlyRead(text, style, current)
+                val now = parts?.takeIf { it.first == text }
+                if (isFormatted && now == null) Waiting() else if (isFormatted && now?.second != null) Formatted(now.second.orEmpty()) else if (canEdit) Edited(name, text, { text = it }, style, current) else OnlyRead(text, style, current)
             }
         }
     }

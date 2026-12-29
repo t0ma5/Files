@@ -100,6 +100,98 @@ class RealAppTest {
         }
     }
 
+    private fun pdf(vararg colors: Int) = File(folder, "drawn.pdf").also { file ->
+        PdfDocument().run {
+            for ((i, color) in colors.withIndex()) {
+                val page = startPage(PdfDocument.PageInfo.Builder(200, 300, i + 1).create())
+                page.canvas.drawColor(color)
+                finishPage(page)
+            }
+            file.outputStream().use(::writeTo)
+            close()
+        }
+    }
+
+    private fun open(file: File) = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+
+    private suspend fun assertFails(what: String, block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (_: java.io.IOException) {
+            return
+        }
+        org.junit.Assert.fail(what)
+    }
+
+    // In the process without rights
+    @Test
+    fun drawsPages() = runBlocking {
+        val drawer = files.app.pages.Drawers.make(app)
+        try {
+            assertEquals(2, drawer.openPdf(open(pdf(android.graphics.Color.RED, android.graphics.Color.BLUE))))
+            assertEquals(listOf(200, 300, 200, 300), drawer.sizes(0, 2).toList())
+            assertEquals(android.graphics.Color.BLUE, drawer.page(1, 1000, 1500).getPixel(500, 700))
+            // User ids of isolated processes begin with 90000 or 99000, "u0_i7" for ps
+            val lines = shell("ps -A -o USER,NAME").lines().filter { ":pages" in it }
+            assertTrue(lines.toString(), lines.isNotEmpty() && lines.all { Regex("u[0-9]+_a?i[0-9]+ .*").matches(it) })
+            // Android ends it, and the next page is there anyway
+            val pid = shell("pgrep -f ${app.packageName}:pages").lines().first { it.isNotBlank() }
+            shell("am crash $pid")
+            Thread.sleep(2_000)
+            assertEquals(android.graphics.Color.RED, runCatching { drawer.page(0, 200, 300) }.getOrElse { drawer.page(0, 200, 300) }.getPixel(100, 100))
+            assertFails("no such page") { drawer.page(5, 200, 300) }
+            assertFails("too large") { drawer.page(0, 20_000, 20_000) }
+            val bad = File(folder, "bad.pdf").apply { writeText("%PDF-1.7 nothing") }
+            assertFails("broken") { drawer.openPdf(open(bad)) }
+            assertFails("no picture") { drawer.picture(open(bad), 100, 100) }
+        } finally {
+            drawer.close()
+        }
+    }
+
+    // Out of the locked folder nothing is written anywhere on the way
+    @Test
+    fun drawsLockedFiles() = runBlocking {
+        val drawer = files.app.pages.Drawers.make(app)
+        val locked = app.locked
+        val made = !locked.exists()
+        try {
+            if (made) locked.make("correct horse") else locked.open("correct horse")
+            val picture = File(folder, "red.png")
+            picture.outputStream().use { android.graphics.Bitmap.createBitmap(3000, 1000, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.RED) }.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            locked.add(app.phone.item(picture.path)!!)
+            locked.add(app.phone.item(pdf(android.graphics.Color.GREEN).path)!!)
+            locked.refresh()
+            suspend fun file(name: String) = OpenFiles.openLocked(app, locked.files.first { it.name == name }.id, isOurs = true)
+            val drawn = drawer.picture(file("red.png"), 600, 600)
+            assertEquals(600 to 200, drawn.width to drawn.height)
+            assertEquals(android.graphics.Color.RED, drawn.getPixel(300, 100))
+            assertEquals(1, drawer.openPdf(file("drawn.pdf")))
+            assertEquals(android.graphics.Color.GREEN, drawer.page(0, 200, 300).getPixel(100, 100))
+            // Or it would keep the folder open
+            assertEquals(0, locked.reading.get())
+        } finally {
+            drawer.close()
+            locked.files.filter { it.name in setOf("red.png", "drawn.pdf") }.forEach(locked::remove)
+            instrumentation.runOnMainSync { app.lock() }
+        }
+    }
+
+    // Android reads these with programs that can't be reached from the process without rights
+    @Test
+    fun drawsHeic() = runBlocking {
+        val file = File(folder, "photo.heic")
+        file.outputStream().use { output -> instrumentation.context.assets.open("photo.heic").use { it.copyTo(output) } }
+        val drawer = files.app.pages.Drawers.make(app)
+        try {
+            val drawn = drawer.picture(open(file), 100, 100)
+            assertEquals(100, maxOf(drawn.width, drawn.height))
+            assertTrue(android.graphics.Color.red(drawn.getPixel(50, 25)) > 180)
+        } finally {
+            drawer.close()
+        }
+    }
+
     @Test
     fun lockedAndBack() = runBlocking {
         val phone = app.phone

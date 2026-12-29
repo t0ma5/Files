@@ -1,0 +1,230 @@
+// Reading a PDF. The pages are drawn in another process, see DrawService.
+package files.app.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import files.app.R
+import files.app.data.ArchivePlace
+import files.app.data.Item
+import files.app.data.LockedPlace
+import files.app.data.NeedsPassword
+import files.app.data.PhonePlace
+import files.app.data.SafPlace
+import files.app.data.Trouble
+import files.app.pages.Drawer
+import files.app.pages.Drawers
+import files.app.pages.MOST_DOTS
+import java.io.IOException
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+
+// How large the pages are, and which part of them is seen. Up and down is the list.
+class PdfView(val list: LazyListState) {
+    var width by mutableIntStateOf(0)
+    var zoom by mutableFloatStateOf(1f)
+        private set
+    var left by mutableFloatStateOf(0f)
+        private set
+
+    // at: this point stays under the fingers
+    fun zoomBy(change: Float, at: Offset, move: Offset = Offset.Zero) {
+        val new = (zoom * change).coerceIn(1f, 6f)
+        val by = new / zoom
+        left = ((left + at.x) * by - at.x - move.x).coerceIn(0f, width * (new - 1))
+        list.requestScrollToItem(list.firstVisibleItemIndex, ((list.firstVisibleItemScrollOffset + at.y) * by - at.y - move.y).roundToInt())
+        zoom = new
+    }
+
+    fun moveBy(x: Float) {
+        if (zoom > 1) left = (left - x).coerceIn(0f, width * (zoom - 1))
+    }
+}
+
+@Composable
+fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
+    val app = shell.app
+    val scope = rememberCoroutineScope()
+    val drawer = remember(item) { Drawers.make(app) }
+    DisposableEffect(drawer) { onDispose { drawer.close() } }
+    val isKept = item.place is PhonePlace || item.place is SafPlace
+    val view = remember(item) { PdfView(LazyListState(if (isKept) app.settings.pageOf(item.key) else 0)) }
+    val sizes = remember(item) { mutableStateMapOf<Int, IntSize>() }
+    var count by remember(item) { mutableIntStateOf(0) }
+    var error by remember(item) { mutableStateOf<Exception?>(null) }
+    var tries by remember { mutableIntStateOf(0) }
+    var asksForPage by remember { mutableStateOf(false) }
+    LaunchedEffect(item, tries) {
+        try {
+            suspend fun measure(from: Int, many: Int) {
+                val found = drawer.sizes(from, many)
+                for (i in 0 until many) if (found[2 * i] > 0 && found[2 * i + 1] > 0) sizes[from + i] = IntSize(found[2 * i], found[2 * i + 1])
+            }
+            val all = drawer.openPdf(shell.openToDraw(item))
+            if (all < 1) throw Trouble(R.string.cant_show)
+            measure(0, 1)
+            count = all
+            // Pages of a scan can have any shape. In small steps, as drawing waits for it.
+            for (from in 1 until all step 20) measure(from, minOf(20, all - from))
+        } catch (e: IOException) {
+            // So the next try asks again
+            if (e is NeedsPassword) (item.place as? ArchivePlace)?.password = null
+            if (count == 0) error = e
+        } catch (e: SecurityException) {
+            if (count == 0) error = e
+        }
+    }
+    val current by remember(view) {
+        derivedStateOf {
+            val about = view.list.layoutInfo
+            about.visibleItemsInfo.lastOrNull { it.offset <= about.viewportEndOffset / 2 }?.index ?: view.list.firstVisibleItemIndex
+        }
+    }
+    if (count > 0 && isKept) {
+        LaunchedEffect(view) {
+            snapshotFlow { current }.collectLatest {
+                delay(500)
+                app.settings.keepPage(item.key, it)
+            }
+        }
+    }
+    BackHandler(onBack = onClose)
+    Column(Modifier.fillMaxSize().statusBarsPadding().besideCutout()) {
+        TopRow {
+            IconAction(R.drawable.ic_back, stringResource(R.string.back), onClose, Modifier.padding(start = 6.dp))
+            Text(item.name, Modifier.weight(1f).padding(start = 6.dp, end = 12.dp).semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            if (count > 0) Caps(stringResource(R.string.found_of, minOf(current, count - 1) + 1, count), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val choices = listOfNotNull(if (count > 1) Choice(R.string.go_to_page) { asksForPage = true } else null) + waysOut(shell, item)
+            if (choices.isNotEmpty()) MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) { choices }
+        }
+        JobRows(app)
+        val problem = error
+        when {
+            problem != null -> FailedPage(shell.wordsFor(problem), Action(stringResource(R.string.try_again)) {
+                error = null
+                tries++
+            })
+            count == 0 -> Waiting()
+            else -> Pages(view, drawer, count, sizes)
+        }
+    }
+    if (asksForPage) {
+        var number by remember { mutableStateOf("") }
+        val wanted = number.trim().toIntOrNull()?.takeIf { it in 1..count }
+        val go = {
+            if (wanted != null) {
+                asksForPage = false
+                scope.launch { view.list.scrollToItem(wanted - 1) }
+            }
+        }
+        Question(stringResource(R.string.go_to_page), null, stringResource(R.string.go), { asksForPage = false }, { go() }) {
+            LineField(
+                number, { number = it }, stringResource(R.string.page_between, count), problem = if (number.isEmpty() || wanted != null) null else stringResource(R.string.no_such_page),
+                keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go), onDone = { go() },
+            )
+        }
+    }
+}
+
+// What another app gave stays with that app. What is locked can be opened with another one, but is not sent away.
+fun waysOut(shell: Shell, item: Item): List<Choice> = when (item.place) {
+    is GivenPlace -> emptyList()
+    is LockedPlace -> listOf(Choice(R.string.open_with) { shell.openWith(item, choose = true) })
+    else -> listOf(Choice(R.string.open_with) { shell.openWith(item, choose = true) }, Choice(R.string.share) { shell.share(listOf(item)) })
+}
+
+@Composable
+private fun Pages(view: PdfView, drawer: Drawer, count: Int, sizes: Map<Int, IntSize>) = BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+    val width = constraints.maxWidth
+    view.width = width
+    val usual = sizes[0] ?: IntSize(210, 297)
+    LazyColumn(
+        Modifier.fillMaxSize().zoomedBy(view::zoomBy) { view.moveBy(it.x) }.pointerInput(view) { detectTapGestures(onDoubleTap = { view.zoomBy(if (view.zoom > 1.05f) 1 / view.zoom else 2.5f, it) }) },
+        view.list, verticalArrangement = Arrangement.spacedBy(8.dp * view.zoom),
+    ) {
+        items(count) { i ->
+            val size = sizes[i] ?: usual
+            // Some pages are kilometres long
+            val height = (width.toLong() * size.height / size.width).coerceIn(1, 20L * width).toInt()
+            OnePage(view, drawer, i, count, width, height)
+        }
+    }
+}
+
+@Composable
+private fun OnePage(view: PdfView, drawer: Drawer, page: Int, count: Int, width: Int, height: Int) {
+    var picture by remember { mutableStateOf<ImageBitmap?>(null) }
+    var isBroken by remember { mutableStateOf(false) }
+    val zoom = view.zoom
+    LaunchedEffect(drawer, page, width, height, zoom) {
+        // While two fingers move, the picture that is there is only stretched
+        if (picture != null) delay(200)
+        val scale = minOf(zoom, sqrt(MOST_DOTS.toFloat() / (width.toFloat() * height)) * 0.99f)
+        try {
+            picture = drawer.page(page, (width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1)).asImageBitmap()
+            isBroken = false
+        } catch (_: IOException) {
+            isBroken = picture == null
+        }
+    }
+    val label = stringResource(R.string.page_of, page + 1, count)
+    val shown = picture
+    Box(
+        Modifier.fillMaxWidth().height(with(LocalDensity.current) { (height * zoom).toDp() }).clipToBounds().background(Color.White)
+            .drawBehind { if (shown != null) drawImage(shown, dstOffset = IntOffset(-view.left.roundToInt(), 0), dstSize = IntSize((width * zoom).roundToInt(), size.height.roundToInt())) }
+            .semantics { if (shown != null) contentDescription = label },
+        Alignment.Center,
+    ) {
+        if (isBroken) Text(stringResource(R.string.page_broken, page + 1), color = Color(0xFF6B6B6B), style = MaterialTheme.typography.bodyMedium)
+    }
+}

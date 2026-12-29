@@ -120,7 +120,10 @@ jobs:
             .github/samples.py
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
       - name: Archives for the tests
-        run: python3 .github/samples.py app/src/androidTest/assets
+        run: |
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install --quiet --only-binary :all: pillow-heif==1.1.1
+          "$RUNNER_TEMP/python/bin/python" .github/samples.py app/src/androidTest/assets
       - name: Build it for a PC
         run: ./gradlew ${{ matrix.build }} --no-daemon
       # Without it the emulator is many times slower
