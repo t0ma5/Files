@@ -84,6 +84,11 @@ class Table(val widths: List<Int>) {
 private const val DEEPEST = 40
 private const val LINES_AT_ONCE = 40
 
+// A file that is made to break the app has millions of columns, or a text without an end
+private const val MOST_COLUMNS = 30
+private const val LONGEST_CELL = 500
+private const val LONGEST = 1_000
+
 // onLink: only addresses that a browser or a mail app opens
 fun partsOf(text: String, onLink: (String) -> Unit): List<Part> {
     val parser = Parser.builder().extensions(listOf(TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create())).maxOpenBlockParsers(DEEPEST).maxInlineNesting(DEEPEST).build()
@@ -100,8 +105,8 @@ private class Reader(private val onLink: (String) -> Unit) {
         var next = mark
         fun mark() = next.also { next = null }
         for (one in node.inside()) when (one) {
-            is Heading -> parts += Part.Words(words(one), one.level, indent, quotes, mark())
-            is Paragraph -> parts += Part.Words(words(one), 0, indent, quotes, mark())
+            is Heading -> say(words(one), one.level, indent, quotes, mark())
+            is Paragraph -> say(words(one), 0, indent, quotes, mark())
             is BlockQuote -> read(one, indent, quotes + 1, mark())
             is ListBlock -> {
                 var number = (one as? OrderedList)?.markerStartNumber ?: 1
@@ -122,13 +127,21 @@ private class Reader(private val onLink: (String) -> Unit) {
         }
     }
 
+    private fun say(text: AnnotatedString, level: Int, indent: Int, quotes: Int, mark: String?) {
+        for (from in 0..(text.length - 1).coerceAtLeast(0) step LONGEST) parts += Part.Words(text.subSequence(from, minOf(from + LONGEST, text.length)), level, indent, quotes, mark.takeIf { from == 0 })
+    }
+
     private fun fixed(text: String, indent: Int, quotes: Int, mark: String?) {
-        text.trimEnd('\n').lines().chunked(LINES_AT_ONCE).forEachIndexed { i, lines -> parts += Part.Fixed(lines.joinToString("\n"), indent, quotes, mark.takeIf { i == 0 }) }
+        text.trimEnd('\n').lines().flatMap { if (it.length <= LONGEST) listOf(it) else it.chunked(LONGEST) }.chunked(LINES_AT_ONCE).forEachIndexed { i, lines -> parts += Part.Fixed(lines.joinToString("\n"), indent, quotes, mark.takeIf { i == 0 }) }
     }
 
     private fun table(block: TableBlock, indent: Int, quotes: Int, mark: String?) {
         val rows = block.inside().flatMap { half -> half.inside().filterIsInstance<TableRow>() }.map { row -> row.inside().map(::words).toList() }.toList()
         val columns = rows.maxOfOrNull { it.size } ?: return
+        if (columns > MOST_COLUMNS || rows.any { row -> row.any { it.length > LONGEST_CELL } }) {
+            fixed(rows.joinToString("\n") { row -> row.joinToString(" | ") { it.text } }, indent, quotes, mark)
+            return
+        }
         val table = Table((0 until columns).map { i -> (rows.maxOf { it.getOrNull(i)?.length ?: 0 } * 9 + 24).coerceIn(56, 260) })
         rows.forEachIndexed { i, row -> parts += Part.Cells(row, i == 0, i == rows.lastIndex, table, indent, quotes, mark.takeIf { i == 0 }) }
     }
@@ -173,9 +186,9 @@ private fun OnePart(part: Part) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     Row(Modifier.height(IntrinsicSize.Min)) {
-        repeat(part.quotes) { VerticalDivider(Modifier.fillMaxHeight().padding(end = 12.dp), color = colors.outline) }
+        repeat(minOf(part.quotes, 6)) { VerticalDivider(Modifier.fillMaxHeight().padding(end = 12.dp), color = colors.outline) }
         if (part.indent > 0) {
-            Text(part.mark.orEmpty(), Modifier.padding(start = 18.dp * (part.indent - 1), top = 5.dp).widthIn(min = 24.dp).padding(end = 8.dp), colors.onSurfaceVariant, style = type.bodyLarge)
+            Text(part.mark.orEmpty(), Modifier.padding(start = 18.dp * minOf(part.indent - 1, 6), top = 5.dp).widthIn(min = 24.dp).padding(end = 8.dp), colors.onSurfaceVariant, style = type.bodyLarge)
         }
         when (part) {
             is Part.Words -> Text(

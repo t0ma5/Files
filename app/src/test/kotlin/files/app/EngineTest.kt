@@ -512,6 +512,32 @@ class EngineTest {
         }
     }
 
+    // Two files with one name, the second copy is wrong: what was there before both comes back
+    @Test
+    fun wrongCopyAfterTwo() = runBlocking {
+        for (withBin in listOf(true, false)) {
+            val files = listOf(inside.with("a/x.txt", "first"), inside.with("b/x.txt", "second"))
+            card.with("x.txt", "old")
+            val drive = if (withBin) phone else object : Place by phone {
+                override fun hasBin(path: String) = false
+                override fun item(path: String) = phone.item(path)?.copy(place = this)
+            }
+            val work = Transfer(bin, false, answer(Clash.REPLACE), check = true)
+            work.run(files.map(::item), drive, card.path)
+            val copy = File(card, "x.txt")
+            assertEquals("second", copy.readText())
+            val time = copy.lastModified()
+            copy.writeText("secon_")
+            copy.setLastModified(time)
+            work.checkAll()
+            work.close()
+            assertEquals(1, work.failed.size)
+            assertEquals(listOf("x.txt=old"), tree(card))
+            assertEquals(0, undo(work.steps, bin))
+            assertEquals(listOf("x.txt=old"), tree(card))
+        }
+    }
+
     // Two files with one name go to one folder: the second one is the copy that counts
     @Test
     fun checkKnowsWhatWasReplaced() = runBlocking {
@@ -626,7 +652,15 @@ class EngineTest {
         val address = words("[a](https://example.org) [b](file:///data/x) [c](javascript:x) [d](intent://x)")[0].text
         assertEquals(1, address.getLinkAnnotations(0, address.length).size)
         // A file that is made to break it
-        for (bad in listOf("> ".repeat(20_000) + "x", "*a ".repeat(20_000), "[".repeat(20_000), "- ".repeat(5_000), "|a".repeat(3_000) + "\n" + "|-".repeat(3_000))) words(bad)
+        for (bad in listOf("> ".repeat(20_000) + "x", "*a ".repeat(20_000), "[".repeat(20_000), "- ".repeat(5_000), "|a".repeat(3_000) + "\n" + "|-".repeat(3_000), "a ".repeat(100_000))) {
+            words(bad)
+            for (part in files.app.ui.partsOf(bad) { }) when (part) {
+                is files.app.ui.Part.Words -> assertTrue(part.text.length <= 1_000)
+                is files.app.ui.Part.Fixed -> assertTrue(part.text.lines().all { it.length <= 1_000 })
+                is files.app.ui.Part.Cells -> assertTrue(part.table.widths.size <= 30)
+                else -> Unit
+            }
+        }
     }
 
     @Test

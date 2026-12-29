@@ -132,6 +132,10 @@ private fun OnePicture(shell: Shell, drawer: Drawer, item: Item, isInFront: Bool
     var error by remember { mutableStateOf<Exception?>(null) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var middle by remember { mutableStateOf(Offset.Zero) }
+    WhenLocked(shell, item) {
+        drawer.close()
+        picture = null
+    }
     // Sharper as soon as somebody looks closely
     var isLarge by remember { mutableStateOf(false) }
     LaunchedEffect(item, width, height, isLarge) {
@@ -140,7 +144,7 @@ private fun OnePicture(shell: Shell, drawer: Drawer, item: Item, isInFront: Bool
         if (isLarge && now != null && now.width < width - 1 && now.height < height - 1) return@LaunchedEffect
         try {
             val factor = if (isLarge) 4 else 1
-            picture = drawer.picture(shell.openToDraw(item), width * factor, height * factor).asImageBitmap()
+            picture = shell.reading(item) { drawer.picture(it, width * factor, height * factor) }.asImageBitmap()
         } catch (e: IOException) {
             // So the next try asks again
             if (e is NeedsPassword) (item.place as? ArchivePlace)?.password = null

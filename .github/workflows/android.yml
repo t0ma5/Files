@@ -122,7 +122,7 @@ jobs:
       - name: Archives for the tests
         run: |
           python3 -m venv "$RUNNER_TEMP/python"
-          "$RUNNER_TEMP/python/bin/pip" install --quiet --only-binary :all: pillow-heif==1.1.1
+          "$RUNNER_TEMP/python/bin/pip" install --quiet --only-binary :all: --require-hashes -r .github/requirements.txt
           "$RUNNER_TEMP/python/bin/python" .github/samples.py app/src/androidTest/assets
       - name: Build it for a PC
         run: ./gradlew ${{ matrix.build }} --no-daemon

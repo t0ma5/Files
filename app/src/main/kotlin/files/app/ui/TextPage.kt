@@ -84,7 +84,7 @@ fun TextPage(shell: Shell, item: Item, firstWords: String?, onClose: () -> Unit)
         item.place.item(item.path)?.let { known.item = it }
         item.place.read(item.path)
     }
-    TextPage(shell, item.name, read, save.takeIf { item.place is PhonePlace }, { shell.openWith(item, choose = true) }, onClose, firstWords) {
+    TextPage(shell, item.name, read, save.takeIf { item.place is PhonePlace }, { shell.openWith(item, choose = true) }, onClose, firstWords, item) {
         // So the next try asks again
         (item.place as? ArchivePlace)?.password = null
     }
@@ -92,7 +92,7 @@ fun TextPage(shell: Shell, item: Item, firstWords: String?, onClose: () -> Unit)
 
 // save: null when it can only be read. It runs in the background.
 @Composable
-fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteArray) -> Unit)?, onOpenWith: (() -> Unit)?, onClose: () -> Unit, firstWords: String? = null, onLocked: () -> Unit = {}) {
+fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteArray) -> Unit)?, onOpenWith: (() -> Unit)?, onClose: () -> Unit, firstWords: String? = null, item: Item? = null, onLocked: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var file by remember { mutableStateOf<TextFile?>(null) }
     var error by remember { mutableStateOf<Exception?>(null) }
@@ -101,6 +101,13 @@ fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteAr
     var words by remember { mutableStateOf(firstWords) }
     var at by remember { mutableIntStateOf(0) }
     var asksToSave by remember { mutableStateOf(false) }
+    var parts by remember { mutableStateOf<Pair<String, List<Part>?>?>(null) }
+    WhenLocked(shell, item) {
+        file = null
+        text = ""
+        saved = ""
+        parts = null
+    }
     LaunchedEffect(Unit) {
         try {
             val found = withContext(Dispatchers.IO) { read().use(::readText) }
@@ -120,7 +127,6 @@ fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteAr
     val canFormat = isMarkdown(name) && open != null && text.length <= MOST_TO_EDIT
     // While searching the text itself is shown, with the place that was found
     val isFormatted = canFormat && settings.formatted && words == null
-    var parts by remember { mutableStateOf<Pair<String, List<Part>?>?>(null) }
     LaunchedEffect(isFormatted, text) {
         if (isFormatted && parts?.first != text) parts = text to withContext(Dispatchers.Default) {
             try {

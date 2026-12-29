@@ -83,6 +83,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+// Another app can send without end
+private const val MOST_FROM_OTHERS = 1_000_000_000L
+
 data class Spot(val place: Place, val path: String) {
     val key get() = place.id + ":" + path
 }
@@ -480,7 +483,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     }
 
     // Can be cancelled, and doesn't believe the size that an archive tells
-    private suspend fun copyOut(item: Item, to: File) {
+    private suspend fun copyOut(item: Item, to: File, most: Long = Long.MAX_VALUE) {
         var isWhole = false
         try {
             var size = 0L
@@ -493,6 +496,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                         if (length < 0) break
                         size += length
                         if (item.place is ArchivePlace && item.size in 0 until size) throw Trouble(R.string.archive_broken)
+                        if (size > most) throw Trouble(R.string.cant_show)
                         if (size > 10_000_000 && to.usableSpace < 100_000_000) throw Trouble(R.string.no_space)
                         output.write(buffer, 0, length)
                     }
@@ -770,8 +774,18 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     }
 
     // For the process that draws. It can only read from the one file that it gets, and must be able to jump in it.
-    suspend fun openToDraw(item: Item): ParcelFileDescriptor = withContext(Dispatchers.IO) {
+    // Closed here in any case, also when the page is left at the wrong moment.
+    suspend fun <T> reading(item: Item, block: suspend (ParcelFileDescriptor) -> T): T = withContext(Dispatchers.IO) {
+        val file = openToDraw(item)
         try {
+            block(file)
+        } finally {
+            quietly { file.close() }
+        }
+    }
+
+    private suspend fun openToDraw(item: Item): ParcelFileDescriptor {
+        return try {
             when (val place = item.place) {
                 is PhonePlace -> ParcelFileDescriptor.open(File(item.path), ParcelFileDescriptor.MODE_READ_ONLY)
                 is LockedPlace -> OpenFiles.openLocked(app, item.path, isOurs = true)
@@ -800,9 +814,10 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
 
     // Has no name any more when this returns, so it is gone as soon as nobody reads it
     private suspend fun copied(item: Item): ParcelFileDescriptor {
+        val most = if (item.place is ArchivePlace) Long.MAX_VALUE else MOST_FROM_OTHERS
         val copy = File.createTempFile("page", null, File(app.cacheDir, "drawn").apply { mkdirs() })
         try {
-            copyOut(item, copy)
+            copyOut(item, copy, most)
             return ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY)
         } finally {
             copy.delete()

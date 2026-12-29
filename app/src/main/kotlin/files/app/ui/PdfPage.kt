@@ -1,6 +1,8 @@
 // Reading a PDF. The pages are drawn in another process, see DrawService.
 package files.app.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -72,6 +74,7 @@ import kotlinx.coroutines.launch
 // How large the pages are, and which part of them is seen. Up and down is the list.
 class PdfView(val list: LazyListState) {
     var width by mutableIntStateOf(0)
+    var most = 6f
     var zoom by mutableFloatStateOf(1f)
         private set
     var left by mutableFloatStateOf(0f)
@@ -79,7 +82,7 @@ class PdfView(val list: LazyListState) {
 
     // at: this point stays under the fingers
     fun zoomBy(change: Float, at: Offset, move: Offset = Offset.Zero) {
-        val new = (zoom * change).coerceIn(1f, 6f)
+        val new = (zoom * change).coerceIn(1f, most)
         val by = new / zoom
         left = ((left + at.x) * by - at.x - move.x).coerceIn(0f, width * (new - 1))
         list.requestScrollToItem(list.firstVisibleItemIndex, ((list.firstVisibleItemScrollOffset + at.y) * by - at.y - move.y).roundToInt())
@@ -97,6 +100,7 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val drawer = remember(item) { Drawers.make(app) }
     DisposableEffect(drawer) { onDispose { drawer.close() } }
+    WhenLocked(shell, item) { drawer.close() }
     val isKept = item.place is PhonePlace || item.place is SafPlace
     val view = remember(item) { PdfView(LazyListState(if (isKept) app.settings.pageOf(item.key) else 0)) }
     val sizes = remember(item) { mutableStateMapOf<Int, IntSize>() }
@@ -110,7 +114,7 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
                 val found = drawer.sizes(from, many)
                 for (i in 0 until many) if (found[2 * i] > 0 && found[2 * i + 1] > 0) sizes[from + i] = IntSize(found[2 * i], found[2 * i + 1])
             }
-            val all = drawer.openPdf(shell.openToDraw(item))
+            val all = shell.reading(item) { drawer.openPdf(it) }
             if (all < 1) throw Trouble(R.string.cant_show)
             measure(0, 1)
             count = all
@@ -134,7 +138,8 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
         LaunchedEffect(view) {
             snapshotFlow { current }.collectLatest {
                 delay(500)
-                app.settings.keepPage(item.key, it)
+                // Locked away meanwhile: then its name must not stay here
+                if (item.place !is PhonePlace || withContext(Dispatchers.IO) { app.phone.item(item.path) } != null) app.settings.keepPage(item.key, it)
             }
         }
     }
@@ -155,7 +160,7 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
                 tries++
             })
             count == 0 -> Waiting()
-            else -> Pages(view, drawer, count, sizes)
+            else -> Pages(shell, item, view, drawer, count, sizes)
         }
     }
     if (asksForPage) {
@@ -184,9 +189,11 @@ fun waysOut(shell: Shell, item: Item): List<Choice> = when (item.place) {
 }
 
 @Composable
-private fun Pages(view: PdfView, drawer: Drawer, count: Int, sizes: Map<Int, IntSize>) = BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+private fun Pages(shell: Shell, item: Item, view: PdfView, drawer: Drawer, count: Int, sizes: Map<Int, IntSize>) = BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
     val width = constraints.maxWidth
     view.width = width
+    // Compose can't lay out anything higher than about 260,000 dots
+    view.most = (250_000f / (sizes.values.maxOfOrNull { heightOf(it, width) } ?: 1)).coerceIn(1f, 6f)
     val usual = sizes[0] ?: IntSize(210, 297)
     LazyColumn(
         Modifier.fillMaxSize().zoomedBy(view::zoomBy) { view.moveBy(it.x) }.pointerInput(view) { detectTapGestures(onDoubleTap = { view.zoomBy(if (view.zoom > 1.05f) 1 / view.zoom else 2.5f, it) }) },
@@ -194,17 +201,20 @@ private fun Pages(view: PdfView, drawer: Drawer, count: Int, sizes: Map<Int, Int
     ) {
         items(count) { i ->
             val size = sizes[i] ?: usual
-            // Some pages are kilometres long
-            val height = (width.toLong() * size.height / size.width).coerceIn(1, 20L * width).toInt()
-            OnePage(view, drawer, i, count, width, height)
+            val height = heightOf(size, width)
+            OnePage(shell, item, view, drawer, i, count, width, height)
         }
     }
 }
 
+// Some pages are kilometres long
+private fun heightOf(size: IntSize, width: Int) = (width.toLong() * size.height / size.width).coerceIn(1, 20L * width).toInt()
+
 @Composable
-private fun OnePage(view: PdfView, drawer: Drawer, page: Int, count: Int, width: Int, height: Int) {
+private fun OnePage(shell: Shell, item: Item, view: PdfView, drawer: Drawer, page: Int, count: Int, width: Int, height: Int) {
     var picture by remember { mutableStateOf<ImageBitmap?>(null) }
     var isBroken by remember { mutableStateOf(false) }
+    WhenLocked(shell, item) { picture = null }
     val zoom = view.zoom
     LaunchedEffect(drawer, page, width, height, zoom) {
         // While two fingers move, the picture that is there is only stretched
@@ -226,5 +236,16 @@ private fun OnePage(view: PdfView, drawer: Drawer, page: Int, count: Int, width:
         Alignment.Center,
     ) {
         if (isBroken) Text(stringResource(R.string.page_broken, page + 1), color = Color(0xFF6B6B6B), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+// Locked in the background: the page itself only goes when somebody comes back, but what it shows must go now
+@Composable
+fun WhenLocked(shell: Shell, item: Item?, onLocked: () -> Unit) {
+    if (item?.place is LockedPlace) {
+        DisposableEffect(item) {
+            val end = shell.app.locked.whenClosed(onLocked)
+            onDispose { end() }
+        }
     }
 }

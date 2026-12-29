@@ -1,6 +1,7 @@
 // The side of the app that asks for pages and pictures. Each viewer has a process for itself, which ends with it.
 package files.app.pages
 
+import android.os.Build
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -56,12 +57,17 @@ private class ClosedOff(private val context: Context) : Drawer {
 
     override suspend fun openPdf(file: ParcelFileDescriptor): Int = file.use {
         ask { service ->
-            synchronized(this) {
-                kept?.let { quietly { it.close() } }
-                kept = if (isClosed) null else file.dup()
-            }
-            service.openPdf(file)
+            keep(null)
+            val pages = service.openPdf(file)
+            // Only one that opens: it is opened again without anybody asking
+            keep(file)
+            pages
         }
+    }
+
+    private fun keep(file: ParcelFileDescriptor?) = synchronized(this) {
+        quietly { kept?.close() }
+        kept = if (isClosed) null else file?.dup()
     }
 
     override suspend fun sizes(from: Int, count: Int): IntArray = ask { it.sizes(from, count) }.also { if (it.size != 2 * count) throw Trouble(R.string.cant_show) }
@@ -69,7 +75,7 @@ private class ClosedOff(private val context: Context) : Drawer {
 
     override suspend fun picture(file: ParcelFileDescriptor, width: Int, height: Int): Bitmap = file.use {
         // Android reads these in closed-off processes of its own, and those can't be reached from ours
-        if (isHeic(file)) {
+        if (withContext(Dispatchers.IO) { isHeic(file) }) {
             withContext(Dispatchers.IO) {
                 try {
                     decode(file.dup(), width, height)
@@ -89,11 +95,8 @@ private class ClosedOff(private val context: Context) : Drawer {
             // Android may have ended it a moment ago, and nobody has heard of it yet
             if (service?.asBinder()?.isBinderAlive == false) drop()
             val now = service ?: connect()
-            // A file can make it work without end. Ending the process ends the waiting too.
-            val end = Runnable { quietly { now.leave() } }
-            handler.postDelayed(end, LONGEST)
             try {
-                block(now)
+                limited(now) { block(now) }
             } catch (e: RemoteException) {
                 drop()
                 throw Trouble(R.string.cant_show, e)
@@ -103,9 +106,18 @@ private class ClosedOff(private val context: Context) : Drawer {
                 throw e
             } catch (e: RuntimeException) {
                 throw Trouble(R.string.cant_show, e)
-            } finally {
-                handler.removeCallbacks(end)
             }
+        }
+    }
+
+    // A file can make it work without end. Ending the process ends the waiting too.
+    private inline fun <T> limited(service: IDrawer, block: () -> T): T {
+        val end = Runnable { quietly { service.leave() } }
+        handler.postDelayed(end, LONGEST)
+        try {
+            return block()
+        } finally {
+            handler.removeCallbacks(end)
         }
     }
 
@@ -133,13 +145,15 @@ private class ClosedOff(private val context: Context) : Drawer {
             val made = withTimeoutOrNull(20_000) { found.await() } ?: throw Trouble(R.string.cant_show)
             val again = synchronized(this) {
                 if (isClosed) throw CancellationException("Closed")
+                // It has ended already
+                if (connection !== new) throw Trouble(R.string.cant_show)
                 service = made
                 kept?.dup()
             }
             isThere = true
             again?.use {
                 try {
-                    made.openPdf(it)
+                    limited(made) { made.openPdf(it) }
                 } catch (e: RemoteException) {
                     drop()
                     throw Trouble(R.string.cant_show, e)
@@ -191,6 +205,7 @@ private fun isHeic(file: ParcelFileDescriptor): Boolean {
         throw IOException(e)
     }
     val words = String(start, Charsets.ISO_8859_1)
-    // AVIF looks almost the same, but Android reads it right where it was asked
-    return words.startsWith("ftyp", 4) && words.substring(8, 12) in heic && "avif" !in words && "avis" !in words
+    if (!words.startsWith("ftyp", 4)) return false
+    // AVIF looks almost the same, but from Android 14 on it is read right where it was asked
+    return if ("avif" in words || "avis" in words) Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE else words.substring(8, 12) in heic
 }

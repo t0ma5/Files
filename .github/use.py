@@ -108,6 +108,13 @@ def start():
     shell(f"am start -W -n {APP}/.MainActivity")
 
 
+# The locked folder closes by itself after a minute outside the app
+def unlock():
+    if any(node.get("class") == "android.widget.EditText" for node in screen()):
+        fill(0, PASSWORD)
+        enter()
+
+
 # An app in two parts, the second one for a language, as in a real XAPK
 def app_in_parts(to):
     sdk = pathlib.Path(os.environ["ANDROID_HOME"])
@@ -334,17 +341,14 @@ def use():
     tap("secret.png")
     tap("Menu")
     tap("Lock away")
-    if any("password" in one for node in screen() for one in words(node)):
-        fill(0, PASSWORD)
-        enter()
+    time.sleep(2)
+    unlock()
     enter_or_press("Lock away")
     find("2 locked away")
     back()
     tap("Locked folder", scroll=True)
     time.sleep(2)
-    if any("password" in one for node in screen() for one in words(node)):
-        fill(0, PASSWORD)
-        enter()
+    unlock()
     tap("secret.pdf")
     find("Page 1 of 3")
     back()

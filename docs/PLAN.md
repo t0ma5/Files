@@ -108,6 +108,21 @@ Proposed after a look at the open pull requests of Material Files and Fossify, a
 gone too, and with two files of one name the good copy could be removed. Now the old one comes back, and only the app's own copy is ever removed. Seven small ones: six are fixed, one is
 left. Checking needs about 50 MB of memory for 100,000 files.
 
+## Third round, 29 December 2026
+
+- **Open folders are remembered**, instead of tabs for many folders. The first page has tabs already, copying and comparing need two folders, and starred folders do the rest. Always after Android ended
+  the app, and with a setting after the user did. A folder that is gone opens as the first folder. An archive counts as the folder it is in, and the locked folder is never kept.
+- **PDF viewer**, with what Android has. It draws in an isolated process (`DrawService`): each viewer has one for itself, which ends with it. It gets one open file and gives back pictures. After 30 seconds
+  without an answer it is ended. The first page has said "no viewer" before. The reason to change that is the locked folder: its files had to go to another app to be seen.
+- **Pictures** of the locked folder and of archives, in the same process. Locked files are read through a descriptor that decrypts on the way, so nothing readable is written. Files from archives are copied to
+  the cache, and the copy loses its name as soon as it is open. HEIC doesn't work in an isolated process, as Android reads it in its media programs. They are closed off too, so there the app asks them itself.
+- **Texts of the locked folder** open inside as well. They can only be read. Everything that is shown out of the locked folder closes together with it.
+- **Markdown** with commonmark-java, 0.2 MB before it is made smaller. It limits how deep things can be nested, so a bad file can't end the app.
+- **Left out**: EPUB (an app of its own), SVG (the usual library is from 2019), Office files (Apache POI is too large, and the pages would look wrong). Text of DOCX and ODT, and CSV as a table, maybe later.
+
+**Fourth audit, 29 December 2026,** of this round and of the fixes after the third one. No way to lose a file. Three medium problems, all fixed: a PDF that hangs while it opens could block all small
+pictures of PDFs. When the folder locked itself in the background, the viewers let go only when somebody came back. A Markdown table with thousands of columns could end the app. Nine small ones are fixed too.
+
 ## Steps
 
 Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.
@@ -146,6 +161,8 @@ The settings page grows: each setting comes with the step it belongs to.
 | Text | The text, search, save. "Save changes?" when leaving. Files over 500 kB can only be read |
 | Details | Place, size, dates, kind. For pictures, videos and music what is known about them. Checksums (MD5, SHA-1, SHA-256) when pressed, with a field to paste one and compare |
 | Used space | Free and used, by kind, the largest files, the largest folders |
+| PDF | Pages below each other, "3 of 12", go to a page. Two fingers or a double tap zoom |
+| Picture | One picture, swipe for the next one in the folder. A tap hides the row above it |
 | Clean up | Old downloads, APK files of installed apps, empty folders |
 | Backups | The remembered pairs and when they were whole. One of them: what is new, changed, or newer there |
 | Duplicates | As in Gallery: groups, the oldest stays, nothing is chosen for the user |
@@ -276,7 +293,7 @@ there (issues 45 and 157).
   archives, starting the app with access to all files, its service for long work, and the ciphers of the locked folder. About five minutes. The RAR files come from the tests of
   libarchive. Only the test version is made for x86_64, the release has only arm64.
 - The release version, which is made smaller, is used by a script on the same virtual phone (`.github/use.py`): folders, a text, archives, the locked folder also after a
-  restart, used space, duplicates, clean up, a backup, locking away from another app, an app in two parts, Shizuku and root without either. It found that Android's own hidden files were called duplicates.
+  restart, used space, duplicates, clean up, a backup, locking away from another app, an app in two parts, a PDF, Markdown, a locked PDF and picture, folders that stay open, Shizuku and root without either. It found that Android's own hidden files were called duplicates.
 - Robolectric for the pages. Screenshots in dark and light, at normal and largest font, 360 dp wide.
 
 ## Only a real phone can show

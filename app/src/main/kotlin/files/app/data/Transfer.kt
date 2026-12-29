@@ -114,14 +114,11 @@ class Transfer(
     private fun takeBack(one: Written) {
         val place = one.copy.place
         if (place.item(one.copy.path) != null) place.remove(one.copy.path)
-        // From here on "Undo" has nothing to remove there. It would take the old one.
-        steps.removeAll { it is Step.Made && it.place === place && it.path == one.copy.path }
+        // From here on "Undo" has nothing to remove or bring back there. It would take the old one.
+        steps.removeAll { it is Step.Made && it.place === place && it.path == one.copy.path || it is Step.Deleted && it.thing.from == one.copy.path }
         when (val old = one.old) {
             null -> Unit
-            is Old.InBin -> {
-                bin.restore(old.thing)
-                steps.removeAll { it is Step.Deleted && it.thing === old.thing }
-            }
+            is Old.InBin -> bin.restore(old.thing)
             is Old.Aside -> place.rename(old.item.path, old.to)
         }
     }
@@ -309,10 +306,13 @@ class Transfer(
                 target.settle(folder)
                 removeSource(item)
             } else if (digest != null) {
-                // Two with the same name in one job: the first one was replaced just now
-                written.remove(to)?.let { forget(it.old) }
+                // Two with the same name in one job: the first one was replaced just now, and nobody has read it again.
+                // If this one is wrong, what comes back is what was there before both.
+                val earlier = written.remove(to)
+                if (earlier != null) forget(replaced)
+                val before = if (earlier != null) earlier.old else replaced
                 val copy = target.item(to) ?: Item(target, to, name, false, count, -1)
-                written[to] = Written(item, copy, folder, hash, count, replaced)
+                written[to] = Written(item, copy, folder, hash, count, before)
             }
         }
     }

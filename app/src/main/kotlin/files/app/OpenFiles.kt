@@ -55,6 +55,9 @@ class OpenFiles : ContentProvider() {
     }
 
     private class Reading(private val opened: Locked.Opened, private val onEnd: () -> Unit) : ProxyFileDescriptorCallback() {
+        // From now on nothing can be read
+        fun end() = opened.close()
+
         override fun onGetSize() = opened.size
 
         override fun onRead(offset: Long, size: Int, data: ByteArray): Int = try {
@@ -80,14 +83,16 @@ class OpenFiles : ContentProvider() {
         // isOurs: a page of this app reads it. That is no reason to keep the locked folder open.
         fun openLocked(app: FilesApp, id: String, isOurs: Boolean): ParcelFileDescriptor {
             val opened = app.locked.openToRead(id)
+            var reading: Reading? = null
+            reading = Reading(opened) { if (isOurs) ours -= reading!! else app.locked.reading.decrementAndGet() }
             val storage = app.getSystemService(StorageManager::class.java)
             val file = try {
-                storage.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, Reading(opened) { if (!isOurs) app.locked.reading.decrementAndGet() }, handler)
+                storage.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, reading, handler)
             } catch (e: Exception) {
                 opened.close()
                 throw e
             }
-            if (!isOurs) app.locked.reading.incrementAndGet()
+            if (isOurs) ours += reading else app.locked.reading.incrementAndGet()
             return file
         }
 
@@ -97,8 +102,12 @@ class OpenFiles : ContentProvider() {
             return Uri.Builder().scheme("content").authority(context.packageName + ".open").appendPath(key).appendPath(source.name).build()
         }
 
-        // What is open already can be read to its end
+        // What pages of this app read right now
+        private val ours = ConcurrentHashMap.newKeySet<Reading>()
+
+        // What another app has open can be read to its end
         fun forgetLocked() {
+            ours.forEach { it.end() }
             sources.values.removeAll { it is LockedSource }
         }
     }

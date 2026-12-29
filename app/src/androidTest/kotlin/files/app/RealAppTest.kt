@@ -170,6 +170,15 @@ class RealAppTest {
             assertEquals(android.graphics.Color.GREEN, drawer.page(0, 200, 300).getPixel(100, 100))
             // Or it would keep the folder open
             assertEquals(0, locked.reading.get())
+            // Locked: what is open can't be read any more either
+            val open = file("red.png")
+            var isTold = false
+            val end = locked.whenClosed { isTold = true }
+            instrumentation.runOnMainSync { app.lock() }
+            end()
+            assertTrue(isTold)
+            assertFails("locked") { ParcelFileDescriptor.AutoCloseInputStream(open).use { it.read() } }
+            locked.open("correct horse")
         } finally {
             drawer.close()
             locked.files.filter { it.name in setOf("red.png", "drawn.pdf") }.forEach(locked::remove)

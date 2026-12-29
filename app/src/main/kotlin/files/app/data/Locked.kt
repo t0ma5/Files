@@ -7,6 +7,7 @@
 // The fingerprint is only a shortcut: it opens a copy of the key that Android guards.
 package files.app.data
 
+import java.util.concurrent.CopyOnWriteArraySet
 import java.io.InputStream
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -80,10 +81,20 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
     // Locking it away, or a folder around it, would lock the key in with its own files
     fun holds(item: Item) = item.place === phone && (phone.isInside(item.path, folder) || phone.isInside(folder, item.path))
 
+    // Pages that show something out of it. They are told at once: while the app is in the background, nothing on the screen changes.
+    private val watching = CopyOnWriteArraySet<() -> Unit>()
+
+    // Gives back what ends it
+    fun whenClosed(action: () -> Unit): () -> Unit {
+        watching += action
+        return { watching -= action }
+    }
+
     fun close() {
         identity = null
         isOpen = false
         files = emptyList()
+        watching.forEach { it() }
     }
 
     private fun writeWhole(name: String, write: (OutputStream) -> Unit) {
