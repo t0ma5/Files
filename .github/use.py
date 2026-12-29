@@ -411,14 +411,19 @@ def use():
     time.sleep(2)
     unlock()
     tap("secret.mp4")
-    find("0:0", part=True)
-    for word in ("Play", "Pause"):
-        if any(word.lower() in words(node) for node in screen()):
+    # The buttons go away while it plays, and come back with a tap
+    end = time.time() + 30
+    while True:
+        seen = [one for node in screen() for one in words(node)]
+        if any("can’t play" in one for one in seen):
+            raise SystemExit("The film doesn't play")
+        if any(one in ("play", "pause", "show the buttons") for one in seen):
             break
-    else:
-        raise SystemExit("The film has no buttons")
-    if any("can’t play" in one for node in screen() for one in words(node)):
-        raise SystemExit("The film doesn't play")
+        if time.time() > end:
+            raise SystemExit(f"The film has no page: {[one for one in seen if one]}")
+    log = adb("logcat", "-d", check=False)
+    if "requestAudioFocus() from uid" not in log or f"callingPack={APP}" not in log:
+        raise SystemExit("The film never began")
     back()
     back()
 
