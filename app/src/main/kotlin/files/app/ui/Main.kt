@@ -103,8 +103,11 @@ fun Frame(app: FilesApp, shell: Shell, content: @Composable () -> Unit) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().quietIf(shell.pages.isNotEmpty())) { content() }
             shell.pages.forEachIndexed { i, page ->
-                // Touches where the page has nothing must not reach what is under it
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) { }.quietIf(i < shell.pages.lastIndex)) { if (!page.isLocked) PageOf(shell, page) else if (isOpen) NotLearned { PageOf(shell, page) } }
+                // A page that takes the place of another one of its kind starts anew
+                androidx.compose.runtime.key(page) {
+                    // Touches where the page has nothing must not reach what is under it
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) { }.quietIf(i < shell.pages.lastIndex)) { if (!page.isLocked) PageOf(shell, page) else if (isOpen) NotLearned { PageOf(shell, page) } }
+                }
             }
             Boxes(shell)
             // Not over the button of the page where a folder is chosen

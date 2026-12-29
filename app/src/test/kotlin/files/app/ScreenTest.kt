@@ -475,7 +475,6 @@ class ToolScreenTest : Screens() {
         tap("Documents")
         tap("Back up this folder")
         waitForText("Back up to")
-        tap("Phone")
         tap("Keep")
         tap("Back up here")
         waitForText("1 new, 1 changed. Nothing is deleted there.")
@@ -555,7 +554,6 @@ class ToolScreenTest : Screens() {
         press("Back")
         press("New")
         tap("Bring back")
-        tap("Phone")
         tap("Keep")
         tap("Use this backup")
         tap("Documents")
@@ -668,6 +666,7 @@ class ToolScreenTest : Screens() {
         menu("Open as text")
         waitForText("Our trip")
         waitForText("Harbor\nIsland")
+        assertTrue(sees("We leave on Friday    early & dry"))
         picture("words")
     }
 

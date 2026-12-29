@@ -157,7 +157,6 @@ class ReadmeTest {
         tap("New backup")
         tap("Documents")
         tap("Back up this folder")
-        tap("Phone")
         tap("My backup")
         tap("Back up here")
         waitForText("Packing list.txt")
@@ -225,6 +224,34 @@ class ReadmeTest {
         tap("Copy here")
         waitForText("Try again")
         picture("readme-failed")
+    }
+
+    @Test
+    fun changesReminderAndTable() = with(hands) {
+        val now = System.currentTimeMillis()
+        fun where(name: String) = files.app.data.Where("phone", File(app.main, name).path)
+        fun things(vararg all: Pair<String?, String?>) = all.map { (from, to) -> files.app.data.Thing(from?.let(::where), to?.let(::where)) }
+        app.changes.add(files.app.data.Did.DELETED, things("Download/Setup.zip" to null, "Download/Old map.pdf" to null))
+        app.changes.add(files.app.data.Did.RENAMED, things("Documents/Scan 0012.pdf" to "Documents/Lease 2026.pdf"))
+        app.changes.add(files.app.data.Did.MOVED, things("Download/Tickets.pdf" to "Documents/Travel/Tickets.pdf"))
+        app.changes.add(files.app.data.Did.COPIED, things("Holiday/IMG_2031.jpg" to "Backup/IMG_2031.jpg", "Holiday/IMG_2032.jpg" to "Backup/IMG_2032.jpg", "Holiday/IMG_2033.jpg" to "Backup/IMG_2033.jpg"))
+        menu("Last changes")
+        waitForText("Tickets.pdf")
+        picture("readme-changes")
+        press("Back")
+        File(app.main, "Backup").mkdirs()
+        rule.runOnUiThread {
+            app.settings.saveBackup(files.app.data.BackupPair(where("Documents"), where("Backup"), now - 40 * 86_400_000L, true))
+            app.lookAgain()
+        }
+        waitForText("Last backup 40 days ago")
+        picture("readme-reminder")
+        File(app.main, "Documents/Costs of the trip.csv").writeText("What;Who;Euro\nFerry;Aino;48,00\nCabin, two nights;Otto;156,00\nRye bread;Aino;3,20\nFirewood;Otto;12,00\nSmoked fish;Aino;17,50\n")
+        rule.runOnUiThread { app.lookAgain() }
+        tap("Documents")
+        tap("Costs of the trip.csv")
+        waitForText("156,00")
+        picture("readme-table")
     }
 
     @Test

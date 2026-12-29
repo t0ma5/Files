@@ -151,6 +151,21 @@ long paragraphs in Markdown were cut in the middle of a word. Both are fixed, an
 Five small ones are fixed, such as a locked text that could stay in memory when the folder locked in the very moment it was read. One thing stays: when another app changes a file without making a new one, an
 open folder may show the old size until it is opened again.
 
+## Fifth round, 30 December 2026
+
+- **Check for damage.** Checksums (SHA-256) in the app's own storage, one list for each backup, nothing on the drive. Damaged means: same size and date, other content. Dates that are off by whole quarters of an hour count as the
+  same, as FAT drives keep the time of the clock on the wall. The original is only offered for repair if it still has the remembered checksum, so a damaged original never spreads. If the drive is pulled out, the check ends without
+  calling anything damaged.
+- **The reminder** is a line on the first page after 30 days. No notifications and no work in the background, as nothing here runs by itself.
+- **Bring back** never replaces anything and is no "sync": it can't know what was deleted on purpose, so it shows a list and says that.
+- **Files over 4 GB**: the kind of a drive is in the list of mounts that Android lets apps read. If it isn't there, copying fails late, as before. Tested on a real FAT drive that the virtual phone makes.
+- **Texts in the locked folder** are encrypted in memory. Unsaved text is saved when the app is left, because the folder would lock with it.
+- **Last changes** has no "Undo" of its own: after days the old place may be taken, and the bin has its own "Restore". Names of files that are locked away are taken out, also under the names and folders they had before.
+- **Grown** writes the sizes down only when "Used space" is open, at most once a day, for 70 days.
+- **Search in PDFs** with what Android has since version 15, and through Google Play since version 12. It runs in the closed-off process as well.
+- **Word files**: only the text, read with Android's own XML reader. Pages as they were made would need a library of 20 MB or more and would still look wrong.
+- **Offered and not chosen**: a recovery key for the locked folder, 7z files with a password, dragging files to other apps.
+
 ## Steps
 
 Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.
@@ -184,11 +199,13 @@ The settings page grows: each setting comes with the step it belongs to.
 | Selecting | Cross, "3 selected", then Copy, Move, Share, Delete. The menu has the rest: Rename, Compress, Encrypt, Details, Star, Add to home screen, Select all, Select range |
 | Choose a folder | The same list with only folders, "Copy here" at the bottom, a plus for a new one. The last three folders first |
 | Two folders | Upright: two names as tabs, one press to change. On its side: next to each other with a thin line. "Copy to the other", "Move to the other" |
+| Bring back | What is only in the backup. All of it or some comes back |
+| Last changes | By day: what was moved, copied, renamed, deleted or restored, and where it is now. "Clear the list" |
 | Compare folders | What is different, only in the first, only in the second. Copy what is missing |
 | Archive | Looks like a folder. "Extract all", or select some |
-| Text | The text, search, save. "Save changes?" when leaving. Files over 500 kB can only be read |
+| Text | The text, search, save. CSV as a table. Word files only as text. "Save changes?" when leaving. Files over 500 kB can only be read |
 | Details | Place, size, dates, kind. For pictures, videos and music what is known about them. Checksums (MD5, SHA-1, SHA-256) when pressed, with a field to paste one and compare |
-| Used space | Free and used, by kind, the largest files, the largest folders |
+| Used space | Free and used, by kind, the largest files, the largest folders, what has grown |
 | PDF | Pages below each other, "3 of 12", go to a page. Two fingers or a double tap zoom |
 | Picture | One picture, swipe for the next one in the folder. A tap hides the row above it |
 | Clean up | Old downloads, APK files of installed apps, empty folders |
@@ -198,7 +215,7 @@ The settings page grows: each setting comes with the step it belongs to.
 | Bin | The newest first, with the days that are left. Restore, delete for good, empty |
 | Settings | Folders first, hidden files, small pictures, two lines for long names, sorting, start folder, bin (30 days), locked folder, Shizuku and root, light theme, export and import of settings, licences, About |
 
-Main menu: Select, Sort by, Second folder, Compare folders (with two open), Backup (on the first page), Used space, Bin, Settings. Places and the locked folder are rows above the main folder, only if there are any.
+Main menu: Select, Sort by, Second folder, Compare folders (with two open), Backup (on the first page), Used space, Bin, Last changes (on the first page), Settings. Places and the locked folder are rows above the main folder, only if there are any.
 
 The square in a row shows the picture for photos, videos, PDFs, music and APKs. For other files it shows the ending in small capitals ("TXT", "ZIP"), for
 folders a line icon. No colors for kinds of files.
@@ -337,7 +354,8 @@ there (issues 45 and 157).
 2. Move a folder with folders in it to another place and back. Dates are the same, nothing empty is left.
 3. Delete a folder, undo. Delete it again, restore it from the bin.
 4. Replace a file, undo.
-5. Lock a video, play it, remove the app, install it again, open it with the password.
+5. Check a backup on a drive for damage, pull the drive out during a second check, bring a deleted folder back from it.
+6. Lock a video, play it, remove the app, install it again, open it with the password.
 
 ## Most wanted features
 

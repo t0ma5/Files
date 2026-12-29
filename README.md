@@ -17,6 +17,8 @@ It is a test version. Programs tested it, also the finished app on a virtual pho
 | ![A folder and its backup, with what is new and what has changed](docs/pictures/backup.png) | ![Old downloads with their sizes](docs/pictures/clean-up.png) | ![Newest first, only for this folder](docs/pictures/sorting.png) |
 | **PDF** | **Formatted Markdown** | **Names by content** |
 | ![The first page of a PDF, with the number of pages](docs/pictures/pdf.png) | ![A recipe with headings, a list and a table](docs/pictures/markdown.png) | ![Three photos with their new names, by the time they were taken](docs/pictures/names.png) |
+| **Last changes** | **Backup reminder** | **CSV as a table** |
+| ![What was moved, renamed and deleted, by day](docs/pictures/changes.png) | ![A line above the folders: last backup 40 days ago](docs/pictures/reminder.png) | ![Costs of a trip in rows and columns](docs/pictures/table.png) |
 
 <sub>Screens of the real app. The page of the PDF is drawn by the test. The files are made up.</sub>
 
@@ -30,20 +32,22 @@ It is a test version. Programs tested it, also the finished app on a virtual pho
 - **Archives**: ZIP, 7z, tar, RAR and others open like folders. Take out all or some, or several archives at once, each into a folder of its own. Make ZIP, also with a password, 7z and tar.gz.
 - **Text**: read, search and change texts. Letters, line ends and everything you didn't touch stay as they were.
 - **Markdown** as it is meant to look, with headings, lists and tables. "Formatted" in the menu turns it off, to change the text.
-- **PDF**: read, zoom, go to a page. It opens where you stopped. Also for PDFs from other apps, in archives and in the locked folder. See below.
+- **CSV files as a table**, and **the text of Word and LibreOffice files** (DOCX, DOCM, ODT): headings, lists and tables, without the look of the page. If you have no office app, a tap opens them like this, otherwise "Open as text" in the menu.
+- **PDF**: read, zoom, search, go to a page. It opens where you stopped. Also for PDFs from other apps, in archives and in the locked folder. See below.
 - **Pictures** in archives and in the locked folder: swipe and zoom. All others open in your app for photos.
 - **Films and music** of the locked folder play inside Files. All others open in the app you have for them.
 - **Two folders** at once, and "Copy to the other". Upright as two tabs, on its side next to each other.
 - **Compare folders**: what is only in one of the two, and what is different, for example between a folder and its backup. Copy what is missing with one press. Open two folders, then "Compare folders" in the menu.
-- **Backup** of a folder to another folder, an SD card or a USB drive. New and changed files are copied, nothing is ever deleted there. The pairs are remembered, so the next time is one press. See below.
+- **Backup** of a folder to another folder, an SD card or a USB drive. New and changed files are copied, nothing is ever deleted there. The pairs are remembered, so the next time is one press. **Check for damage** finds files that went bad on the drive, and **Bring back** copies what is missing to the phone. See below.
+- **Last changes**: what you moved, copied, renamed and deleted here, and where it went. In the menu of the first page. Only names are written down, and only on the phone. You can clear the list or turn it off.
 - **Many names at once**: with numbers, find and replace, or by content: photos and videos get the time they were taken, songs the artist and title. You see the new names before.
 - **A renamed or moved folder keeps everything**: its star, its sorting, its backup, its icon on the home screen, and the page where you stopped in a PDF.
 - **Share without location**: photos go out without the place where they were taken. The original stays as it is. See below.
-- **Used space**: what takes how much, the largest files and folders, and **duplicates**. One of each group always stays. Hidden files are only compared if they are shown.
+- **Used space**: what takes how much, the largest files and folders, which folders have **grown** since last time, and **duplicates**. One of each group always stays. Hidden files are only compared if they are shown.
 - **Clean up**: old downloads, APK files of apps that are installed already, and empty folders. You choose, and it goes to the bin.
 - **Details** with size, dates, and checksums to compare a download with. Photos: when, with which camera, and whether the place is in them. APK files: the version, the one that is installed, whether both come from the same maker, and what the app can ask you for.
 - **Encryption**: makes and opens [age](https://age-encryption.org) files, with a password or for a key.
-- **Locked folder**: encrypted files that only your password or your fingerprint opens. "Lock away in Files" is also in the share menu of other apps. See below.
+- **Locked folder**: encrypted files that only your password or your fingerprint opens. You can also write texts in it. "Lock away in Files" is also in the share menu of other apps. See below.
 - **Folders of other apps**: Nextcloud, Termux, USB drives and everything else that offers its files to Android. "Add a place" is in the plus menu.
 - **`Android/data` and `Android/obb`**, with Shizuku or root. See below.
 - **For other apps**: "Save to Files" in the share menu, also for a piece of text, choosing a file, opening texts, PDFs, archives and folders.
@@ -61,6 +65,9 @@ It is a test version. Programs tested it, also the finished app on a virtual pho
 - Folders of other apps, `Android/data` and archives have no bin. There the app asks before it deletes, because it can't be undone. They also decide the dates and names of files, and a copy that was cut off there can look like a finished one.
 - "Share without location" works with JPEG, PNG and WebP. If one of the chosen photos is of another kind, such as HEIC, the app says so and shares nothing. The copy keeps the date and the camera. The names of files stay, so look at those yourself. HDR photos lose their extra brightness, and motion photos their film.
 - Names by content need a date or a title in the file. Pictures from chats mostly have none and keep their names.
+- Many cards and drives (FAT32) can't hold files over 4 GB. If Android says so, the app tells you at the start, leaves those files out and copies the rest.
+- "Grown" compares with the sizes from about a month ago, or with the oldest it has. They are written down when you open "Used space", so the first time there is nothing to compare with.
+- "Last changes" only knows what was done in this app, and the last 300 times. Files that you lock away are taken out of the list.
 - An open folder shows new files by itself after a moment, if it is on the phone or a card.
 - "Details" of an APK file only knows installed apps that have an icon in the list of apps.
 - "Compare folders" takes files with the same name, size and date for the same. If only the date is different, it reads both. It never deletes anything.
@@ -81,7 +88,9 @@ It is a test version. Programs tested it, also the finished app on a virtual pho
 - The old version of a changed file goes to the bin of the phone or the card. USB drives and folders of other apps have no bin: there the app asks first, and the old version is gone for good.
 - If a file is newer in the backup than in the original, it is left alone, unless you say otherwise.
 - **Check after copying** reads every copy again and compares it with the original, after everything is copied. A wrong copy is removed and listed, with "Try again", and the version that was there before comes back. Android may answer from its memory instead of the drive, mostly with small backups. To be sure, take the drive out, put it in again, and use "Compare folders" on a few files. The switch is also in the settings, for normal copying.
-- It never runs by itself. The list says when everything was in the backup for the last time.
+- It never runs by itself. When a backup is 30 days old, a line on the first page says so. No notification, and the settings can turn it off.
+- **Check for damage**, in the menu of a backup, reads all of it and remembers a checksum of each file. The first time it only remembers. From the second time on it finds files that nobody changed but that are different now, files that can't be read, and files that are missing. If the original is still good, "Copy again" repairs them. It takes as long as reading the whole drive. A file that you change yourself with another app counts as changed, not as damaged, as long as its date or size changes too.
+- **Bring back** copies what is only in the backup to the phone, all or what you choose. Nothing on the phone is replaced. It can't know what you deleted on purpose, so look at the list. On a new phone: "Backup", then "Bring back", and choose the two folders.
 - A copy to a USB drive that was cut off, for example because the drive was pulled out, can look newer than the original. It is then listed under "newer there". Let the app replace it.
 - The locked folder can be backed up too. It stays encrypted.
 
@@ -92,7 +101,7 @@ A PDF or a picture can be made to attack the program that reads it, and a file m
 - Photos in HEIC are read by Android's own closed-off programs instead, as they can't be reached from there.
 - The small pictures of photos and videos in the lists are still made by Android inside the app. Those of PDFs, and all in the locked folder, are not.
 - Films and music of the locked folder are read by Android's own closed-off programs, as in every app that plays something.
-- PDFs: only for reading. No search or copying of text, no forms, no links. One with a password opens with another app.
+- PDFs: only for reading. No copying of text, no forms, no links. The search needs Android 15, or Android 12 to 14 with the updates of Google Play. Elsewhere the search icon is not there. Scanned pages are pictures and have no text to find. One with a password opens with another app.
 - Moving pictures (GIF, WebP) stand still.
 - Markdown: pictures in it are not loaded, and HTML is shown as text. Links open in your browser, only when you press them.
 
@@ -107,6 +116,7 @@ It is a normal folder on your phone, `Files locked`, full of [age](https://age-e
 - Pictures, PDFs, texts, films and music in it open inside Files. Nothing readable is written anywhere, also not the small pictures in the list. Other kinds of files, and everything you open with "Open with", go to another app, which sees them for that time and could keep a copy.
 - Films and music stop when you leave the app or the screen goes off. Otherwise the folder could not lock itself. While something plays, the screen stays on.
 - It locks itself a minute after you leave the app. While another app plays a film out of it, it stays open for up to three hours, or until you come back. No screenshots are possible while it is open.
+- **Texts can be written in it**, with the plus, and changed. They are encrypted at once and read back before the old version goes. If you leave the app in the middle, the text is saved by itself, because the folder locks a minute later. Your keyboard is another app and sees what you type. Files asks it not to learn from it, but can't force it.
 - Lock away a whole folder, and "Take out" brings it back with the folders in it. Empty folders are not kept.
 - Files from the share menu of another app are copied. Their originals stay there, so delete them yourself.
 - To make a backup, use "Backup", or copy the whole folder somewhere else.

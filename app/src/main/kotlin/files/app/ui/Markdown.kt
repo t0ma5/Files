@@ -106,7 +106,8 @@ fun partsOf(blocks: List<Block>): List<Part> = Reader { }.apply {
     for (block in blocks) {
         val rows = block.rows
         when {
-            rows == null -> say(AnnotatedString(block.text), block.level, block.indent, 0, if (block.indent > 0) "•" else null)
+            // Tabs have no width here
+            rows == null -> say(AnnotatedString(block.text.replace("\t", "    ")), block.level, block.indent, 0, if (block.indent > 0) "•" else null)
             // Many tables are only there to put texts beside each other
             rows.maxOf { it.size } !in 2..MOST_COLUMNS || rows.any { row -> row.any { it.length > LONGEST_CELL } } -> for (cell in rows.flatten()) if (cell.isNotBlank()) say(AnnotatedString(cell), 0, 0, 0, null)
             else -> cells(rows.map { row -> row.map(::AnnotatedString) }, 0, 0, null)

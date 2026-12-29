@@ -1145,6 +1145,7 @@ class EngineTest {
     fun tooLargeIsLeftOutAtOnce() = runBlocking {
         class Small : Place by phone {
             override fun largest(path: String) = 5L
+            override fun hasBin(path: String) = false
             override fun item(path: String) = phone.item(path)?.copy(place = this)
         }
         inside.with("trip/film.mp4", "123456")

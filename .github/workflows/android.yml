@@ -148,7 +148,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: emulator-${{ matrix.part }}
-          path: app/build/reports/androidTests
+          path: |
+            app/build/reports/androidTests
+            app/build/outputs/androidTest-results
 
   # With the signing secrets: the release. Without them: a test version, "files.app.debug", which is signed with
   # another key each time, so the one before must be removed from the phone first.
