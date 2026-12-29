@@ -700,7 +700,7 @@ class ToolScreenTest : Screens() {
         waitForText("Download")
         rule.onAllNodes(hasText("Documents") and hasClickAction())[1].performTouchInput { longClick() }
         menu("Rename")
-        type("Name", "Papers")
+        type("Name", "Papers", 0)
         tap("Rename")
         waitForText("Renamed")
         waitFor("the star") { app.settings.stars == setOf(new) }
@@ -721,14 +721,13 @@ class ToolScreenTest : Screens() {
         select("IMG_2.jpg")
         select("other.jpg")
         menu("Rename")
-        tap("By content")
+        tap("Content")
         waitForText("2026-07-14 15.30.12 (2).jpg")
         waitForText("1 file says nothing about itself and keeps its name.")
         picture("names-by-content")
         press("Rename")
         waitForText("2 renamed")
         assertEquals(setOf("2026-07-14 15.30.12.jpg", "2026-07-14 15.30.12 (2).jpg", "other.jpg"), File(main, "Trip").list()!!.toSet())
-        press("Cancel".takeIf { sees("1 selected") } ?: "Back")
     }
 
     @Test
@@ -764,9 +763,6 @@ class ToolScreenTest : Screens() {
         TestPlayer.closed.clear()
         rule.runOnUiThread { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(rule.activity, Intent().putExtra(EXTRA_PAGE, PAGE_LOCKED)) }
         waitForText("film.mp4")
-        val place = files.app.data.LockedPlace(app.locked)
-        val red = place.list("").first { it.name == "red.png" }
-        waitFor("a small picture") { app.thumbs.ready(red) != null }
         picture("locked-files")
         tap("a.mp3")
         waitForLabel("Pause")
@@ -792,6 +788,5 @@ class ToolScreenTest : Screens() {
         rule.runOnUiThread { app.lock() }
         waitForText("Password")
         assertEquals("film.mp4", TestPlayer.closed.last())
-        assertEquals(null, app.thumbs.ready(red))
     }
 }

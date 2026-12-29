@@ -379,11 +379,11 @@
     <string name="other_sum">Not the same as any of them</string>
     <string name="copied_text">Copied</string>
 
-    <string name="with_numbers">With numbers</string>
-    <string name="by_content">By content</string>
+    <string name="with_numbers">Numbers</string>
+    <string name="by_content">Content</string>
     <string name="by_content_note">Photos and videos get the time they were taken, songs the artist and title.</string>
     <string name="reading_files">Looking into the files</string>
-    <string name="find_replace">Find and replace</string>
+    <string name="find_replace">Replace</string>
     <string name="word">Word</string>
     <string name="from_number">From number</string>
     <string name="find">Find</string>

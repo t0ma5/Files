@@ -398,6 +398,8 @@ def use():
 
     print("== Locked film", flush=True)
     shell("screenrecord --time-limit 3 --size 480x800 /sdcard/Read/secret.mp4")
+    start()
+    tap("Read", scroll=True)
     hold("secret.mp4")
     tap("Menu")
     tap("Lock away")

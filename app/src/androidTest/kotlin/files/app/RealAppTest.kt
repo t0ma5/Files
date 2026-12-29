@@ -28,7 +28,8 @@ class RealAppTest {
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app get() = instrumentation.targetContext.applicationContext as FilesApp
-    private val folder = File(Environment.getExternalStorageDirectory(), "Files test")
+    // Without a space: the shell of the tests doesn't know quotes
+    private val folder = File(Environment.getExternalStorageDirectory(), "Files-test")
 
     private fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
 

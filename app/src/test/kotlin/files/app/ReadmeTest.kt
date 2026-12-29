@@ -236,7 +236,7 @@ class ReadmeTest {
         select("IMG_2032.jpg")
         select("IMG_2033.jpg")
         menu("Rename")
-        tap("By content")
+        tap("Content")
         waitForText("2026-07-15 21.47.03.jpg")
         picture("readme-names")
     }
