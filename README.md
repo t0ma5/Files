@@ -18,7 +18,7 @@ It is a test version. Programs tested it, also the finished app on a virtual pho
 | **PDF** | **Formatted Markdown** | |
 | ![The first page of a PDF, with the number of pages](docs/pictures/pdf.png) | ![A recipe with headings, a list and a table](docs/pictures/markdown.png) | |
 
-<sub>Screens of the real app, with made-up files. The page of the PDF is drawn by the test. The files are made up.</sub>
+<sub>Screens of the real app. The page of the PDF is drawn by the test. The files are made up.</sub>
 
 ## What it does
 
