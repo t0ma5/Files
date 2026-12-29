@@ -1,11 +1,14 @@
 ## New in VERSION
 
-1. **PDFs open in Files**: read, zoom, go to a page. Each one opens where you stopped. "Open with" in the menu still gives it to another app.
-2. **The locked folder keeps its files to itself**: pictures, PDFs and texts in it are now shown inside Files. Before, another app had to open them, and could keep a copy. Films and music still do.
-3. **Pictures in archives** open inside Files too. Swipe for the next one.
-4. **Markdown looks as it should**, with headings, lists and tables. "Formatted" in the menu turns it off, to change the text.
-5. **Your folders stay open**: after Android has ended the app in the background, you are back where you were, also with two folders. "Open where I left off" in the settings does that always.
-6. **Safer with files from strangers**: PDFs, their small pictures in the lists, and pictures from archives and the locked folder are drawn in a closed-off part of Android that can't reach your files or the network.
+1. **Films and music in the locked folder play inside Files**, and pictures, PDFs and films in it have small pictures in the list. Nothing readable is written anywhere. Playing stops when you leave the app or the screen goes off.
+2. **Share without location**: photos go out without the place where they were taken. In the menu when photos are selected. For JPEG, PNG and WebP.
+3. **Names by content**: select several files, then "Rename". Photos and videos get the time they were taken, songs the artist and title.
+4. **More details**: when and with which camera a photo was taken, and whether the place is in it. For APK files the version, the one you have, what the app can ask for, and a warning if it comes from another maker.
+5. **A renamed or moved folder keeps everything**: star, sorting, backup, icon on the home screen, and the page where you stopped in a PDF. Before, only the star stayed, and only after renaming.
+6. **An open folder shows new files by itself**, such as a download that is done.
+7. **Text from other apps** can be saved as a file: share it, then "Save to Files". And "Open as text" opens any file as text.
+
+Also fixed: long paragraphs in Markdown were cut in the middle of a word.
 
 **This is still a test version.** It was tested by programs, also on a virtual phone, but nobody has tried it on a real phone, an SD card or a USB drive yet. Keep another copy of what matters to you.
 

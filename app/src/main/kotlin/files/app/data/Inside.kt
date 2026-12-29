@@ -33,6 +33,7 @@ fun insideOf(context: Context, item: Item): List<Known> {
         } catch (_: IOException) {
         } catch (_: RuntimeException) {
             // A broken file has no details
+        } catch (_: OutOfMemoryError) {
         }
     }
     when (kindOf(item.name)) {
@@ -136,6 +137,8 @@ fun nameInside(item: Item): String? = try {
 } catch (_: IOException) {
     null
 } catch (_: RuntimeException) {
+    null
+} catch (_: OutOfMemoryError) {
     null
 }
 

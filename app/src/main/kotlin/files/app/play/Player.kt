@@ -38,7 +38,7 @@ abstract class Player {
     abstract val length: Int
     abstract val at: Int
 
-    // Begins to play as soon as it can. Throws IOException.
+    // Is ready some time later, and then waits for play. Throws IOException.
     abstract suspend fun open()
     abstract fun play()
     abstract fun pause()
@@ -91,9 +91,7 @@ private class LockedPlayer(private val app: FilesApp, private val id: String, is
     override suspend fun open() {
         player.setAudioAttributes(sound)
         player.setOnPreparedListener {
-            if (isClosed) return@setOnPreparedListener
-            isReady = true
-            play()
+            if (!isClosed) isReady = true
         }
         player.setOnVideoSizeChangedListener { _, width, height -> size = IntSize(width, height) }
         player.setOnCompletionListener {
@@ -101,9 +99,7 @@ private class LockedPlayer(private val app: FilesApp, private val id: String, is
             isEnded = true
         }
         player.setOnErrorListener { _, _, _ ->
-            isPlaying = false
-            isReady = false
-            if (!isClosed) error = Trouble(R.string.cant_play)
+            fail()
             true
         }
         withContext(Dispatchers.IO) {
@@ -127,21 +123,38 @@ private class LockedPlayer(private val app: FilesApp, private val id: String, is
 
     override fun play() {
         if (!isReady || isClosed || audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
-        player.start()
-        isEnded = false
-        isPlaying = true
+        safely {
+            player.start()
+            isEnded = false
+            isPlaying = true
+        }
+    }
+
+    // It may have failed a moment ago, and nobody has heard of it yet
+    private inline fun safely(block: () -> Unit) {
+        try {
+            block()
+        } catch (_: IllegalStateException) {
+            fail()
+        }
+    }
+
+    private fun fail() {
+        isPlaying = false
+        isReady = false
+        if (!isClosed) error = Trouble(R.string.cant_play)
     }
 
     override fun pause() {
         if (!isPlaying || isClosed) return
-        player.pause()
+        safely { player.pause() }
         isPlaying = false
     }
 
     override fun goTo(time: Int) {
         if (!isReady || isClosed) return
         isEnded = false
-        player.seekTo(time.toLong(), MediaPlayer.SEEK_CLOSEST_SYNC)
+        safely { player.seekTo(time.toLong(), MediaPlayer.SEEK_CLOSEST_SYNC) }
     }
 
     override fun showOn(surface: Surface?) {

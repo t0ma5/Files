@@ -258,6 +258,8 @@ class RealAppTest {
             locked.refresh()
             val tone = open("tone.wav", false)
             waitFor("the tone ${tone.error}") { tone.isReady }
+            assertFalse(tone.isPlaying)
+            instrumentation.runOnMainSync { tone.play() }
             var length = 0
             instrumentation.runOnMainSync { length = tone.length }
             assertTrue("$length", length in 2_900..3_100)
@@ -340,6 +342,32 @@ class RealAppTest {
         assertEquals(app.getString(R.string.maker_same), facts[R.string.maker])
         assertTrue(facts.toString(), Regex("([0-9A-F]{2}:){31}[0-9A-F]{2}").matches(facts[R.string.fingerprint_of_app].orEmpty()))
         assertTrue(facts[R.string.may_ask_for].orEmpty().isNotEmpty())
+    }
+
+    // As a browser saves a download. The date of the folder is what this app sees of it.
+    @Test
+    fun openFolderSeesDownloads() {
+        val name = "Files-test-downloads"
+        val downloads = File(Environment.getExternalStorageDirectory(), "Download/$name").apply { mkdirs() }
+        File(downloads, "old.txt").writeText("old")
+        val activity = instrumentation.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(EXTRA_FOLDER, downloads.path))
+        try {
+            waitFor("old.txt") { rule.onAllNodes(hasText("old.txt")).fetchSemanticsNodes().isNotEmpty() }
+            Thread.sleep(1_500)
+            val about = android.content.ContentValues().apply {
+                put("_display_name", "saved.txt")
+                put("mime_type", "text/plain")
+                put("relative_path", "Download/$name")
+                put("is_pending", 1)
+            }
+            val uri = app.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, about)!!
+            app.contentResolver.openOutputStream(uri)!!.use { it.write("saved".toByteArray()) }
+            app.contentResolver.update(uri, android.content.ContentValues().apply { put("is_pending", 0) }, null, null)
+            waitFor("saved.txt") { rule.onAllNodes(hasText("saved.txt")).fetchSemanticsNodes().isNotEmpty() }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+            downloads.deleteRecursively()
+        }
     }
 
     @Test

@@ -119,7 +119,20 @@ private fun OneFilm(shell: Shell, items: List<Item>, number: Int, hasBars: Boole
             if (isFilm) onBars(true) else if (number < items.lastIndex) onNumber(number + 1)
         }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
+    // It may be ready only after the app was left. Then it begins when somebody comes back.
+    var isShown by remember { mutableStateOf(false) }
+    var hasBegun by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { isShown = true }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        isShown = false
+        player.pause()
+    }
+    LaunchedEffect(player.isReady, isShown) {
+        if (player.isReady && isShown && !hasBegun) {
+            hasBegun = true
+            player.play()
+        }
+    }
     WhenUnplugged { player.pause() }
     val view = LocalView.current
     DisposableEffect(player.isPlaying) {

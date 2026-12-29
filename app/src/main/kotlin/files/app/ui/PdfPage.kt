@@ -222,7 +222,7 @@ private fun OnePage(shell: Shell, item: Item, view: PdfView, drawer: Drawer, pag
         if (picture != null) delay(200)
         val scale = minOf(zoom, sqrt(MOST_DOTS.toFloat() / (width.toFloat() * height)) * 0.99f)
         try {
-            picture = drawer.page(page, (width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1)).asImageBitmap()
+            picture = drawer.page(page, (width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1)).asImageBitmap().takeUnless { isGone(shell.app, item) }
             isBroken = false
         } catch (_: IOException) {
             isBroken = picture == null
@@ -239,6 +239,9 @@ private fun OnePage(shell: Shell, item: Item, view: PdfView, drawer: Drawer, pag
         if (isBroken) Text(stringResource(R.string.page_broken, page + 1), color = Color(0xFF6B6B6B), style = MaterialTheme.typography.bodyMedium)
     }
 }
+
+// Locked while it was worked on: it must not be shown or kept any more
+fun isGone(app: FilesApp, item: Item) = item.place is LockedPlace && !app.locked.isOpen
 
 // Locked in the background: the page itself only goes when somebody comes back, but what it shows must go now
 @Composable

@@ -96,7 +96,6 @@ class TestPlayer(private val name: String, private val isFilm: Boolean) : Player
         if (name.startsWith("broken")) throw Trouble(R.string.cant_play)
         isReady = true
         if (isFilm) size = IntSize(640, 360)
-        play()
     }
 
     override fun play() {

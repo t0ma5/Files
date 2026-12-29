@@ -41,6 +41,9 @@ import files.app.data.sorted
 import java.io.File
 import java.io.IOException
 import android.os.FileObserver
+import android.database.ContentObserver
+import android.provider.MediaStore
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -96,16 +99,33 @@ private fun Watched(app: FilesApp, path: String, onChange: () -> Unit) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             // However many there are, one is enough
             val events = Channel<Unit>(Channel.CONFLATED)
+            val sure = AtomicBoolean()
             @Suppress("DEPRECATION")
             val observer = object : FileObserver(path, WATCHED) {
                 override fun onEvent(event: Int, name: String?) {
-                    if (name == null || name != BIN && !isPart(name)) events.trySend(Unit)
+                    if (name != null && (name == BIN || isPart(name))) return
+                    sure.set(true)
+                    events.trySend(Unit)
                 }
             }
+            // What other apps save through Android goes past the folder as this app sees it. Then only Android's list tells,
+            // but for the whole phone, so the date of the folder says if it was meant.
+            val list = object : ContentObserver(null) {
+                override fun onChange(selfChange: Boolean) {
+                    events.trySend(Unit)
+                }
+            }
+            val folder = File(path)
+            var date = withContext(Dispatchers.IO) { folder.lastModified() }
             try {
+                app.contentResolver.registerContentObserver(MediaStore.Files.getContentUri("external"), true, list)
                 withContext(Dispatchers.IO) { observer.startWatching() }
                 for (event in events) {
                     delay(500)
+                    val now = withContext(Dispatchers.IO) { folder.lastModified() }
+                    if (now == date && !sure.getAndSet(false)) continue
+                    sure.set(false)
+                    date = now
                     // Own work says itself when it is done
                     snapshotFlow { app.jobs.running.isEmpty() }.first { it }
                     change()
@@ -113,6 +133,7 @@ private fun Watched(app: FilesApp, path: String, onChange: () -> Unit) {
                     delay(1_500)
                 }
             } finally {
+                app.contentResolver.unregisterContentObserver(list)
                 observer.stopWatching()
             }
         }

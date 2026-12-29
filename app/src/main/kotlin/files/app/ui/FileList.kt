@@ -231,7 +231,7 @@ fun Tile(app: FilesApp, item: Item) {
     }
     val wants = app.settings.pictures && app.thumbs.canHave(item)
     var picture by remember(item, wants) { mutableStateOf(if (wants) app.thumbs.ready(item) else null) }
-    LaunchedEffect(item, wants) { if (wants && picture == null) picture = app.thumbs.load(item) }
+    LaunchedEffect(item, wants) { if (wants && picture == null) picture = app.thumbs.load(item).takeUnless { isGone(app, item) } }
     WhenLocked(app, item) { picture = null }
     val ready: Bitmap? = picture
     if (ready != null) {

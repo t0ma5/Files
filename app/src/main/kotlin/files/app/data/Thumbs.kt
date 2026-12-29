@@ -10,6 +10,7 @@ import files.app.FilesApp
 import files.app.OpenFiles
 import files.app.R
 import files.app.play.LockedSource
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import android.media.MediaMetadataRetriever
 import android.os.Looper
@@ -64,9 +65,10 @@ class Thumbs(private val app: FilesApp) {
         val place = item.place
         keptFor(item).get(key)?.let { return it }
         if (none.get(key) != null) return null
+        // Before waiting: it may be locked meanwhile
+        val before = lockings.get()
         return few.withPermit {
             withContext(Dispatchers.IO) {
-                val before = lockings.get()
                 val picture = try {
                     if (place is LockedPlace) makeLocked(item) else make(File(item.path), item.name)
                 } catch (e: CancellationException) {
@@ -150,14 +152,23 @@ class Thumbs(private val app: FilesApp) {
         return drawer.page(0, SIDE, (SIDE.toLong() * height / width).coerceIn(1, 4L * SIDE).toInt())
     }
 
+    // Films that are read right now
+    private val films = ConcurrentHashMap.newKeySet<LockedSource>()
+
     private suspend fun makeLocked(item: Item): Bitmap? = when {
         isPdf(item.name) -> lockedPages.use { firstPage(it, OpenFiles.openLocked(app, item.path, isOurs = true)) }
         canDraw(item.name) -> lockedPages.use { it.picture(OpenFiles.openLocked(app, item.path, isOurs = true), 2 * SIDE, 2 * SIDE) }
         // Android reads films in closed-off processes of its own
         kindOf(item.name) == Kind.VIDEO -> LockedSource(app.locked.openToRead(item.path)).use { source ->
-            MediaMetadataRetriever().use { media ->
-                media.setDataSource(source)
-                media.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, SIDE, SIDE)
+            films += source
+            try {
+                if (!app.locked.isOpen) return null
+                MediaMetadataRetriever().use { media ->
+                    media.setDataSource(source)
+                    media.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, SIDE, SIDE)
+                }
+            } finally {
+                films -= source
             }
         }
         else -> null
@@ -167,6 +178,7 @@ class Thumbs(private val app: FilesApp) {
         app.locked.whenClosed {
             lockings.incrementAndGet()
             lockedPages.stop()
+            films.forEach { it.close() }
             locked.evictAll()
         }
     }

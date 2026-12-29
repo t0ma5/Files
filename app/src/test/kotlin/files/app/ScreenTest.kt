@@ -628,7 +628,11 @@ class ToolScreenTest : Screens() {
         waitForText("report.pdf")
         val two = listOf("Documents", "Download").map { File(main, it).path }
         assertEquals("", app.settings.open)
-        rule.runOnUiThread { app.settings.reopen = true }
+        rule.runOnUiThread {
+            app.settings.reopen = true
+            // In the app Compose does this itself. Here it is now and then lost between two tests.
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        }
         waitFor("kept") { files.app.data.openIn(app.settings.open)?.let { open -> open.active == 1 && open.folders.map { it.path } == two } == true }
         // As after Android ended the app
         rule.activityRule.scenario.recreate()
@@ -777,7 +781,7 @@ class ToolScreenTest : Screens() {
         press("Back")
         tap("film.mp4")
         press("Pause")
-        waitForText("1 of 2")
+        waitForText("2 of 2")
         picture("film")
         back()
         tap("broken.mp4")

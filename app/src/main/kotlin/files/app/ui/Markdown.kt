@@ -88,6 +88,7 @@ private const val LINES_AT_ONCE = 40
 private const val MOST_COLUMNS = 30
 private const val LONGEST_CELL = 500
 private const val LONGEST = 1_000
+private const val LONGEST_WORDS = 5_000
 
 // onLink: only addresses that a browser or a mail app opens
 fun partsOf(text: String, onLink: (String) -> Unit): List<Part> {
@@ -128,7 +129,14 @@ private class Reader(private val onLink: (String) -> Unit) {
     }
 
     private fun say(text: AnnotatedString, level: Int, indent: Int, quotes: Int, mark: String?) {
-        for (from in 0..(text.length - 1).coerceAtLeast(0) step LONGEST) parts += Part.Words(text.subSequence(from, minOf(from + LONGEST, text.length)), level, indent, quotes, mark.takeIf { from == 0 })
+        var from = 0
+        do {
+            var to = minOf(from + LONGEST_WORDS, text.length)
+            // Between two words, or at least not in the middle of a sign
+            if (to < text.length) to = text.text.lastIndexOf(' ', to).takeIf { it > from } ?: if (text.text[to].isLowSurrogate()) to - 1 else to
+            parts += Part.Words(text.subSequence(from, to), level, indent, quotes, mark.takeIf { from == 0 })
+            from = to
+        } while (from < text.length)
     }
 
     private fun fixed(text: String, indent: Int, quotes: Int, mark: String?) {

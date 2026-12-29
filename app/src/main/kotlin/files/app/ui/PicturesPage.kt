@@ -144,7 +144,7 @@ private fun OnePicture(shell: Shell, drawer: Drawer, item: Item, isInFront: Bool
         if (isLarge && now != null && now.width < width - 1 && now.height < height - 1) return@LaunchedEffect
         try {
             val factor = if (isLarge) 4 else 1
-            picture = shell.reading(item) { drawer.picture(it, width * factor, height * factor) }.asImageBitmap()
+            picture = shell.reading(item) { drawer.picture(it, width * factor, height * factor) }.asImageBitmap().takeUnless { isGone(shell.app, item) }
         } catch (e: IOException) {
             // So the next try asks again
             if (e is NeedsPassword) (item.place as? ArchivePlace)?.password = null

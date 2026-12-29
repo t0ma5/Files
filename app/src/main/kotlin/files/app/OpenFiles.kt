@@ -92,7 +92,13 @@ class OpenFiles : ContentProvider() {
                 opened.close()
                 throw e
             }
-            if (isOurs) ours += reading else app.locked.reading.incrementAndGet()
+            if (isOurs) {
+                ours += reading
+                // Locked in this very moment, so nobody else ends it
+                if (!app.locked.isOpen) reading.end()
+            } else {
+                app.locked.reading.incrementAndGet()
+            }
             return file
         }
 

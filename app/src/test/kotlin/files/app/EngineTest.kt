@@ -646,6 +646,19 @@ class EngineTest {
     }
 
     @Test
+    fun longParagraphs() {
+        val text = "word ".repeat(3_000).trim()
+        val parts = files.app.ui.partsOf(text) { }.filterIsInstance<files.app.ui.Part.Words>()
+        assertEquals(3, parts.size)
+        assertEquals(text, parts.joinToString("") { it.text.text })
+        assertTrue(parts.all { it.text.text.trim().split(' ').all { word -> word == "word" } })
+        val signs = "\uD83D\uDE00".repeat(4_000)
+        val cut = files.app.ui.partsOf("x$signs") { }.filterIsInstance<files.app.ui.Part.Words>()
+        assertEquals("x$signs", cut.joinToString("") { it.text.text })
+        assertTrue(cut.none { it.text.text.first().isLowSurrogate() })
+    }
+
+    @Test
     fun markdownParts() {
         val links = ArrayList<String>()
         fun words(text: String) = files.app.ui.partsOf(text) { links += it }.filterIsInstance<files.app.ui.Part.Words>()

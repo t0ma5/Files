@@ -123,6 +123,30 @@ left. Checking needs about 50 MB of memory for 100,000 files.
 **Fourth audit, 29 December 2026,** of this round and of the fixes after the third one. No way to lose a file. Three medium problems, all fixed: a PDF that hangs while it opens could block all small
 pictures of PDFs. When the folder locked itself in the background, the viewers let go only when somebody came back. A Markdown table with thousands of columns could end the app. Nine small ones are fixed too.
 
+## Fourth round, 29 December 2026
+
+Looked at before it: a list of about 30 libraries, and about 280 requests at Material Files and Fossify.
+
+- **Libraries.** Only ExifInterface from Google is new, for the dates and places in photos. Commons Compress would be worth it later, for 7z files with a password. Junrar could open such RAR files, but its
+  licence forbids what the AGPL allows. The network ones stay out, as the app never goes online.
+- **Details** of photos and APK files. The fingerprint and the comparison of the makers warn of a changed app. Apps without an icon can't be seen without a permission for all apps, and the text says so.
+- **Names by content.** A file that has its name already keeps it, so doing it twice changes nothing.
+- **What is remembered follows a folder**: stars, first folder, last folders, sortings, backups, pages of PDFs, open folders, icons on the home screen. Also on undo, and when moving means copying and deleting. Fossify
+  has four reports about the same mistake.
+- **Share without location** copies only what is needed to draw the picture, and writes a few harmless details anew. Searching for locations would miss some: they are also in notes of the makers, in XMP, and in films
+  behind the photo. HEIC would need a program that writes HEIC, so it is refused with a word about it. No time zone, as it says a little about the place.
+- **Photos keep their location** when they are copied, moved, opened and shared normally. Android takes it out for many apps, but not for file managers. Tested on Android 16.
+- **Films and music of the locked folder** with Android's own player, which asks for pieces of the encrypted file. They stop when the app is left: going on would keep the folder open. Music with the screen off
+  is therefore not possible. "Open with" is still there for that.
+- **Small pictures in the locked folder**, only in memory, drawn in a process of their own that never sees other files.
+- **An open folder is watched.** What other apps save through Android goes past the watcher, so Android's list of media is asked too.
+- **Shared text** becomes a file. **Open as text** for any file.
+- **Saved over itself.** At Material Files, saving a file to the place where it already is deleted it (issue 1664). Here the new one is whole before the old one is touched. Two tests prove it, one on a real Android.
+- **Left out**: Open in Termux (it needs the right to run commands), names by patterns, colors and tags.
+
+**Fifth audit, 29 December 2026,** of this round and of the fixes after the fourth one. No way to lose a file, and no way for a location to stay in a photo. A film could begin to play after the app was left, and
+long paragraphs in Markdown were cut in the middle of a word. Both are fixed, and six small ones too.
+
 ## Steps
 
 Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.

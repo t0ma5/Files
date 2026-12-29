@@ -29,6 +29,8 @@ fun copyWithoutLocation(item: Item, to: File) {
         emptyList()
     } catch (_: RuntimeException) {
         emptyList()
+    } catch (_: OutOfMemoryError) {
+        emptyList()
     }
     try {
         DataInputStream(BufferedInputStream(item.place.read(item.path))).use { input -> DataOutputStream(to.outputStream().buffered()).use { output -> onlyPicture(input, output) } }
@@ -47,6 +49,8 @@ fun copyWithoutLocation(item: Item, to: File) {
         val now = ExifInterface(to)
         if (now.latLong != null || now.getAttribute(ExifInterface.TAG_GPS_LATITUDE) != null || now.getAttribute(ExifInterface.TAG_XMP) != null) throw Trouble(R.string.location_stays)
     } catch (e: RuntimeException) {
+        throw Trouble(R.string.location_stays, e)
+    } catch (e: OutOfMemoryError) {
         throw Trouble(R.string.location_stays, e)
     }
 }

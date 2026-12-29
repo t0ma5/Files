@@ -359,7 +359,7 @@
     <string name="works_here">On this phone</string>
     <string name="needs_newer">Can’t be installed. It needs a newer Android.</string>
     <string name="installed">Installed</string>
-    <string name="installed_not">Not found on this phone</string>
+    <string name="installed_not">Not found among the apps with an icon</string>
     <string name="installed_same">The same version</string>
     <string name="installed_older">An older version, %1$s</string>
     <string name="installed_newer">A newer version, %1$s</string>
