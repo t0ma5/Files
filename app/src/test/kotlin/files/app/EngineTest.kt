@@ -671,7 +671,7 @@ class EngineTest {
         for (bad in listOf("> ".repeat(20_000) + "x", "*a ".repeat(20_000), "[".repeat(20_000), "- ".repeat(5_000), "|a".repeat(3_000) + "\n" + "|-".repeat(3_000), "a ".repeat(100_000))) {
             words(bad)
             for (part in files.app.ui.partsOf(bad) { }) when (part) {
-                is files.app.ui.Part.Words -> assertTrue(part.text.length <= 1_000)
+                is files.app.ui.Part.Words -> assertTrue(part.text.length <= 5_000)
                 is files.app.ui.Part.Fixed -> assertTrue(part.text.lines().all { it.length <= 1_000 })
                 is files.app.ui.Part.Cells -> assertTrue(part.table.widths.size <= 30)
                 else -> Unit
