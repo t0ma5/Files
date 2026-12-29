@@ -267,8 +267,12 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
     class Opened(private val file: RandomAccessFile, private val open: SeekableDecrypt) {
         val size get() = open.plaintextSize
 
+        // The last piece that was decrypted is still in memory, and would be given out
+        private var isShut = false
+
         @Synchronized
         fun read(at: Long, length: Int, to: ByteArray): Int {
+            if (isShut) throw IOException("Locked")
             val part = ByteArray(minOf(length.toLong(), (size - at).coerceAtLeast(0)).toInt())
             if (part.isEmpty()) return 0
             val count = plainly { open.readAt(part, at) }
@@ -276,7 +280,11 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
             return count
         }
 
-        fun close() = file.close()
+        @Synchronized
+        fun close() {
+            isShut = true
+            file.close()
+        }
     }
 
     fun openToRead(id: String): Opened {
