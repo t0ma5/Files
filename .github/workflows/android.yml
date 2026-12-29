@@ -98,7 +98,7 @@ jobs:
         include:
           - part: tests
             build: assembleDebug assembleDebugAndroidTest
-            script: ./gradlew connectedDebugAndroidTest --no-daemon
+            script: sh .github/drive.sh && ./gradlew connectedDebugAndroidTest --no-daemon
           - part: release
             build: assembleRelease
             script: python3 .github/use.py app/build/outputs/apk/release/app-release.apk app/src/androidTest/assets app/build/reports/androidTests/release

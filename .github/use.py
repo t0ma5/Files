@@ -274,7 +274,6 @@ def use():
     tap("New backup")
     tap("Documents")
     tap("Back up this folder")
-    tap("Phone")
     tap("Keep")
     tap("Back up here")
     tap("Back up")
