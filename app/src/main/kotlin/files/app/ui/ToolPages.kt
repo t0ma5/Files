@@ -256,8 +256,11 @@ fun NewNamesPage(shell: Shell, items: List<Item>) {
 private fun scanned(shell: Shell): Int {
     var count by remember { mutableIntStateOf(0) }
     val app = shell.app
-    LaunchedEffect(app.version) { 
-        val (found, grown) = withContext(Dispatchers.IO) { scan(app.phone, app.storages.map { it.path }) { count = it }.let { it to app.space.look(it.sizes) } }
+    LaunchedEffect(app.version) {
+        val (found, grown) = withContext(Dispatchers.IO) { scan(app.phone, app.storages.map { it.path }) { count = it }.let { all ->
+            // Something may have been locked away meanwhile, and its name must not come back
+            all to app.space.look(all.sizes.filterKeys { File(it).isDirectory })
+        } }
         shell.grown = grown
         shell.scan = found
     }

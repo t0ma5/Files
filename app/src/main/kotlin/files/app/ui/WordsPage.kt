@@ -1,6 +1,7 @@
 // The text of a Word or LibreOffice file. Not its look: that is for an office app.
 package files.app.ui
 
+import files.app.data.Trouble
 import android.view.inputmethod.EditorInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
@@ -43,7 +44,13 @@ fun WordsPage(shell: Shell, item: Item, onClose: () -> Unit) {
     WhenLocked(shell.app, item) { parts = null }
     LaunchedEffect(item, tries) {
         try {
-            val (found, whole) = withContext(Dispatchers.IO) { wordsIn(item.place.read(item.path)).let { partsOf(it.blocks) to it.isWhole } }
+            val (found, whole) = withContext(Dispatchers.IO) {
+                try {
+                    wordsIn(item.place.read(item.path)).let { partsOf(it.blocks) to it.isWhole }
+                } catch (e: OutOfMemoryError) {
+                    throw Trouble(R.string.no_memory, e)
+                }
+            }
             if (isGone(shell.app, item)) return@LaunchedEffect
             isWhole = whole
             parts = found

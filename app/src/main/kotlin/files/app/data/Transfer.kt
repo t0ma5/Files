@@ -175,7 +175,9 @@ class Transfer(
         }
     }
 
-    private var skipped = 0
+    // They count as files, as they are done
+    var skipped = 0
+        private set
 
     private fun isRename(item: Item, target: Place, folder: String) = isMove && item.place === target && target.isSameStorage(item.path, folder)
 

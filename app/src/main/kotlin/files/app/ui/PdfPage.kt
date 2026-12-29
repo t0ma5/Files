@@ -194,8 +194,8 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
     val hit = hits.getOrNull(hitAt)
     LaunchedEffect(hit) {
         val area = hit?.areas?.firstOrNull()
-        val size = hit?.let { sizes[it.page] }
-        if (hit != null && area != null && size != null) {
+        if (hit != null && area != null) {
+            val size = sizes[hit.page] ?: sizes[0] ?: IntSize(210, 297)
             view.show((area.left + area.right) / 2 / size.width * view.width)
             // A little above it, so it isn't at the edge
             val high = area.top / size.height * heightOf(size, view.width) * view.zoom - view.list.layoutInfo.viewportSize.height / 3

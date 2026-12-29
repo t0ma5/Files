@@ -68,10 +68,11 @@ class Checkup(val time: Long, val good: Int, val new: Int, val changed: Int, val
 private const val QUARTER = 15 * 60_000L
 
 // FAT keeps the time of the clock on the wall, so with summer time or in another country all dates are off by whole quarters of an hour
-internal fun isSameDate(a: Long, b: Long): Boolean {
-    val apart = abs(a - b)
-    if (apart <= NEAR) return true
-    return apart <= 26 * 4 * QUARTER && abs(apart - (apart.toDouble() / QUARTER).roundToLong() * QUARTER) <= NEAR
+// null: it is not a shift like that
+private fun shiftOf(old: Long, new: Long): Long? {
+    val apart = new - old
+    val whole = (apart.toDouble() / QUARTER).roundToLong()
+    return whole.takeIf { abs(it) <= 26 * 4 && abs(apart - it * QUARTER) <= NEAR }
 }
 
 // book: from the last time. It is changed on the way, so it can be kept when the user stops in the middle.
@@ -126,6 +127,11 @@ suspend fun checkUp(from: Place, fromPath: String, to: Place, toPath: String, bo
         }
     }
     look(toPath, "")
+    // Pulled out before any file was found
+    if (closed.isNotEmpty() && !isThere()) throw Trouble(R.string.not_connected_note)
+    // Only if most of them are off by the same time. One alone was changed by somebody.
+    val shifts = files.mapNotNull { (path, item) -> book[path]?.let { shiftOf(it.changed, item.changed) ?: Long.MAX_VALUE } }
+    val shift = shifts.groupingBy { it }.eachCount().maxByOrNull { it.value }?.takeIf { it.key != Long.MAX_VALUE && it.value * 2 > shifts.size }?.key ?: 0
     val allBytes = files.values.sumOf { it.size.coerceAtLeast(0) }.coerceAtLeast(1)
     var bytes = 0L
     var done = 0
@@ -146,7 +152,7 @@ suspend fun checkUp(from: Place, fromPath: String, to: Place, toPath: String, bo
             if (!isThere()) throw e
             null
         }
-        val isSame = old != null && old.size == item.size && isSameDate(old.changed, item.changed)
+        val isSame = old != null && old.size == item.size && shiftOf(old.changed, item.changed).let { it == 0L || it == shift }
         when {
             hash == null -> harmed += Harmed(Harm.UNREAD, folderOf(path), item, originalOf(path, old.takeIf { isSame }, item))
             old == null -> {

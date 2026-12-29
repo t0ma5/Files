@@ -24,10 +24,12 @@ fun rowsOf(text: String): List<List<String>>? {
     var row = ArrayList<String>()
     val cell = StringBuilder()
     var isQuoted = false
+    var isBlank = true
     var i = 0
     fun endCell() {
         row += if (cell.length > LONGEST_IN_TABLE) cell.substring(0, LONGEST_IN_TABLE - 1).dropLastWhile { it.isHighSurrogate() } + "…" else cell.toString()
         cell.setLength(0)
+        isBlank = true
     }
     fun endRow() {
         endCell()
@@ -44,13 +46,17 @@ fun rowsOf(text: String): List<List<String>>? {
                 isQuoted = false
             }
             isQuoted -> cell.append(letter)
-            letter == '"' && cell.isBlank() -> {
+            letter == '"' && isBlank -> {
                 cell.setLength(0)
+                isBlank = false
                 isQuoted = true
             }
             letter == between -> endCell()
             letter == '\n' -> endRow()
-            letter != '\r' -> cell.append(letter)
+            letter != '\r' -> {
+                cell.append(letter)
+                if (!letter.isWhitespace()) isBlank = false
+            }
         }
     }
     // A quote that never ends: then it was not meant as one
@@ -78,6 +84,9 @@ private const val MOST_LETTERS = 2_000_000
 private const val MOST_BLOCKS = 50_000
 private const val MOST_BYTES = 60_000_000L
 
+// Pictures and other things that come before the text
+private const val MOST_BEFORE = 400_000_000L
+
 // blocks: in the order of the file. isWhole: false when it was too long
 class Words(val blocks: List<Block>, val isWhole: Boolean)
 
@@ -85,11 +94,20 @@ class Words(val blocks: List<Block>, val isWhole: Boolean)
 fun wordsIn(input: InputStream): Words {
     try {
         ZipInputStream(input).use { zip ->
+            val buffer = ByteArray(64 * 1024)
+            var before = 0L
             while (true) {
                 val entry = zip.nextEntry ?: break
                 when (entry.name) {
                     "word/document.xml" -> return Reader().word(Limited(zip))
                     "content.xml" -> return Reader().office(Limited(zip))
+                }
+                // What is skipped is unpacked too, and a small file can hold very much
+                while (true) {
+                    val length = zip.read(buffer)
+                    if (length < 0) break
+                    before += length
+                    if (before > MOST_BEFORE) throw Trouble(R.string.cant_show)
                 }
             }
         }
@@ -165,6 +183,8 @@ private class Reader {
 
     private fun endCell() {
         if (tables == 1 && cells.size < MOST_COLUMNS) cells += cell.toString()
+        // Empty ones take memory too
+        letters += 10
     }
 
     private fun endRow() {

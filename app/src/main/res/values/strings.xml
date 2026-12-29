@@ -151,7 +151,8 @@
     <string name="checking_backup">Checking the backup</string>
     <string name="checked_at">Checked for damage on %1$s</string>
     <string name="check_result">Result</string>
-    <string name="harmed_note">Nobody changed these files, but they are not as they were at the last check. The drive may be failing, so keep another copy.</string>
+    <string name="harmed_note">Nobody changed the damaged files, but they are not as they were at the last check. The drive may be failing, so keep another copy.</string>
+    <string name="harmed_unread_note">Some files can’t be read. The drive may be failing, so keep another copy.</string>
     <string name="harmed_gone_note">Missing files are only listed this time. You may have deleted them yourself.</string>
     <string name="copy_again">Copy again</string>
     <string name="damaged">Damaged</string>

@@ -335,7 +335,8 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         }) { error ->
             work?.let { follow(it.moves) }
             tellAbout(work, error, isMove, target, roots, earlier, removed, check, answer)
-            if (error == null && work?.failed.isNullOrEmpty()) onGood()
+            // What the drive can't hold is no reason to call a backup unfinished for ever
+            if (error == null && work?.failed.orEmpty().all { (it.why as? Trouble)?.text == R.string.too_large }) onGood()
         }
     }
 
@@ -357,7 +358,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     fun tryAgain(one: NotDone) = transfer(one.failed.groupBy { it.folder }.map { (folder, all) -> folder to all.map { it.item } }, one.isMove, one.target, one.roots, one.earlier, one.check, one.answer)
 
     // The files of one folder into folders of another, as "Compare" found them
-    fun copyInto(groups: Map<String, List<Item>>, target: Place) = transfer(groups.toList(), false, target, groups.values.flatten(), null)
+    fun copyInto(groups: Map<String, List<Item>>, target: Place, answer: (suspend (Clashing) -> Answer)? = null) = transfer(groups.toList(), false, target, groups.values.flatten(), null, answer = answer)
 
     private fun tellAbout(work: Transfer?, error: Exception?, isMove: Boolean, target: Place, roots: List<Item>, earlier: Earlier?, removed: Boolean, check: Boolean, answer: (suspend (Clashing) -> Answer)?) {
         val steps = earlier?.steps.orEmpty() + work?.steps.orEmpty()
@@ -365,7 +366,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         val notes = earlier?.notes.orEmpty() + note(if (isMove) Did.MOVED else Did.COPIED, work?.things.orEmpty())
         val undo = undoing(steps, notes).takeIf { steps.isNotEmpty() && canUndo }
         val failed: List<Failed> = work?.failed.orEmpty()
-        val done = (work?.files ?: 0) + (earlier?.files ?: 0)
+        val done = (work?.let { it.files - it.skipped } ?: 0) + (earlier?.files ?: 0)
         // A box, as a message would be gone before anybody read the names
         if (failed.isNotEmpty() && error !is CancellationException) app.notDone += NotDone(failed, isMove, target, roots, Earlier(steps, canUndo, done, notes), check, answer, undo)
         val unchecked = work?.unchecked ?: 0
@@ -389,10 +390,10 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         }
     }
 
-    // onGood: what is remembered when nothing went wrong
-    fun backUp(from: Spot, to: Spot, todo: List<Different>, check: Boolean, onGood: (BackupPair) -> BackupPair = { it }) {
+    // onGood: what is remembered when nothing went wrong. isRepair: says nothing about how the user wants it the next time
+    fun backUp(from: Spot, to: Spot, todo: List<Different>, check: Boolean, isRepair: Boolean = false, onGood: (BackupPair) -> BackupPair = { it }) {
         fun known() = app.settings.backups.find { it.from == whereOf(from) && it.to == whereOf(to) }
-        app.settings.saveBackup(known()?.copy(check = check) ?: BackupPair(whereOf(from), whereOf(to), 0, check))
+        if (!isRepair) app.settings.saveBackup(known()?.copy(check = check) ?: BackupPair(whereOf(from), whereOf(to), 0, check))
         val seen = todo.mapNotNull { it.second }.associateBy { it.path }
         val groups = todo.mapNotNull { one -> one.first?.let { (if (one.folder.isEmpty()) to.path else to.place.child(to.path, one.folder)) to it } }.groupBy({ it.first }, { it.second })
         // Only what was shown is replaced. If it changed since, it stays, and the page shows it again.
@@ -452,9 +453,10 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         }
     }
 
+    // Nothing is replaced, also not what came there meanwhile or has the same name in small letters
     fun bringBack(missing: List<Different>, to: Spot) = quickly {
         if (to.place is PhonePlace && !File(to.path).isDirectory && !File(to.path).mkdirs()) throw Trouble(R.string.folder_gone);
-        { copyInto(missing.groupBy({ if (it.folder.isEmpty()) to.path else to.place.child(to.path, it.folder) }, { it.second }).mapValues { (_, all) -> all.filterNotNull() }, to.place) }
+        { copyInto(missing.groupBy({ if (it.folder.isEmpty()) to.path else to.place.child(to.path, it.folder) }, { it.second }).mapValues { (_, all) -> all.filterNotNull() }, to.place) { Answer(Clash.SKIP, false) } }
     }
 
     fun chooseAndTransfer(items: List<Item>, isMove: Boolean, onDone: () -> Unit) {

@@ -73,7 +73,7 @@ fun BringBackPage(shell: Shell, backup: Spot, to: Spot) {
     val now = found
     val missing = now?.found.orEmpty().filter { it.kind == Difference.ONLY_SECOND }
     val others = now?.found.orEmpty().count { it.kind == Difference.OTHER }
-    val picked = missing.filter { it.second?.key in chosen }.ifEmpty { missing }
+    val picked = if (chosen.isEmpty()) missing else missing.filter { it.second?.key in chosen }
     val back = { if (chosen.isNotEmpty()) chosen = emptySet() else shell.closePage() }
     BackHandler(chosen.isNotEmpty()) { chosen = emptySet() }
     ToolScreen(if (chosen.isEmpty()) stringResource(R.string.bring_back) else pluralStringResource(R.plurals.selected, chosen.size, chosen.size), back) {
@@ -95,7 +95,7 @@ fun BringBackPage(shell: Shell, backup: Spot, to: Spot) {
                     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
                     Text(if (isLooking) stringResource(R.string.comparing, count) else stringResource(R.string.bring_back_note), color = quiet, style = MaterialTheme.typography.bodySmall)
                     if (others > 0) Text(pluralStringResource(R.plurals.others_stay, others, others), color = quiet, style = MaterialTheme.typography.bodySmall)
-                    val canStart = missing.isNotEmpty() && !isLooking && app.jobs.running.isEmpty()
+                    val canStart = picked.isNotEmpty() && !isLooking && app.jobs.running.isEmpty()
                     LineButton(stringResource(if (chosen.isEmpty()) R.string.bring_back_all else R.string.bring_back_chosen), {
                         if (canStart) {
                             chosen = emptySet()
@@ -119,15 +119,18 @@ fun HarmedPage(shell: Shell, from: Spot, to: Spot, key: String) {
     val again = harmed.filter { it.harm != Harm.GONE && it.original != null }.map { Different(Difference.OTHER, it.folder, it.original, it.copy) }
     var asks by remember { mutableStateOf(false) }
     val start = {
-        app.checkups -= key
         shell.closePage()
-        shell.backUp(from, to, again, check = true)
+        shell.backUp(from, to, again, check = true, isRepair = true) {
+            app.checkups -= key
+            it
+        }
     }
     ToolScreen(stringResource(R.string.check_result), shell::closePage) {
         JobRows(app)
         Column(Modifier.page().padding(horizontal = SidePadding).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
             val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-            Text(stringResource(R.string.harmed_note), color = quiet, style = MaterialTheme.typography.bodySmall)
+            if (harmed.any { it.harm == Harm.OTHER }) Text(stringResource(R.string.harmed_note), color = quiet, style = MaterialTheme.typography.bodySmall)
+            if (harmed.any { it.harm == Harm.UNREAD }) Text(stringResource(R.string.harmed_unread_note), color = quiet, style = MaterialTheme.typography.bodySmall)
             if (harmed.any { it.harm == Harm.GONE }) Text(stringResource(R.string.harmed_gone_note), color = quiet, style = MaterialTheme.typography.bodySmall)
             if (again.isNotEmpty()) {
                 Text(pluralStringResource(R.plurals.copy_again_note, again.size, again.size), color = quiet, style = MaterialTheme.typography.bodySmall)

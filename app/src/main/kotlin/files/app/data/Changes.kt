@@ -40,11 +40,16 @@ class Changes(private val file: File, private val scope: CoroutineScope) {
         scope.launch(line) { all = read() }
     }
 
-    private fun change(how: (List<Change>) -> List<Change>) = scope.launch(line) {
+    // isPrivate: if it can't be written, the old file must not stay either
+    private fun change(isPrivate: Boolean = false, how: (List<Change>) -> List<Change>) = scope.launch(line) {
         val new = how(all)
         if (new != all) {
             all = new
-            quietly { write(new) }
+            try {
+                write(new)
+            } catch (_: IOException) {
+                if (isPrivate) file.delete()
+            }
         }
     }
 
@@ -56,10 +61,10 @@ class Changes(private val file: File, private val scope: CoroutineScope) {
     }
 
     fun undone(ids: List<Long>) = change { all -> all.map { if (it.id in ids) it.copy(isUndone = true) else it } }
-    fun clear() = change { emptyList() }
+    fun clear() = change(isPrivate = true) { emptyList() }
 
     // Locked away: its name must not stay here, also not under the places and names it had before
-    suspend fun forget(where: Where) = change { all -> all.without(where) }.join()
+    suspend fun forget(where: Where) = change(isPrivate = true) { all -> all.without(where) }.join()
 
     private fun read(): List<Change> = try {
         val all = JSONArray(file.readText())

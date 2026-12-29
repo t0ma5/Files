@@ -42,7 +42,12 @@ class SpaceBook(private val file: File) {
     private fun change(how: (Map<String, Long>) -> Map<String, Long>) {
         val all = read()
         val new = all.map { Sizes(it.time, how(it.sizes)) }
-        if (new.zip(all).any { (a, b) -> a.sizes != b.sizes }) quietly { write(new) }
+        if (new.zip(all).any { (a, b) -> a.sizes != b.sizes }) try {
+            write(new)
+        } catch (_: IOException) {
+            // An old name must not stay
+            file.delete()
+        }
     }
 
     private fun read(): List<Sizes> = try {

@@ -70,7 +70,7 @@ fun LockedPage(shell: Shell) {
         shell.activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose { shell.activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
-    if (!locked.isOpen) Door(shell, shell::closePage) else Inside(shell)
+    if (!locked.isOpen) Door(shell, shell::closePage) else NotLearned { Inside(shell) }
 }
 
 // "Lock away in Files" in the share menu of another app. If the folder is closed, it asks for the password first.

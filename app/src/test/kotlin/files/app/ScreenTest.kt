@@ -535,6 +535,27 @@ class ToolScreenTest : Screens() {
         assertFalse(sees("Documents to Keep"))
     }
 
+    // A drive that is not there is no reason to say that all is well
+    @Test
+    fun reminderStaysWithoutTheDrive() = with(hands) {
+        main.with("Keep/letter.txt")
+        fun where(name: String) = files.app.data.Where("phone", File(main, name).path)
+        rule.runOnUiThread {
+            app.settings.saveBackup(files.app.data.BackupPair(where("Documents"), where("Keep"), System.currentTimeMillis() - 40 * 86_400_000L, true))
+            app.lookAgain()
+        }
+        tap("Documents to Keep")
+        waitForText("Back up", part = true)
+        val pair = app.settings.backups.single()
+        File(main, "Keep").run {
+            deleteRecursively()
+            writeText("not a folder")
+        }
+        rule.runOnUiThread { app.changed() }
+        waitForText("Try again")
+        assertEquals(pair, app.settings.backups.single())
+    }
+
     // The folder is gone, or this is another phone
     @Test
     fun wholeFolderComesBack() = with(hands) {

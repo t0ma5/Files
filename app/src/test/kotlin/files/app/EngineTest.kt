@@ -1078,6 +1078,58 @@ class EngineTest {
         assertEquals(1, checkUp(book).changed)
     }
 
+    // Changed by somebody, by chance a whole hour after the old date
+    @Test
+    fun oneFileIsNoSummer() = runBlocking {
+        val old = now / 1000 * 1000 - 5 * DAY
+        for (i in 1..3) card.with("$i.txt", "abc").setLastModified(old)
+        val book = HashMap<String, files.app.data.Sum>()
+        checkUp(book)
+        card.with("2.txt", "abX").setLastModified(old + 3600_000)
+        checkUp(book).let { assertEquals(listOf(2, 1, 0), listOf(it.good, it.changed, it.harmed.size)) }
+    }
+
+    // Pulled out before any file was found
+    @Test
+    fun aDriveThatLeavesEarlyIsNotDamaged() = runBlocking {
+        card.with("a/1.txt")
+        val book = HashMap<String, files.app.data.Sum>()
+        checkUp(book)
+        var isGone = false
+        class Drive : Place by phone {
+            override fun list(path: String) = if (isGone) throw IOException("gone") else phone.list(path).map { it.copy(place = this) }.also { isGone = true }
+        }
+        try {
+            checkUp(book, Drive())
+            fail("Went on")
+        } catch (e: Trouble) {
+            assertEquals(R.string.not_connected_note, e.text)
+        }
+        assertEquals(1, book.size)
+    }
+
+    @Test
+    fun settingsForgetWhatIsLockedAway() {
+        val settings = files.app.data.Settings(ApplicationProvider.getApplicationContext<Application>())
+        val folder = "/storage/emulated/0/Documents/Divorce"
+        settings.stars = setOf(folder, "$folder/Letters", folder + "s")
+        settings.startFolder = folder
+        settings.sorts = setOf("NEWEST|phone:$folder/Letters", "NEWEST|phone:/x")
+        settings.remember("$folder/Letters")
+        settings.remember("/x")
+        settings.open = files.app.data.textOf(files.app.data.OpenFolders(listOf(Where("phone", folder)), 0))
+        settings.keepPage("phone:$folder/court.pdf", 3)
+        settings.saveBackup(BackupPair(Where("phone", folder), Where("phone", "/b"), 0, true))
+        settings.saveBackup(BackupPair(Where("phone", "/a"), Where("phone", "/b"), 0, true))
+        settings.forget(folder)
+        assertEquals(setOf(folder + "s"), settings.stars)
+        assertEquals(listOf("", "/x", ""), listOf(settings.startFolder, settings.lastFolders, settings.open))
+        assertEquals(setOf("NEWEST|phone:/x"), settings.sorts)
+        assertEquals(0, settings.pageOf("phone:$folder/court.pdf"))
+        assertEquals(listOf("/a"), settings.backups.map { it.from.path })
+        assertFalse("Divorce/" in settings.export())
+    }
+
     // Pulled out in the middle: that is no damage
     @Test
     fun aDriveThatIsGoneIsNotDamaged() = runBlocking {
@@ -1262,6 +1314,11 @@ class EngineTest {
         assertEquals(listOf(listOf("a,b", "c")), files.app.data.rowsOf("sep=;\na,b;c"))
         assertEquals(listOf(listOf("a", "b")), files.app.data.rowsOf("a\tb"))
         for (none in listOf("", "one\ntwo", "a,\"b", ",".repeat(500))) assertEquals(none.take(9), null, files.app.data.rowsOf(none))
+        assertEquals(listOf(listOf(" x \"y\"", "z")), files.app.data.rowsOf(" x \"y\",  \"z\""))
+        // Would take minutes if each quote looked at the whole cell again
+        val start = System.nanoTime()
+        files.app.data.rowsOf(" ".repeat(250_000) + "x" + "\"".repeat(250_000) + ",b")
+        assertTrue((System.nanoTime() - start) / 1_000_000_000 < 5)
         assertEquals(500, files.app.data.rowsOf("a," + "x".repeat(9_000))!![0][1].length)
         assertEquals(2, files.app.ui.tableOf("a,b\n1,2")!!.size)
     }
@@ -1313,6 +1370,9 @@ class EngineTest {
         } catch (e: Trouble) {
             assertEquals(R.string.cant_show, e.text)
         }
+        // A table of nearly nothing, a million times
+        paper(file, "$start<w:tbl>" + "<w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr>".repeat(400_000) + "</w:tbl></w:document>")
+        assertFalse(files.app.data.wordsIn(file.inputStream()).isWhole)
         // Very long, and very deep
         paper(file, start + "<w:p><w:r><w:t>${"word ".repeat(20)}</w:t></w:r></w:p>".repeat(30_000) + "</w:document>")
         assertFalse(files.app.data.wordsIn(file.inputStream()).isWhole)

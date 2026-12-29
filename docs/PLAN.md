@@ -166,6 +166,10 @@ open folder may show the old size until it is opened again.
 - **Word files**: only the text, read with Android's own XML reader. Pages as they were made would need a library of 20 MB or more and would still look wrong.
 - **Offered and not chosen**: a recovery key for the locked folder, 7z files with a password, dragging files to other apps.
 
+**Seventh audit, 30 December 2026,** of this round and of the fixes after the sixth one. No way to lose or damage a file. Three medium problems, all fixed: opening a backup while its drive was not there silenced the reminder for a
+month, "Bring back" could ask to replace a file whose name differed only in capital letters, and the names of folders that were locked away stayed in the settings and so in an exported file. Twelve small ones are fixed too.
+Known and left: where another app gives no dates for its files, one that was changed without a new size is called damaged. Folders that are locked away also lose their star, sorting and backup pair.
+
 ## Steps
 
 Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.

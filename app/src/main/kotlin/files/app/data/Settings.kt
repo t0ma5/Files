@@ -47,6 +47,21 @@ class Settings(context: Context) {
         pages = LastPages(pages).without(file)
     }
 
+    // It was locked away: nothing about it stays, also not in the file that "Export settings" makes
+    fun forget(path: String) {
+        fun isIt(one: String) = one == path || one.startsWith("$path/")
+        fun isIt(one: Where) = one.place == PHONE && isIt(one.path)
+        stars = stars.filterNotTo(HashSet()) { isIt(it) }
+        if (isIt(startFolder)) startFolder = ""
+        lastFolders = lastFolders.lines().filterNot { isIt(it) }.joinToString("\n")
+        sorts = sorts.filterNotTo(HashSet()) { isIt(it.substringAfter('|').removePrefix("$PHONE:")) }
+        forgetPages("$PHONE:$path")
+        if (openIn(open)?.folders.orEmpty().any { isIt(it) }) open = ""
+        val pairs = backups
+        val left = pairs.filterNot { isIt(it.from) || isIt(it.to) }
+        if (left.size < pairs.size) backupText = textOf(left)
+    }
+
     // Folders and PDFs have a new name or place: what is remembered about them goes along
     fun follow(moves: List<Move>) {
         if (moves.isEmpty()) return

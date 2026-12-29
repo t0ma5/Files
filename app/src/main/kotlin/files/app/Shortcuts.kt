@@ -44,6 +44,15 @@ fun moveFolderIcons(app: FilesApp, moves: List<Move>) {
     if (changed.isNotEmpty()) manager.updateShortcuts(changed)
 }
 
+// It was locked away. Only the user can take an icon off the home screen, but its name goes.
+fun forgetFolderIcons(app: FilesApp, path: String) {
+    val manager = app.getSystemService(ShortcutManager::class.java) ?: return
+    val all = manager.pinnedShortcuts.filter { icon -> folderOf(icon).let { it == path || it?.startsWith("$path/") == true } }
+    if (all.isEmpty()) return
+    manager.updateShortcuts(all.map { folderIcon(app, it.id, app.main, app.getString(R.string.app_name)) })
+    manager.disableShortcuts(all.map { it.id })
+}
+
 fun offerShortcuts(app: FilesApp) {
     val manager = app.getSystemService(ShortcutManager::class.java) ?: return
     val all = listOf(

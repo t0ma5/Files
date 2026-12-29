@@ -194,6 +194,8 @@ class RealAppTest {
         File(drive).listFiles()?.forEach { if (it.name == "backup" || it.name == "note.txt") it.deleteRecursively() }
         assertEquals(shell("cat /proc/mounts").lines().filter { name in it }.joinToString("\n"), 4_294_967_295L, app.phone.largest("$drive/any"))
         assertEquals(Long.MAX_VALUE, app.phone.largest(folder.path))
+        fun names() = File(drive).list()!!.filter { !it.startsWith(".") }.toSet()
+        val before = names()
         // Only a name and a size, without anything in it
         val large = File(folder, "film.mkv").apply { java.io.RandomAccessFile(this, "rw").use { it.setLength(5_000_000_000L) } }
         val small = File(folder, "note.txt").apply { writeText("small") }
@@ -205,7 +207,8 @@ class RealAppTest {
         assertTrue((System.nanoTime() - start) / 1_000_000_000 < 20)
         assertEquals(R.string.too_large, (work.failed.single().why as files.app.data.Trouble).text)
         assertEquals("small", File(drive, "note.txt").readText())
-        assertEquals(setOf("note.txt"), File(drive).list()!!.filter { !it.startsWith(".") && it != "Android" && it != "LOST.DIR" }.toSet())
+        // Android made some folders there itself
+        assertEquals(before + "note.txt", names())
         // The bin works there too
         val thing = app.bin.put(app.phone.item("$drive/note.txt")!!)
         assertFalse(File(drive, "note.txt").exists())

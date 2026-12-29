@@ -1,5 +1,8 @@
 package files.app
 
+import files.app.data.Item
+import java.io.IOException
+import kotlinx.coroutines.withContext
 import files.app.data.Where
 import files.app.data.BackupPair
 import files.app.data.Changes
@@ -90,7 +93,24 @@ open class FilesApp : Application() {
         for (pair in settings.backups) {
             if (pair.book.isEmpty() || pair.to.place != phone.id || !path.startsWith(pair.to.path + "/")) continue
             val own = path.removePrefix(pair.to.path + "/")
-            quietly { bookOf(pair).run { write(read().filterKeys { it != own && !it.startsWith("$own/") }) } }
+            val book = File(books, pair.book)
+            val known = SumBook(book).read()
+            val left = known.filterKeys { it != own && !it.startsWith("$own/") }
+            if (left.size < known.size) try {
+                SumBook(book).write(left)
+            } catch (_: IOException) {
+                // Better to begin anew than to keep the name
+                book.delete()
+            }
+        }
+        fun isIt(item: Item?) = item != null && item.place === phone && (item.path == path || item.path.startsWith("$path/"))
+        withContext(Dispatchers.Main) {
+            checkups = checkups.mapValues { (_, one) -> Checkup(one.time, one.good, one.new, one.changed, one.harmed.filterNot { isIt(it.copy) || isIt(it.original) }) }
+            // If some of it couldn't be locked away, the folder is still there and stays what it was
+            if (!File(path).exists()) {
+                settings.forget(path)
+                quietly { forgetFolderIcons(this@FilesApp, path) }
+            }
         }
     }
 

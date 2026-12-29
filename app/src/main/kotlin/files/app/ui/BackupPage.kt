@@ -1,6 +1,7 @@
 // Folders and their backups: the list of them, and one of them with what is new and changed
 package files.app.ui
 
+import files.app.data.Difference
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -111,15 +112,20 @@ fun BackupPage(shell: Shell, from: Spot, to: Spot) {
     var count by remember { mutableIntStateOf(0) }
     var isLooking by remember { mutableStateOf(true) }
     var asks by remember { mutableStateOf<List<Different>?>(null) }
-    LaunchedEffect(from, to) {
+    var isApart by remember { mutableStateOf(false) }
+    var tries by remember { mutableIntStateOf(0) }
+    LaunchedEffect(from, to, tries) {
         snapshotFlow { app.edits }.collect {
             snapshotFlow { app.jobs.running.isEmpty() }.first { it }
             count = 0
             isLooking = true
             // These places give a copy the date of today, so a newer one of the same size is the same
             val found = withContext(Dispatchers.IO) { planOf(compare(from.place, from.path, to.place, to.path, trustsNewer = to.place is SafPlace) { count = it }) }
+            // One of the two folders itself can't be read. That says nothing about the backup, so nothing is remembered.
+            isApart = found.left.any { it.kind == Difference.UNREAD && it.folder.isEmpty() && (it.first == null || it.second == null) }
             plan = found
             isLooking = false
+            if (isApart) return@collect
             val now = System.currentTimeMillis()
             app.settings.backups.find { it.key == key }?.let {
                 if (found.isDone) app.settings.saveBackup(it.copy(last = now, ran = now)) else if (found.new.isEmpty() && found.changed.isEmpty()) app.settings.saveBackup(it.copy(ran = now))
@@ -151,6 +157,7 @@ fun BackupPage(shell: Shell, from: Spot, to: Spot) {
         if (harmed.isNotEmpty()) Notice(pluralStringResource(R.plurals.harmed, harmed.size, harmed.size), Action(stringResource(R.string.show)) { shell.show(Page.Harmed(from, to, key)) })
         when {
             now == null -> Waiting(stringResource(R.string.comparing, count))
+            isApart -> FailedPage(stringResource(R.string.not_connected_note), Action(stringResource(R.string.try_again)) { tries++ })
             now.isDone && !isLooking -> Empty(stringResource(R.string.all_backed_up))
             else -> {
                 Column(Modifier.page().padding(horizontal = SidePadding).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {

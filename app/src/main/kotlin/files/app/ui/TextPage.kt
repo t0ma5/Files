@@ -1,6 +1,8 @@
 // Reading and changing a text
 package files.app.ui
 
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import files.app.data.LockedPlace
@@ -183,18 +185,29 @@ fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteAr
     }
     if (item?.place is LockedPlace) {
         // A minute later the folder locks itself, and what is not saved would be gone
+        var saving by remember { mutableStateOf<Job?>(null) }
         LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
             if (isChanged && open != null && save != null) {
                 val now = text
-                shell.app.scope.launch {
-                    try {
+                // From here on, and not only when it is its turn
+                val busy = shell.app.locked.busy
+                busy.incrementAndGet()
+                saving = shell.app.scope.launch {
+                    // If it fails, the folder stays open for ten minutes, or until the user is back and sees why
+                    for (i in 1..20) try {
                         withContext(Dispatchers.IO) { save(bytesOf(now, open)) }
                         if (!isGone(shell.app, item)) saved = now
+                        break
                     } catch (e: IOException) {
-                        shell.app.tell(shell.wordsFor(e))
+                        if (i == 1) shell.app.tell(shell.wordsFor(e))
+                        delay(30_000)
                     }
-                }
+                }.also { it.invokeOnCompletion { busy.decrementAndGet() } }
             }
+        }
+        LifecycleEventEffect(Lifecycle.Event.ON_START) {
+            saving?.cancel()
+            saving = null
         }
     }
     val leave = { if (isChanged) asksToSave = true else onClose() }
