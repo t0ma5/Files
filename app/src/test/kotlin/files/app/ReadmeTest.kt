@@ -313,7 +313,7 @@ class ReadmeTest {
         )
         rule.runOnUiThread { app.lookAgain() }
         select("Summer.xlsx")
-        menu("Open as text")
+        menu("Open in Files")
         waitForText("219.20")
         picture("readme-excel")
         press("Back")

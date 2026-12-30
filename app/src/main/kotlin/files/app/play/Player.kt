@@ -1,7 +1,15 @@
-// Plays films and music of the locked folder, piece by piece out of the encrypted file. Nothing is written anywhere, and no other app gets it.
+// Plays films and music. Those of the locked folder piece by piece out of the encrypted file: nothing is written anywhere, and no other app gets it.
 // Android's own player reads the file in closed-off processes of the system.
 package files.app.play
 
+import android.os.ParcelFileDescriptor
+import files.app.closed.ClosedPlace
+import files.app.data.LockedPlace
+import files.app.data.PhonePlace
+import files.app.data.Place
+import files.app.data.SafPlace
+import java.io.Closeable
+import java.io.File
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -51,7 +59,7 @@ abstract class Player {
 
 // Tests have nothing that plays
 object Players {
-    var make: (FilesApp, Item, Boolean) -> Player = { app, item, isFilm -> LockedPlayer(app, item.path, isFilm) }
+    var make: (FilesApp, Item, Boolean) -> Player = { app, item, isFilm -> FilePlayer(app, item, isFilm) }
 }
 
 // Any part of a locked file, for the players of Android. After locking, every try to read fails.
@@ -71,9 +79,19 @@ class LockedSource(private val opened: Locked.Opened) : MediaDataSource() {
     override fun close() = opened.close()
 }
 
-private class LockedPlayer(private val app: FilesApp, private val id: String, isFilm: Boolean) : Player() {
+// null: only a copy of it could be played, and films are large
+private fun openToPlay(app: FilesApp, item: Item): ParcelFileDescriptor? = when (val place = item.place) {
+    is PhonePlace -> ParcelFileDescriptor.open(File(item.path), ParcelFileDescriptor.MODE_READ_ONLY)
+    is ClosedPlace -> place.open(item.path)
+    is SafPlace -> app.contentResolver.openFileDescriptor(place.uriOf(item.path), "r")
+    else -> null
+}
+
+fun canPlayFrom(place: Place) = place is PhonePlace || place is ClosedPlace || place is SafPlace
+
+private class FilePlayer(private val app: FilesApp, private val item: Item, isFilm: Boolean) : Player() {
     private val player = MediaPlayer()
-    private var source: LockedSource? = null
+    private var source: Closeable? = null
 
     @Volatile
     private var isClosed = false
@@ -103,7 +121,14 @@ private class LockedPlayer(private val app: FilesApp, private val id: String, is
             true
         }
         withContext(Dispatchers.IO) {
-            val opened = LockedSource(app.locked.openToRead(id))
+            val opened: Closeable = try {
+                if (item.place is LockedPlace) LockedSource(app.locked.openToRead(item.path)) else openToPlay(app, item) ?: throw Trouble(R.string.cant_play)
+            } catch (e: SecurityException) {
+                throw IOException(e)
+            } catch (e: IllegalArgumentException) {
+                // Other apps have many ways to fail
+                throw IOException(e)
+            }
             synchronized(player) {
                 // The page was left meanwhile
                 if (isClosed) {
@@ -112,9 +137,11 @@ private class LockedPlayer(private val app: FilesApp, private val id: String, is
                 }
                 source = opened
                 try {
-                    player.setDataSource(opened)
+                    if (opened is ParcelFileDescriptor) player.setDataSource(opened.fileDescriptor) else player.setDataSource(opened as LockedSource)
                     player.prepareAsync()
                 } catch (e: RuntimeException) {
+                    throw Trouble(R.string.cant_play, e)
+                } catch (e: IOException) {
                     throw Trouble(R.string.cant_play, e)
                 }
             }

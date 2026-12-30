@@ -1,6 +1,7 @@
-// Films and music of the locked folder. They stop when the app is left or the screen goes off, so the folder can lock itself after a minute.
+// Films and music of the locked folder, and others with "Open in Files". They stop when the app is left or the screen goes off, so the folder can lock itself after a minute.
 package files.app.ui
 
+import files.app.data.LockedPlace
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -155,7 +156,7 @@ private fun OneFilm(shell: Shell, items: List<Item>, number: Int, hasBars: Boole
         ) {
             when {
                 problem != null -> FailedPage(shell.wordsFor(problem), Action(stringResource(R.string.open_with)) { shell.openWith(item, choose = true) })
-                isFilm -> Film(player)
+                isFilm -> Film(player, item.place is LockedPlace)
                 else -> Text(splitName(item.name).first, Modifier.widthIn(max = 480.dp).padding(SidePadding), colors.onSurface, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
             }
         }
@@ -198,13 +199,13 @@ private fun OneFilm(shell: Shell, items: List<Item>, number: Int, hasBars: Boole
 }
 
 @Composable
-private fun Film(player: Player) = BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
+private fun Film(player: Player, isSecret: Boolean) = BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
     val film = player.size
     if (film == IntSize.Zero || film.width < 1 || film.height < 1) return@BoxWithConstraints
     val scale = minOf(constraints.maxWidth.toFloat() / film.width, constraints.maxHeight.toFloat() / film.height)
     with(LocalDensity.current) {
-        // isSecure: not in screenshots, as everything of the locked folder
-        AndroidExternalSurface(Modifier.size((film.width * scale).toDp(), (film.height * scale).toDp()), isSecure = true) {
+        // isSecure: not in screenshots
+        AndroidExternalSurface(Modifier.size((film.width * scale).toDp(), (film.height * scale).toDp()), isSecure = isSecret) {
             onSurface { surface, _, _ ->
                 player.showOn(surface)
                 surface.onDestroyed { player.showOn(null) }

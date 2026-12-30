@@ -86,6 +86,7 @@
     <string name="look_inside">Look inside</string>
     <string name="show_in_folder">Show in folder</string>
     <string name="open_as_text">Open as text</string>
+    <string name="open_in_files">Open in Files</string>
     <string name="details">Details</string>
 
     <string name="access_note">To show and sort your files, this app needs access to all files. Nothing leaves the phone: the app can’t go online.</string>

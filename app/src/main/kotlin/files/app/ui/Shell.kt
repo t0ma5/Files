@@ -1,6 +1,7 @@
 // What the pages have in common: which folder is open, what is chosen, and what can be done with it
 package files.app.ui
 
+import files.app.play.canPlayFrom
 import files.app.data.SumsMade
 import files.app.data.isSumFile
 import files.app.data.makeSums
@@ -1090,6 +1091,23 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         canDraw(item.name) -> beside.filter { canDraw(it.name) }.let { all -> show(Page.Pictures(all, all.indexOf(item).coerceAtLeast(0))) }
         kindOf(item.name) == Kind.VIDEO || kindOf(item.name) == Kind.MUSIC -> beside.filter { kindOf(it.name) == kindOf(item.name) }.let { all -> show(Page.Play(all, all.indexOf(item).coerceAtLeast(0))) }
         else -> openWith(item)
+    }
+
+    // What normally opens in another app, but can be seen here too
+    fun canOpenHere(item: Item) = !item.isFolder && item.place !is ArchivePlace &&
+        (canDraw(item.name) || hasWords(item.name) || (kindOf(item.name) == Kind.VIDEO || kindOf(item.name) == Kind.MUSIC) && canPlayFrom(item.place))
+
+    // beside: what is shown around it, to go on to
+    fun openHere(item: Item, beside: List<Item>) {
+        fun among(alike: (Item) -> Boolean, page: (List<Item>, Int) -> Page) {
+            val all = beside.filter { !it.isFolder && alike(it) }.ifEmpty { listOf(item) }
+            show(page(all, all.indexOfFirst { it.key == item.key }.coerceAtLeast(0)))
+        }
+        when {
+            hasWords(item.name) -> show(Page.Words(item))
+            canDraw(item.name) -> among({ canDraw(it.name) }, Page::Pictures)
+            else -> among({ kindOf(it.name) == kindOf(item.name) && canPlayFrom(it.place) }, Page::Play)
+        }
     }
 
     fun openAsText(item: Item) = showInside(item, if (hasWords(item.name)) Page.Words(item) else Page.Text(item))

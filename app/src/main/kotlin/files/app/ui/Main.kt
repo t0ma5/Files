@@ -1,6 +1,7 @@
 // Which page is shown, and the first one with its lists
 package files.app.ui
 
+import files.app.data.hasWords
 import files.app.data.folderForSums
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
@@ -537,7 +538,8 @@ private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, tabs:
                 } else null,
                 if (chosen.isEmpty() || inArchive && (zip == null || one == null)) null else Choice(R.string.rename) { if (one != null) shell.ask = Ask.Rename(one) else shell.show(Page.NewNamesOf(chosen)) },
                 if (one != null && !one.isFolder && !inArchive) Choice(R.string.open_with) { shell.openWith(one, choose = true) } else null,
-                if (one != null && !one.isFolder && !isText(one.name)) Choice(R.string.open_as_text) { shell.openAsText(one) } else null,
+                if (one != null && shell.canOpenHere(one)) Choice(R.string.open_in_files) { shell.openHere(one, shown) } else null,
+                if (one != null && !one.isFolder && !isText(one.name) && !(shell.canOpenHere(one) && hasWords(one.name))) Choice(R.string.open_as_text) { shell.openAsText(one) } else null,
                 if (chosen.isNotEmpty() && !inArchive && chosen.all { !it.isFolder && kindOf(it.name) == Kind.PICTURE }) Choice(R.string.share_without_location) { shell.share(chosen, withoutLocation = true) } else null,
                 if (chosen.isNotEmpty() && !inArchive && chosen.all { !it.isFolder && isArchive(it.name) }) Choice(R.string.extract) {
                     onClear()

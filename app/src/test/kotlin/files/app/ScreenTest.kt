@@ -1141,7 +1141,7 @@ class ToolScreenTest : Screens() {
         menu("Formatted")
         press("Back")
         select("trip.docx")
-        menu("Open as text")
+        menu("Open in Files")
         waitForText("Our trip")
         waitForText("Harbor\nIsland")
         assertTrue(sees("We leave on Friday    early & dry"))
@@ -1151,7 +1151,7 @@ class ToolScreenTest : Screens() {
         ZipTools.make(File(main, "Documents/costs.xlsx"), *COSTS)
         rule.runOnUiThread { app.lookAgain() }
         select("costs.xlsx")
-        menu("Open as text")
+        menu("Open in Files")
         waitForText("14 Jul 2026")
         assertTrue(sees("Only the values. An office app shows it as it was made."))
         picture("sheets")
@@ -1268,6 +1268,48 @@ class ToolScreenTest : Screens() {
         back()
         tap("broken.pdf")
         waitForText("This file can’t be shown. It may be broken.")
+    }
+
+    @Test
+    fun openInFiles() = with(hands) {
+        for ((name, color) in listOf("a.png" to 0xFF336699, "b.png" to 0xFF996633)) paint(File(main, "Mixed/$name"), 400, 300, color.toInt())
+        for (name in listOf("film.mp4", "one.mp3", "two.mp3", "plan.zip")) main.with("Mixed/$name")
+        paper(File(main, "Mixed/letter.docx"), LETTER)
+        TestPlayer.closed.clear()
+        rule.runOnUiThread { app.lookAgain() }
+        tap("Mixed")
+        select("b.png")
+        press("Menu")
+        waitForText("Open in Files")
+        picture("open-in-files-menu")
+        tap("Open in Files")
+        waitForLabel("b.png")
+        // The other one of the folder is beside it
+        waitForText("2 of 2")
+        back()
+        press("Cancel")
+        select("one.mp3")
+        menu("Open in Files")
+        waitForLabel("Pause")
+        waitForText("1 of 2")
+        back()
+        assertEquals(listOf("one.mp3"), TestPlayer.closed)
+        press("Cancel")
+        select("film.mp4")
+        menu("Open in Files")
+        waitForLabel("Pause")
+        back()
+        press("Cancel")
+        select("letter.docx")
+        menu("Open in Files")
+        waitForText("Our trip")
+        back()
+        press("Cancel")
+        // Opens here anyway
+        select("plan.zip")
+        press("Menu")
+        waitForText("Open with")
+        assertFalse(sees("Open in Files"))
     }
 
     @Test

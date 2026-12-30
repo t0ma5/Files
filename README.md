@@ -22,7 +22,7 @@ It has been in use on a real phone since its first release. Programs test every 
 - **Archives**: ZIP, 7z, tar, RAR and others open like folders. Take out all or some, or several archives at once, each into a folder of its own. Make ZIP, also with a password, 7z and tar.gz. **Change ZIP files**: add, delete and rename in them, with undo. See below.
 - **Text**: read, search and change texts. Letters, line ends and everything you didn't touch stay as they were.
 - **Markdown** as it is meant to look, with headings, lists and tables. "Formatted" in the menu turns it off, to change the text.
-- **CSV files as a table**, and **the text of Word and LibreOffice files** (DOCX, DOCM, ODT): headings, lists and tables, without the look of the page. **Excel files** (XLSX, XLSM) show their sheets as tables, only the values. If you have no office app, a tap opens them like this, otherwise "Open as text" in the menu.
+- **CSV files as a table**, and **the text of Word and LibreOffice files** (DOCX, DOCM, ODT): headings, lists and tables, without the look of the page. **Excel files** (XLSX, XLSM) show their sheets as tables, only the values. If you have no office app, a tap opens them like this, otherwise "Open in Files" in the menu.
 - **PDF**: read, zoom, search, go to a page, and copy the text of a page. It opens where you stopped. Also for PDFs from other apps, in archives and in the locked folder. See below.
 - **Print** PDFs and texts, through Android's own print page. That page can also save a text as a PDF.
 - **Pictures** in archives and in the locked folder: swipe and zoom. All others open in your app for photos.
