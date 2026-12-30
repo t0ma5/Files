@@ -6,10 +6,10 @@ its look from Gallery and NoteSync. English only, dark by default. No internet p
 A step is done when its tests are green. Steps 2, 7 and 8 are only done when they were tried on a real phone too: they can lose files. Nothing is
 built, locally or on GitHub, before the owner says so.
 
-**28 December 2026:** the code of all steps is written and tested by programs on GitHub. Nothing was tried on a phone yet, only on a
-virtual one with Android 16. The first test version is a release on GitHub. SD cards and USB drives are tried in January 2027.
+**30 December 2026:** the code of all steps is written and tested by programs on GitHub. The owner uses the app on a real phone since the first
+release, so releases are normal ones from now on, no longer marked as test versions.
 
-**Still to do:** the three tests on a real phone from the steps below. Until then every release is marked as a test version.
+**Still to do:** go through the list under "Only a real phone can show", for what nobody has reported on yet: SD cards, USB drives, Shizuku and root.
 
 ## Decided by the owner, 28 December 2026
 
@@ -177,6 +177,20 @@ Known and left: where another app gives no dates for its files, one that was cha
   wrong file. Only where a list says more, such as the folder a file is in, that is below the name.
 - **Folders in two columns**, a setting, off by default. Only names. One column while selecting, but not before the finger goes up, and what was chosen stays on the screen.
 
+## Sixth round, 30 December 2026
+
+- **The damage check goes on** where it was stopped. Android ends long work after six hours a day, so a large drive could never be checked to the end. Each checksum remembers which check read it last. Only good files count as read:
+  what was damaged is read again, or nobody would hear of it. After 30 days a stopped check begins anew.
+- **Text of a PDF page**, to select and copy. From the same process without rights as the picture, at most 200,000 letters.
+- **Excel files as tables**: only values, with our own small reader, no library. Apache POI would be larger than the whole app. Number formats are read as far as needed for dates, percent and decimals.
+- **Printing** of PDFs and texts through Android's print page. Not from the locked folder, as the print system keeps a readable copy.
+- **Encrypted backup**, the largest part. `SealedPlace` lies between the app and the real folder, so comparing, copying, checking and bringing back stay the same code, with the same tests.
+  - One key for each backup, in age's format. It lies on the drive twice, locked with the password, and open in the private folder of the app. So the monthly backup needs no password, and a lost phone loses nothing.
+  - **Names stay readable.** Hiding them needs a list of names, and losing that list would lose the backup. A backup should be as simple as it can be: any computer with age opens it, file by file.
+  - Before anything is written, the app looks whether its key is on the drive. A missing or damaged key file is written again. The key of another backup is never written over, then the app asks for the password.
+  - Only in an empty folder, so nobody believes that old open files in it are encrypted.
+  - Not built: encrypting an existing backup. A new one in another folder does the same and has no moment where something is half done.
+
 ## Steps
 
 Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.
@@ -192,9 +206,9 @@ Moving and deleting come early, because a mistake there is the worst this app ca
 6. **Tools**: two folders at once, many names at once, used space, large files, duplicates.
 7. **Secrets**: age encryption, then the locked folder. **Second test on a real phone.**
 8. **Closed folders**: `Android/data` and `Android/obb` with Shizuku, then root. **Third test on a real phone.**
-9. **Release**: icon, README with pictures, first release for others, as a test version.
+9. **Release**: icon, README with pictures, first release for others.
 
-After step 3 it can replace the file manager for daily use. A test version for the owner makes sense there already, not only after step 9.
+After step 3 it can replace the file manager for daily use.
 
 The settings page grows: each setting comes with the step it belongs to.
 
@@ -347,7 +361,7 @@ there (issues 45 and 157).
 - Archives made by other programs, with bad names, wrong sizes and passwords. `.age` files made by Sage.
 - On a virtual phone (Android 16, memory pages of 16 kB, x86_64) on GitHub: 7z, ZIP, tar.gz, tar.xz, tar.bz2 and both kinds of RAR, passwords, broken and encrypted
   archives, starting the app with access to all files, its service for long work, and the ciphers of the locked folder. About five minutes. The RAR files come from the tests of
-  libarchive. Only the test version is made for x86_64, the release has only arm64.
+  libarchive. Only the version for these tests is made for x86_64, the release has only arm64.
 - The release version, which is made smaller, is used by a script on the same virtual phone (`.github/use.py`): folders, a text, archives, the locked folder also after a
   restart, used space, duplicates, clean up, a backup, locking away from another app, an app in two parts, a PDF, Markdown, a locked PDF and picture, folders that stay open, Shizuku and root without either. It found that Android's own hidden files were called duplicates.
 - Robolectric for the pages. Screenshots in dark and light, at normal and largest font, 360 dp wide.
@@ -365,8 +379,9 @@ there (issues 45 and 157).
 2. Move a folder with folders in it to another place and back. Dates are the same, nothing empty is left.
 3. Delete a folder, undo. Delete it again, restore it from the bin.
 4. Replace a file, undo.
-5. Check a backup on a drive for damage, pull the drive out during a second check, bring a deleted folder back from it.
-6. Lock a video, play it, remove the app, install it again, open it with the password.
+5. Check a backup on a drive for damage, pull the drive out during a second check, go on with it, bring a deleted folder back from it.
+6. The same with an encrypted backup. Open one of its files on a computer with age.
+7. Lock a video, play it, remove the app, install it again, open it with the password.
 
 ## Most wanted features
 

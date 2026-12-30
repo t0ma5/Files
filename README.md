@@ -4,7 +4,7 @@ Minimalist file manager for Android 11+ on phones with arm64. No internet permis
 
 **[Download the newest version](https://github.com/t0ma5/Files/releases)**: the file that ends in `.apk`. Android asks once whether your browser may install apps.
 
-It is a test version. Programs tested it, also the finished app on a virtual phone with Android 16, but nobody has used it on a real phone yet. Until then, try it with copies of your files.
+It has been in use on a real phone since its first release. Programs test every version, also the finished app on a virtual phone with Android 16. Mistakes are still possible, so keep a second copy of what matters to you.
 
 | Folders | Selecting | Recent |
 |---|---|---|
@@ -19,6 +19,8 @@ It is a test version. Programs tested it, also the finished app on a virtual pho
 | ![The first page of a PDF, with the number of pages](docs/pictures/pdf.png) | ![A recipe with headings, a list and a table](docs/pictures/markdown.png) | ![Three photos with their new names, by the time they were taken](docs/pictures/names.png) |
 | **Last changes** | **Backup reminder** | **CSV as a table** |
 | ![What was moved, renamed and deleted, by day](docs/pictures/changes.png) | ![A line above the folders: last backup 40 days ago](docs/pictures/reminder.png) | ![Costs of a trip in rows and columns](docs/pictures/table.png) |
+| **Encrypted backup** | **Folders in two columns** | **Excel as a table** |
+| ![A box that asks for the password of a new backup](docs/pictures/encrypted.png) | ![Folders side by side, the files below them in one column](docs/pictures/columns.png) | ![Two sheets with their values](docs/pictures/excel.png) |
 
 <sub>Screens of the real app. The page of the PDF is drawn by the test. The files are made up.</sub>
 
@@ -32,13 +34,14 @@ It is a test version. Programs tested it, also the finished app on a virtual pho
 - **Archives**: ZIP, 7z, tar, RAR and others open like folders. Take out all or some, or several archives at once, each into a folder of its own. Make ZIP, also with a password, 7z and tar.gz.
 - **Text**: read, search and change texts. Letters, line ends and everything you didn't touch stay as they were.
 - **Markdown** as it is meant to look, with headings, lists and tables. "Formatted" in the menu turns it off, to change the text.
-- **CSV files as a table**, and **the text of Word and LibreOffice files** (DOCX, DOCM, ODT): headings, lists and tables, without the look of the page. If you have no office app, a tap opens them like this, otherwise "Open as text" in the menu.
-- **PDF**: read, zoom, search, go to a page. It opens where you stopped. Also for PDFs from other apps, in archives and in the locked folder. See below.
+- **CSV files as a table**, and **the text of Word and LibreOffice files** (DOCX, DOCM, ODT): headings, lists and tables, without the look of the page. **Excel files** (XLSX, XLSM) show their sheets as tables, only the values. If you have no office app, a tap opens them like this, otherwise "Open as text" in the menu.
+- **PDF**: read, zoom, search, go to a page, and copy the text of a page. It opens where you stopped. Also for PDFs from other apps, in archives and in the locked folder. See below.
+- **Print** PDFs and texts, through Android's own print page. That page can also save a text as a PDF.
 - **Pictures** in archives and in the locked folder: swipe and zoom. All others open in your app for photos.
 - **Films and music** of the locked folder play inside Files. All others open in the app you have for them.
 - **Two folders** at once, and "Copy to the other". Upright as two tabs, on its side next to each other.
 - **Compare folders**: what is only in one of the two, and what is different, for example between a folder and its backup. Copy what is missing with one press. Open two folders, then "Compare folders" in the menu.
-- **Backup** of a folder to another folder, an SD card or a USB drive. New and changed files are copied, nothing is ever deleted there. The pairs are remembered, so the next time is one press. **Check for damage** finds files that went bad on the drive, and **Bring back** copies what is missing to the phone. See below.
+- **Backup** of a folder to another folder, an SD card or a USB drive. New and changed files are copied, nothing is ever deleted there. The pairs are remembered, so the next time is one press. **Check for damage** finds files that went bad on the drive, and **Bring back** copies what is missing to the phone. A backup can be **encrypted**, so nobody can open the files if the drive is lost. See below.
 - **Rename** changes only the name, so the extension (".mp4") can't be lost by mistake. "Extension" below the field shows all of it.
 - **Last changes**: what you moved, copied, renamed and deleted here, and where it went. In the menu of the first page. Only names are written down, and only on the phone. You can clear the list or turn it off.
 - **Many names at once**: with numbers, find and replace, or by content: photos and videos get the time they were taken, songs the artist and title. You see the new names before.
@@ -90,10 +93,36 @@ It is a test version. Programs tested it, also the finished app on a virtual pho
 - If a file is newer in the backup than in the original, it is left alone, unless you say otherwise.
 - **Check after copying** reads every copy again and compares it with the original, after everything is copied. A wrong copy is removed and listed, with "Try again", and the version that was there before comes back. Android may answer from its memory instead of the drive, mostly with small backups. To be sure, take the drive out, put it in again, and use "Compare folders" on a few files. The switch is also in the settings, for normal copying.
 - It never runs by itself. When a backup is 30 days old, a line on the first page says so. No notification, and the settings can turn it off.
-- **Check for damage**, in the menu of a backup, reads all of it and remembers a checksum of each file. The first time it only remembers. From the second time on it finds files that nobody changed but that are different now, files that can't be read, and files that are missing. If the original is still good, "Copy again" repairs them. It takes as long as reading the whole drive. A file that you change yourself with another app counts as changed, not as damaged, as long as its date or size changes too.
+- **Check for damage**, in the menu of a backup, reads all of it and remembers a checksum of each file. The first time it only remembers. From the second time on it finds files that nobody changed but that are different now, files that can't be read, and files that are missing. If the original is still good, "Copy again" repairs them. It takes as long as reading the whole drive. If it is stopped, by you, by Android after six hours, or because the drive was pulled out, the next check goes on from there. After a month it begins anew. A file that you change yourself with another app counts as changed, not as damaged, as long as its date or size changes too.
 - **Bring back** copies what is only in the backup to the phone, all or what you choose. Nothing on the phone is replaced. It can't know what you deleted on purpose, so look at the list. On a new phone: "Backup", then "Bring back", and choose the two folders.
 - A copy to a USB drive that was cut off, for example because the drive was pulled out, can look newer than the original. It is then listed under "newer there". Let the app replace it.
 - The locked folder can be backed up too. It stays encrypted.
+
+### Encrypted backups
+
+When you make a new backup, choose "Encrypted" and a password. It needs an empty folder. After that it works like any other backup.
+
+- **If you lose the phone and the password, the backup is lost.** Nobody can bring it back. Write the password down, somewhere else than on the phone.
+- **The names of files and folders can still be read**, also how large the files are and how many there are. What is in them can't.
+- The phone keeps the key, in the private folder of the app, so only a new phone asks for the password. "New password" in the menu of the backup gives it another one, also if you forgot the old one. Copies of the drive from before still open with the old password. If somebody else could know the old one, make a new backup instead.
+- The key also lies in the backup, locked with your password, in two files: `files-backup-key.age` and `files-backup-key-copy.age`. Don't delete them. If one is damaged, the app writes it again. It never writes over the key of another backup.
+- Files that you put there yourself are not a part of the backup, and the app doesn't show them.
+- On a new phone: "Backup", then "Bring back", and choose the folder. It asks for the password.
+
+You can open it without this app. On a computer with [age](https://github.com/FiloSottile/age), in the folder of the backup:
+
+```
+age -d -o key.txt files-backup-key.age
+age -d -i key.txt -o map.pdf Travel/map.pdf.age
+```
+
+The first line asks for your password. All files at once, on Linux, on a Mac, or in Git Bash on Windows. The open files are written beside the encrypted ones, so do it in a copy:
+
+```
+find . -name "*.age" ! -name "files-backup-key*" -exec sh -c 'age -d -i key.txt -o "${1%.age}" "$1"' _ {} \;
+```
+
+Delete `key.txt` afterwards, as it opens everything.
 
 ## PDFs and pictures from strangers
 
@@ -102,7 +131,9 @@ A PDF or a picture can be made to attack the program that reads it, and a file m
 - Photos in HEIC are read by Android's own closed-off programs instead, as they can't be reached from there.
 - The small pictures of photos and videos in the lists are still made by Android inside the app. Those of PDFs, and all in the locked folder, are not.
 - Films and music of the locked folder are read by Android's own closed-off programs, as in every app that plays something.
-- PDFs: only for reading. No copying of text, no forms, no links. The search needs Android 15, or Android 12 to 14 with the updates of Google Play. Elsewhere the search icon is not there. Scanned pages are pictures and have no text to find. One with a password opens with another app.
+- PDFs: only for reading. No forms, no links. The search and "Text of this page" need Android 15, or Android 12 to 14 with the updates of Google Play. Elsewhere they are not there. Scanned pages are pictures and have no text. One with a password opens with another app.
+- Printing: Android's print page gets a copy of the file. What you print goes to the printer or its app, so nothing out of the locked folder can be printed.
+- Excel files: numbers and dates look as in Excel in most cases, not always. Formulas show the value they had when the file was saved. Hidden sheets are left out.
 - Moving pictures (GIF, WebP) stand still.
 - Markdown: pictures in it are not loaded, and HTML is shown as text. Links open in your browser, only when you press them.
 

@@ -845,6 +845,7 @@ class ToolScreenTest : Screens() {
         assertTrue(sees("We leave on Friday    early & dry"))
         picture("words")
         press("Back")
+        press("Cancel")
         ZipTools.make(File(main, "Documents/costs.xlsx"), *COSTS)
         rule.runOnUiThread { app.lookAgain() }
         select("costs.xlsx")

@@ -224,7 +224,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Check the text
         run: |
-          # Test versions count too. Empty before the first release.
+          # Empty before the first release
           last=$(gh release list --exclude-drafts --limit 1 --json tagName -q '.[].tagName')
           if [ -n "$last" ]; then
             git fetch -q --depth=1 origin "refs/tags/$last:refs/tags/$last"
@@ -245,8 +245,8 @@ jobs:
           grep -q "SHA-256 digest: ec4bf8316be22ed88d2308fa4707e6744dc35456131c05f72500571394f2573f" signature.txt
       - name: Publish
         env:
-          # From another branch than main only a draft. A test version until it was tried on a phone, then --latest
-          KIND: ${{ github.ref == 'refs/heads/main' && '--prerelease' || '--draft' }}
+          # From another branch than main only a draft
+          KIND: ${{ github.ref == 'refs/heads/main' && '--latest' || '--draft' }}
         run: |
           version="0.1.$GITHUB_RUN_NUMBER"
           sed "s/VERSION/$version/g" docs/RELEASE.md > text.md

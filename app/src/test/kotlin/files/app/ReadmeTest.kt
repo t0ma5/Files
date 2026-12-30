@@ -257,6 +257,27 @@ class ReadmeTest {
         tap("Costs of the trip.csv")
         waitForText("156,00")
         picture("readme-table")
+        press("Back")
+        fun row(vararg cells: String) = "<row>" + cells.joinToString("") { if (it.toDoubleOrNull() != null) "<c s=\"${if (it.toDouble() > 40_000) 1 else 0}\"><v>$it</v></c>" else "<c t=\"str\"><v>$it</v></c>" } + "</row>"
+        fun sheet(vararg rows: String) = "<worksheet><sheetData>" + rows.joinToString("") + "</sheetData></worksheet>"
+        ZipTools.make(
+            File(app.main, "Documents/Summer.xlsx"),
+            "xl/workbook.xml" to "<workbook xmlns:r=\"x\"><sheets><sheet name=\"Costs\" r:id=\"a\"/><sheet name=\"Ferries\" r:id=\"b\"/></sheets></workbook>",
+            "xl/_rels/workbook.xml.rels" to "<Relationships><Relationship Id=\"a\" Target=\"worksheets/sheet1.xml\"/><Relationship Id=\"b\" Target=\"worksheets/sheet2.xml\"/></Relationships>",
+            "xl/styles.xml" to "<styleSheet><cellXfs><xf numFmtId=\"2\"/><xf numFmtId=\"14\"/></cellXfs></styleSheet>",
+            "xl/worksheets/sheet1.xml" to sheet(row("What", "Day", "Euro"), row("Ferry", "46217", "48"), row("Cabin", "46217", "156"), row("Rye bread", "46218", "3.2"), row("Firewood", "46218", "12"), row("Sum", "", "219.2")),
+            "xl/worksheets/sheet2.xml" to sheet(row("From", "To", "Leaves"), row("Harbor", "Island", "09:15"), row("Island", "Harbor", "17:40")),
+        )
+        rule.runOnUiThread { app.lookAgain() }
+        select("Summer.xlsx")
+        menu("Open as text")
+        waitForText("219.20")
+        picture("readme-excel")
+        press("Back")
+        press("Back")
+        rule.runOnUiThread { app.settings.twoColumns = true }
+        rule.waitForIdle()
+        picture("readme-columns")
     }
 
     @Test

@@ -1266,7 +1266,8 @@ class EngineTest {
         assertEquals(changes.all, again.all)
         assertEquals("310" to true, again.all[0].let { it.things[0].name to it.isUndone })
         again.forget(Where("phone", "/b/310"))
-        assertFalse("310" in file.readText())
+        // JSON writes "/" as "\\/". The number alone can also be in a time.
+        assertFalse("b\\\\/310" in file.readText() || "b/310" in file.readText())
         file.writeText("broken")
         files.app.data.Changes(file, scope).let {
             it.undone(emptyList()).join()
@@ -1606,7 +1607,7 @@ class EngineTest {
         val old = someFiles()
         for (under in listOf(phone, Simple())) {
             val place = seals.make(under, card.path, "correct horse")
-            assertEquals(3, planOf(compare(phone, inside.path, place, card.path)).new.size)
+            assertEquals(2, planOf(compare(phone, inside.path, place, card.path)).new.size)
             assertEquals(emptyList<Item>(), place.list(card.path))
             backUp(place)
             assertTrue(isBackedUp(place))
@@ -1756,7 +1757,7 @@ class EngineTest {
         val back = temporary.newFolder()
         val work = Transfer(bin, false, never).apply { run(place.list(File(card, "Trip").path), phone, back.path) }
         assertEquals(setOf("700001.bin", "131072.bin"), work.failed.map { it.item.name }.toSet())
-        assertEquals(4, back.listFiles()!!.size)
+        assertEquals(5, back.listFiles()!!.size)
     }
 
     // A check that Android stops after six hours

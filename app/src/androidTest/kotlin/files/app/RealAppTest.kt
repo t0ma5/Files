@@ -268,9 +268,10 @@ class RealAppTest {
                 val file = File(folder, "printed.pdf")
                 file.outputStream().use { printed.write({ true }, { false }, it) }
                 assertEquals(printed.count, drawer.openPdf(open(file)))
-                // Each line once, none is cut in two or lost between two pages
+                // Each line once, none is cut in two or lost between two pages. Narrow spaces get lost on the way back from the PDF.
+                fun bare(line: String) = line.replace(" ", "")
                 val lines = (0 until printed.count).flatMap { drawer.text(it).lines() }.map { it.trim() }.filter { it.isNotEmpty() }
-                assertEquals(text.lines(), lines)
+                assertEquals(text.lines().map(::bare), lines.map(::bare))
             }
         } finally {
             drawer.close()
