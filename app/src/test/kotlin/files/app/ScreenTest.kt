@@ -1,5 +1,6 @@
 package files.app
 
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.assertIsOff
@@ -425,12 +426,12 @@ class ScreenTest : Screens() {
     @Test
     fun whatComesLaterIsNotHiddenAbove() = with(hands) {
         for (i in 10..30) File(main, "Album $i").mkdirs()
-        main.with("Documents/deep/one.txt")
         rule.runOnUiThread { app.lookAgain() }
         waitForText("Album 15")
-        rule.runOnUiThread { app.settings.stars = setOf(File(main, "Documents/deep").path) }
-        waitForText("deep")
-        rule.onNode(hasText("deep")).assertIsDisplayed()
+        rule.runOnUiThread { app.settings.system = true }
+        waitForText("System")
+        rule.onNode(hasText("System")).assertIsDisplayed()
+        rule.runOnUiThread { app.settings.system = false }
         Unit
     }
 
@@ -1336,15 +1337,16 @@ class ToolScreenTest : Screens() {
         waitForText("12.txt")
         fun row(name: String) = rule.onNode(hasText(name) and hasClickAction())
         val before = row("12.txt").fetchSemanticsNode().boundsInRoot.top
-        val list = rule.onNode(androidx.compose.ui.test.hasScrollToIndexAction())
-        val start = row("12.txt").fetchSemanticsNode().boundsInRoot.center - list.fetchSemanticsNode().boundsInRoot.topLeft
-        list.performTouchInput {
+        val start = row("12.txt").fetchSemanticsNode().boundsInRoot.center
+        // Of the screen, not of the list: a list that jumps would be noticed
+        val screen = rule.onRoot()
+        screen.performTouchInput {
             down(start)
             advanceEventTime(1_000)
             moveBy(androidx.compose.ui.geometry.Offset(3f, 3f))
         }
         waitForLabel("1 selected")
-        list.performTouchInput {
+        screen.performTouchInput {
             moveBy(androidx.compose.ui.geometry.Offset(0f, 8.dp.toPx()))
             moveBy(androidx.compose.ui.geometry.Offset(0f, 8.dp.toPx()))
         }
@@ -1353,9 +1355,9 @@ class ToolScreenTest : Screens() {
         assertEquals(before, row("12.txt").fetchSemanticsNode().boundsInRoot.top, 1f)
         picture("one-chosen")
         // Now it is meant
-        list.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, 90.dp.toPx())) }
+        screen.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, 90.dp.toPx())) }
         waitForLabel("3 selected")
-        list.performTouchInput { up() }
+        screen.performTouchInput { up() }
         rule.waitForIdle()
         waitForLabel("3 selected")
     }
@@ -1553,7 +1555,7 @@ class ToolScreenTest : Screens() {
             app.settings.keepPage("phone:$old/a.pdf", 4)
         }
         waitForText("Download")
-        rule.onAllNodes(hasText("Documents") and hasClickAction())[1].performTouchInput { longClick() }
+        rule.onNode(hasText("Documents") and hasClickAction()).performTouchInput { longClick() }
         menu("Rename")
         type("Name", "Papers", 0)
         tap("Rename")
