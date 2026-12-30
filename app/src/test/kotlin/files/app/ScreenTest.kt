@@ -605,7 +605,7 @@ class ToolScreenTest : Screens() {
         main.with("Documents/deep/letters/x.txt")
         rule.runOnUiThread { app.lookAgain() }
         press("Search")
-        type("Search", "letters")
+        type("Search", "lette")
         select("letters")
         menu("Open in new tab")
         // The folder, not what was searched for
