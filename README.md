@@ -2,9 +2,9 @@
 
 Minimalist file manager for Android 11+ on phones with arm64. No internet permission, no Google Play services, no ads, no tracking.
 
-![Three phones: the folders of the phone, new files by day, and a search that found words inside texts](docs/pictures/files.png)
+![Three phones: the folders of the phone, three open folders as tabs, and new files by day](docs/pictures/files.png)
 
-![Three phones: a backup with what is new and changed, the locked folder, and an Excel file with its values](docs/pictures/more.png)
+![Three phones: a search that found words inside texts, a backup with what is new and changed, and the locked folder](docs/pictures/more.png)
 
 <sub>Real screens of the app. The files are made up.</sub>
 

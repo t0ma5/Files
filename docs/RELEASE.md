@@ -5,6 +5,7 @@
 3. **ZIP files with a password** can be changed too. Only adding needs the password, and what you add is locked with it.
 4. **Copy into a ZIP**: open it in one tab, select files in another, then "Copy to the other".
 5. **A folder that gets a new name** stays open in its tab.
-6. **The icon** sits better in the middle.
+6. **Open folders are remembered better**: a folder on an SD card or drive is no longer forgotten when the card is not ready at the start, and folders in `Android/data` stay open too. To see your tabs again after you closed the app yourself, turn on "Open where I left off" in the settings.
+7. **The icon** sits better in the middle.
 
 For Android 11 and up, phones with arm64. Installs over the version before.

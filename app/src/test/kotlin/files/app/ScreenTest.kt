@@ -1225,6 +1225,32 @@ class ToolScreenTest : Screens() {
         assertFalse(sees("Download"))
     }
 
+    // The app starts before the card is ready
+    @Test
+    fun folderOnACardIsNotForgotten() = with(hands) {
+        val held = app
+        val card = "/storage/1A2B-3C4D/Films"
+        val data = File(main, "Android/data/org.example").path
+        fun open() = files.app.data.openIn(held.settings.open)?.folders?.map { it.path }
+        waitForText("Documents")
+        rule.activityRule.scenario.close()
+        held.settings.reopen = true
+        held.settings.open = files.app.data.textOf(files.app.data.OpenFolders(listOf(card, data).map { files.app.data.Where("phone", it) }, 0))
+        androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("Download")
+            rule.runOnUiThread { held.lookAgain() }
+            rule.waitForIdle()
+            assertEquals(listOf(card, data), open())
+            // Going somewhere else is a decision
+            tap("Documents")
+            waitForText("letter.txt")
+            waitFor("the new folder") {
+                androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+                open() == listOf(File(main, "Documents").path, data)
+            }
+        }
+    }
+
     @Test
     fun binInUsedSpace() = with(hands) {
         select("notes.txt")

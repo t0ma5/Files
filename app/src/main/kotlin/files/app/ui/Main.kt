@@ -176,15 +176,20 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
         if (isAsking) before?.folders?.zip(first)?.forEach { (where, pane) ->
             if (where.place == app.phone.id) return@forEach
             val begin = pane.here
+            var isSilent = false
             val spot = withContext(Dispatchers.IO) {
                 try {
                     app.places().find { it.id == where.place }?.let { place -> Spot(place, where.path).also { place.list(where.path) } }
                 } catch (_: IOException) {
+                    isSilent = true
                     null
                 } catch (_: RuntimeException) {
+                    isSilent = true
                     null
                 }
             }
+            // The next time it may answer
+            if (isSilent && pane.here == begin) pane.missing = where
             // Unless somebody went on meanwhile
             if (spot != null && pane.here == begin) {
                 while (pane.back()) { }
@@ -208,11 +213,17 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
     val here = pane.here
     // Of an archive only the folder it is in
     val active = tabs.active
-    val open = tabs.all.map { one -> (one.trail.lastOrNull { it.place is PhonePlace || it.place is SafPlace } ?: Spot(app.phone, app.main)).let { Where(it.place.id, it.path) } }
-    LaunchedEffect(open, active, app.settings.reopen, isAsking) {
+    val open = tabs.all.map { one -> one.missing ?: (one.trail.lastOrNull { it.place is PhonePlace || it.place is SafPlace } ?: Spot(app.phone, app.main)).let { Where(it.place.id, it.path) } }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(open, active, app.settings.reopen, isAsking, lifecycle) {
         if (isAsking) return@LaunchedEffect
         kept = textOf(OpenFolders(open, active))
-        app.settings.open = if (app.settings.reopen) kept else ""
+        // There can be two windows. The one that was used last counts.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { app.settings.open = if (app.settings.reopen) kept else "" }
+    }
+    // The card is there now
+    LaunchedEffect(app.storages) {
+        for (one in tabs.all) one.missing?.let { where -> if (where.place == app.phone.id && isThere(app, where.path)) one.open(Spot(app.phone, where.path)) }
     }
     LaunchedEffect(start) {
         if (start != null) {
@@ -255,13 +266,17 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
     val isHome = pane.isHome
     // Of three and more, "Back" would close one after the other, and nobody wants that who only leaves the app
     val hasTwo = tabs.all.size == 2
-    BackHandler(selecting || words != null || !isHome || pane.isRecent || hasTwo) {
+    // Android 11, and an app that was opened from the icon of a folder, would end here, and the tabs with it.
+    // When another app opened this one, "Back" goes there.
+    val staysOpen = tabs.all.size > 2 && shell.activity.isTaskRoot
+    BackHandler(selecting || words != null || !isHome || pane.isRecent || hasTwo || staysOpen) {
         when {
             selecting -> clear()
             words != null -> words = null
             pane.back() -> Unit
             pane.isRecent -> pane.isRecent = false
             hasTwo -> tabs.close(tabs.all[1])
+            else -> shell.activity.moveTaskToBack(true)
         }
     }
     val addPlace = rememberAddPlace(shell)
@@ -286,11 +301,17 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
     }
 }
 
+// Nobody can look into Android/data without Shizuku or root, so such a folder counts as there. Its page says what is needed.
+private fun isThere(app: FilesApp, path: String) = path.isNotEmpty() && app.phone.storageOf(path) != null && (isClosed(path, app.storages.map { it.path }) || File(path).isDirectory)
+
 // null, or a folder that is gone: the one the app begins with
 private fun paneAt(app: FilesApp, where: Where?): Pane {
-    fun isThere(path: String) = path.isNotEmpty() && app.phone.storageOf(path) != null && File(path).isDirectory
-    val path = where?.path?.takeIf { where.place == app.phone.id && isThere(it) } ?: app.settings.startFolder.takeIf(::isThere) ?: app.main
-    return Pane(Spot(app.phone, app.main)).apply { if (path != app.main) open(Spot(app.phone, path)) }
+    val path = where?.path?.takeIf { where.place == app.phone.id && isThere(app, it) } ?: app.settings.startFolder.takeIf { isThere(app, it) } ?: app.main
+    return Pane(Spot(app.phone, app.main)).apply {
+        if (path != app.main) open(Spot(app.phone, path))
+        // On a card that is not in the phone right now
+        if (where != null && where.place == app.phone.id && app.phone.storageOf(where.path) == null) missing = where
+    }
 }
 
 // Upright the one in front, on its side also the one before it

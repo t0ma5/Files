@@ -120,6 +120,9 @@ class Pane(way: List<Spot>) {
 
     // On the first page: what is new, instead of the folders
     var isRecent by mutableStateOf(false)
+
+    // The folder that should be open, but its card or its app is not there yet. Until the user goes somewhere else.
+    var missing by mutableStateOf<Where?>(null)
     var chosen by mutableStateOf<Set<String>>(emptySet())
 
     // Going back shows each folder at the place where it was
@@ -128,18 +131,21 @@ class Pane(way: List<Spot>) {
 
     fun open(spot: Spot) {
         chosen = emptySet()
+        missing = null
         if (spot != here) trail = trail + spot
     }
 
     fun back(): Boolean {
         chosen = emptySet()
         if (trail.size < 2) return false
+        missing = null
         trail = trail.dropLast(1)
         return true
     }
 
     fun goTo(spot: Spot) {
         chosen = emptySet()
+        missing = null
         trail = listOf(spot)
     }
 
@@ -152,6 +158,7 @@ class Pane(way: List<Spot>) {
     // One of the folders in the path row
     fun upTo(spot: Spot) {
         chosen = emptySet()
+        missing = null
         val at = trail.indexOf(spot)
         trail = if (at >= 0) trail.take(at + 1) else trail + spot
     }

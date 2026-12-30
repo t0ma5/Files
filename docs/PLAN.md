@@ -230,6 +230,13 @@ Ideas from MiXplorer, looked at on the wish of the owner. Its source is not publ
 - Parts of the text of a locked PDF could be copied without the mark that it is secret. There only "Copy all" is left.
 - "Stopped" although the ZIP was changed already, long lists that could not be cancelled, and three texts.
 
+**After the audit** the owner asked for a look at how open folders are remembered. Found and fixed, each with the reason why it was not seen before: it needs a card, another app, or Android 11.
+
+- A folder on a card that was not ready when the app started was replaced by the first page, and that was saved over it. It is kept now until the user goes somewhere else, and opens when the card is there. The same for folders of other apps that don't answer.
+- Folders in `Android/data` were always taken for gone.
+- "Back" with three or more tabs ended the app on Android 11 and after a start from the icon of a folder. Now it only leaves it.
+- With two windows, the one that was used last counts.
+
 Known and left: with two tabs, "Back" on the first page closes the second one, also when it can't be seen, as it was with two folders. What an ended copy leaves in an encrypted backup is not shown there.
 
 ## Steps
