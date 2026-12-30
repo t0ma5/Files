@@ -722,7 +722,13 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     fun noFavorite(paths: Set<String>) {
         val gone = app.settings.stars intersect paths
         app.settings.stars -= gone
-        app.tell(text(R.string.favorite_removed)) { app.settings.stars += gone }
+        app.tell(text(R.string.favorite_removed)) {
+            app.scope.launch(Dispatchers.IO) {
+                // It may have been renamed or locked away meanwhile
+                val there = gone.filter { app.phone.storageOf(it) == null || File(it).exists() }
+                withContext(Dispatchers.Main) { app.settings.stars += there }
+            }
+        }
     }
 
     // Archives
@@ -986,6 +992,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                     for (one in item.place.list(item.path)) add(one, if (folder.isEmpty()) item.name else folder + "/" + item.name)
                     // Something may have been added meanwhile
                     if (item.place.list(item.path).isEmpty()) quietly { item.place.remove(item.path) }
+                    if (item.place is PhonePlace && !File(item.path).exists()) withContext(Dispatchers.Main) { app.settings.dropFavorites(setOf(item.path)) }
                     return
                 }
                 running.tell(0f, text(R.string.locking_file, done + 1))
@@ -994,8 +1001,11 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                 if (now != null && (now.size != item.size || now.changed != item.changed)) throw Trouble(R.string.changed_meanwhile)
                 item.place.remove(item.path)
                 done++
-                // Its name must not stay anywhere else
-                withContext(Dispatchers.Main) { app.settings.forgetPages(item.key) }
+                // Its name must not stay anywhere else, also if the rest of its folder can't be locked away
+                withContext(NonCancellable + Dispatchers.Main) {
+                    app.settings.forgetPages(item.key)
+                    if (item.place is PhonePlace) app.settings.dropFavorites(setOf(item.path))
+                }
             }
             // Before anything is touched
             if (items.any(app.locked::holds)) throw Trouble(R.string.locked_itself)

@@ -79,6 +79,7 @@ class ReadmeTest {
 
     @Test
     fun folders() = with(hands) {
+        rule.runOnUiThread { app.settings.stars = setOf("Documents", "Pictures").mapTo(HashSet()) { File(app.main, it).path } }
         waitForText("Documents")
         waitFor("counts") { sees("8 things") }
         picture("readme-folders")

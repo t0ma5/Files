@@ -652,7 +652,8 @@ private fun ColumnScope.FavoritesBody(shell: Shell, pane: Pane, onRows: (List<It
     LaunchedEffect(app.version, stars, app.storages) {
         found = withContext(Dispatchers.IO) {
             val (there, away) = stars.partition { app.phone.storageOf(it) != null }
-            Favorites(sorted(there.mapNotNull(app.phone::item), Sort.NAME, foldersFirst = true), away.sorted())
+            // A list from a settings file can have anything in it, and a card can be pulled out right now
+            Favorites(sorted(there.mapNotNull { runCatching { app.phone.item(it) }.getOrNull() }, Sort.NAME, foldersFirst = true), away.sorted())
         }
     }
     // The one on a missing card that was pressed

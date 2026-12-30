@@ -1,6 +1,7 @@
 // Details, many names at once, used space, duplicates, the bin
 package files.app.ui
 
+import kotlinx.coroutines.launch
 import files.app.data.Sort
 import androidx.compose.ui.platform.LocalResources
 import files.app.data.Did
@@ -402,14 +403,19 @@ fun BinPage(shell: Shell) {
             asks = null
             chosen = emptySet()
             var done = 0
+            val gone = ArrayList<Binned>()
             app.jobs.start(R.string.deleting, { running ->
                 for (one in all) {
                     kotlinx.coroutines.currentCoroutineContext().let { if (it[Job]?.isActive == false) throw kotlinx.coroutines.CancellationException() }
                     app.bin.deleteForGood(one)
+                    gone += one
                     done++
                     running.tell(done.toFloat() / all.size, shell.text(R.string.deleting_of, done, all.size))
                 }
-            }) { error -> app.tell(if (error is IOException) shell.wordsFor(error) else shell.count(R.plurals.deleted, done)) }
+            }) { error ->
+                app.scope.launch(Dispatchers.IO) { app.forgetFavorites(gone) }
+                app.tell(if (error is IOException) shell.wordsFor(error) else shell.count(R.plurals.deleted, done))
+            }
         }, danger = true)
     }
 }

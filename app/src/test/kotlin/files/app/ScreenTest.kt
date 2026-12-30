@@ -1,5 +1,6 @@
 package files.app
 
+import kotlinx.coroutines.launch
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasStateDescription
@@ -567,12 +568,14 @@ class ToolScreenTest : Screens() {
         waitForText("Nothing locked away")
         press("Back")
         press("Back")
+        rule.runOnUiThread { app.settings.stars = setOf("Documents/letter.txt", "notes.txt", "Music").mapTo(HashSet()) { File(main, it).path } }
         select("notes.txt")
         select("Documents")
         menu("Lock away")
         tap("Lock away")
         waitForText("3 locked away")
         assertFalse(File(main, "notes.txt").exists())
+        assertEquals(setOf(File(main, "Music").path), app.settings.stars)
         tap("Locked folder")
         waitForText("notes.txt")
         waitForText("2 files")
@@ -1327,6 +1330,27 @@ class ToolScreenTest : Screens() {
         waitForText("No favorites")
         tap("Folders")
         waitFor("no tab") { rule.onAllNodes(hasContentDescription("Favorites")).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun favoritesThatCanNotBeRead(): Unit = with(hands) {
+        main.with("good.txt")
+        main.with("Notes")
+        rule.runOnUiThread {
+            app.settings.stars = setOf("good.txt", "Notes/a.txt", "x".repeat(400)).mapTo(HashSet()) { main.path + "/" + it }
+            app.lookAgain()
+        }
+        press("Favorites")
+        waitForText("good.txt")
+        // Gone for good, so nothing of it stays
+        select("good.txt")
+        press("Delete")
+        waitUntilGone("good.txt")
+        assertTrue(main.path + "/good.txt" in app.settings.stars)
+        val thing = app.bin.list().single { it.from == main.path + "/good.txt" }
+        app.bin.deleteForGood(thing)
+        app.scope.launch(kotlinx.coroutines.Dispatchers.IO) { app.forgetFavorites(listOf(thing)) }
+        waitFor("forgotten") { main.path + "/good.txt" !in app.settings.stars }
     }
 
     // A finger is never quite still, and nothing may jump away under it

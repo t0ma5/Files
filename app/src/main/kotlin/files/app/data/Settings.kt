@@ -32,6 +32,11 @@ class Settings(context: Context) {
     // Favorites: paths of files and folders on the phone and on cards
     var stars by Saved<Set<String>>(store, "stars", emptySet())
 
+    fun dropFavorites(paths: Set<String>) {
+        val left = stars - paths
+        if (left.size < stars.size) stars = left
+    }
+
     // Where the app was left: always kept, but only used when "reopen" is on
     var reopen by Saved(store, "reopen", false)
     var open by Saved(store, "open", "")
@@ -171,7 +176,7 @@ class Settings(context: Context) {
         flag("writesDown") { writesDown = it }
         (values.opt("sort") as? String)?.let { name -> if (Sort.entries.any { it.name == name }) sort = name }
         (values.opt("startFolder") as? String)?.let { startFolder = it }
-        values.optJSONArray("stars")?.let { list -> stars = stars + (0 until list.length()).mapNotNull { list.opt(it) as? String } }
+        values.optJSONArray("stars")?.let { list -> stars = stars + (0 until list.length()).mapNotNull { list.opt(it) as? String }.filter { it.startsWith("/") && '\u0000' !in it } }
         values.optJSONArray("sorts")?.let { list ->
             for (one in (0 until list.length()).mapNotNull { list.opt(it) as? String }) {
                 val own = Sort.entries.find { it.name == one.substringBefore('|') }

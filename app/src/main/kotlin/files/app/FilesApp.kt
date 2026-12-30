@@ -1,5 +1,6 @@
 package files.app
 
+import files.app.data.Binned
 import files.app.data.SEALED_ENDING
 import files.app.data.Seals
 import files.app.data.Item
@@ -231,7 +232,14 @@ open class FilesApp : Application() {
             // Only what an ended app left behind: a page may be opening right now
             cacheDir.resolve("drawn").listFiles()?.forEach { if (it.lastModified() < System.currentTimeMillis() - 60_000) it.delete() }
         }
-        if (hasAccess) scope.launch(Dispatchers.IO) { quietly { bin.removeOld() } }
+        if (hasAccess) scope.launch(Dispatchers.IO) { quietly { forgetFavorites(bin.removeOld()) } }
+    }
+
+    // They can't come back out of the bin. Unless there is something new in their place.
+    suspend fun forgetFavorites(gone: List<Binned>) {
+        val paths = gone.map { it.from }
+        val dead = settings.stars.filterTo(HashSet()) { star -> paths.any { star == it || star.startsWith("$it/") } && !File(star).exists() }
+        withContext(Dispatchers.Main) { settings.dropFavorites(dead) }
     }
 
     fun lock() {

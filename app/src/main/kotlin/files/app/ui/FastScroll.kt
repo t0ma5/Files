@@ -97,9 +97,9 @@ private fun isLong(state: LazyListState): Boolean {
     return isLong
 }
 
-// Beside the list, in a Box of the same size. mark: what is said about the row with this number
+// Beside the list, in a Box of the same size. isNarrow: while files are chosen, so the squares beside it can be pressed. mark: what is said about the row with this number
 @Composable
-fun FastScroll(state: LazyListState, modifier: Modifier = Modifier, mark: (Int) -> String?) {
+fun FastScroll(state: LazyListState, modifier: Modifier = Modifier, isNarrow: Boolean = false, mark: (Int) -> String?) {
     if (!isLong(state)) return
     var isDragged by remember(state) { mutableStateOf(false) }
     var dragged by remember(state) { mutableFloatStateOf(0f) }
@@ -108,6 +108,7 @@ fun FastScroll(state: LazyListState, modifier: Modifier = Modifier, mark: (Int) 
     val label = stringResource(R.string.scroll_fast)
     BoxWithConstraints(modifier.fillMaxHeight().padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
         val room = with(LocalDensity.current) { (maxHeight - HANDLE).toPx() }.coerceAtLeast(1f)
+        val nowRoom by rememberUpdatedState(room)
         fun at() = if (isDragged) dragged else state.place()
 
         // What is beside the finger, not what is at the top
@@ -128,7 +129,7 @@ fun FastScroll(state: LazyListState, modifier: Modifier = Modifier, mark: (Int) 
             Modifier
                 .align(Alignment.TopEnd)
                 .offset { IntOffset(0, (at() * room).roundToInt()) }
-                .size(28.dp, HANDLE)
+                .size(if (isNarrow) SidePadding else 28.dp, HANDLE)
                 // A finger that is not quite straight must not go back
                 .systemGestureExclusion()
                 .semantics {
@@ -141,7 +142,7 @@ fun FastScroll(state: LazyListState, modifier: Modifier = Modifier, mark: (Int) 
                         true
                     }
                 }
-                .pointerInput(state, room) {
+                .pointerInput(state) {
                     var seen = 0f
                     detectVerticalDragGestures(
                         onDragStart = {
@@ -153,7 +154,7 @@ fun FastScroll(state: LazyListState, modifier: Modifier = Modifier, mark: (Int) 
                         onDragCancel = { isDragged = false },
                     ) { change, amount ->
                         change.consume()
-                        dragged = (dragged + amount / room).coerceIn(0f, 1f)
+                        dragged = (dragged + amount / nowRoom).coerceIn(0f, 1f)
                         state.goTo(dragged, seen)
                     }
                 },

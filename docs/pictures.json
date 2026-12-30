@@ -2,7 +2,7 @@
   { "file": "pictures/files.png", "show": [
     { "phone": "readme-folders.png", "caption": "Folders" },
     { "phone": "readme-tabs.png", "caption": "Tabs" },
-    { "phone": "readme-recent.png", "caption": "Recent" }
+    { "phone": "readme-scroll.png", "caption": "Scroll fast" }
   ] },
   { "file": "pictures/more.png", "show": [
     { "phone": "readme-texts.png", "caption": "Search in texts" },

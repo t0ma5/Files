@@ -1543,6 +1543,8 @@ class EngineTest {
         assertTrue(settings.import(text))
         assertTrue(settings.hidden)
         assertEquals(setOf("/storage/emulated/0/DCIM"), settings.stars)
+        assertTrue(settings.import("""{"app": "files.app", "settings": {"stars": ["/a\u0000b", "c", 3]}}"""))
+        assertEquals(setOf("/storage/emulated/0/DCIM"), settings.stars)
         for (bad in listOf("", "[]", "{}", "{\"hidden\": 3}")) settings.import(bad)
         assertTrue(settings.hidden)
     }

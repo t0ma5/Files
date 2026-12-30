@@ -109,6 +109,7 @@ private class LongPress {
 
     // The key of the row it began with, not its number: rows can come above it meanwhile
     var first: String? = null
+    var number = -1
     var before = emptySet<String>()
 
     // How far the finger went. It only drags after a clear movement: no finger is quite still.
@@ -234,7 +235,7 @@ fun FileList(
                 }
             }
         }
-        FastScroll(state, Modifier.align(Alignment.TopEnd)) { at -> lines.getOrNull(at)?.let { mark?.invoke(rows, it.start) } }
+        FastScroll(state, Modifier.align(Alignment.TopEnd), isNarrow = isSelecting) { at -> lines.getOrNull(at)?.let { mark?.invoke(rows, it.start) } }
     }
 }
 
@@ -409,7 +410,8 @@ private fun Modifier.dragToSelect(press: LongPress, rows: List<Shown>, lines: Li
     }
 
     fun take() {
-        val first = nowRows.indexOfFirst { it.key == press.first }
+        if (nowRows.getOrNull(press.number)?.key != press.first) press.number = nowRows.indexOfFirst { it.key == press.first }
+        val first = press.number
         val last = if (press.isDragging) rowAt(press.at) else first
         if (first < 0 || last < 0) return
         val range = minOf(first, last)..minOf(maxOf(first, last), nowRows.lastIndex)
@@ -432,13 +434,15 @@ private fun Modifier.dragToSelect(press: LongPress, rows: List<Shown>, lines: Li
         }
         detectDragGesturesAfterLongPress(
             onDragStart = {
-                val row = nowRows.getOrNull(rowAt(it))
+                val number = rowAt(it)
+                val row = nowRows.getOrNull(number)
                 if (row is Shown.One) {
                     press.isPaired = nowPaired
                     press.last = null
                     press.isHeld = true
                     press.at = it
                     press.first = row.key
+                    press.number = number
                     press.before = nowChosen
                     press.moved = Offset.Zero
                     press.isDragging = false

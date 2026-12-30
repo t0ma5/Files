@@ -262,6 +262,37 @@ and leave an empty page, and a file that is in a list under many spellings was r
 Known and left: a list in the plain form doesn't say its kind, so one with BLAKE2 looks like SHA-512. If all files are different, the text says that it may be the list. "Undo" of a new name in a ZIP doesn't take along a tab that is open in
 that folder.
 
+## Ninth round, 31 December 2026
+
+**Scroll fast**, wished by the owner for folders with many files, as in Gallery.
+
+- **A thin line** at the right edge, in the empty margin, so no name gets shorter. From two screens on: four were planned, but the owner found that too late. Screens count, not files, because with large letters fewer fit.
+- **The label** follows the sorting and says what is beside the finger, not what is at the top. Where the order says nothing, as in a search, there is none.
+- **A tap on the title** goes to the top, the next one back. Only where there is somewhere to go.
+- **Not built**: a strip of letters (only fits names, and takes room from them) and headings for months.
+
+**Open in Files**: the viewer of the locked folder also for other pictures, films and music. Asked for because a phone without Gallery opened them in the app of its maker. Only in the menu: such apps can edit, this one only shows.
+
+**Favorites** instead of stars.
+
+- **Files too**, and many at once. They could only be folders before, one at a time.
+- **A tab with a star**, only when there are favorites. The folders are no longer on top of the first page: they could not be selected there, and each one moved the list down. The word is spoken by screen readers.
+- **Gone files** are not forgotten at once, because "Undo" and the bin can bring them back. They are only not shown. What is locked away is forgotten.
+- **Not built**: groups and colours (tags again), an order of one's own, favorites in archives and in folders of other apps.
+
+**Selecting by dragging** chose too much. The tabs of the first page went away when selecting began, so the list jumped up by a row under the finger, and the smallest movement counted. Now the tabs stay, dragging begins after 24 dp, the edges only scroll in their
+own direction, and the row it began with is known by its file and not by its number.
+
+**Eleventh audit, 31 December 2026,** of this round and of the fixes after the tenth audit. No way to lose a file, and the locked folder is as safe as before. Two problems that mattered, both fixed:
+
+- If only a part of a folder could be locked away, the names of favorites in it stayed in the settings, and in the file that "Save settings" makes. Now each name goes at once with its file.
+- A favorite that can't be read, for example because its folder is a file now, ended the app when the tab was opened.
+
+Small ones, fixed too: the label could stay on the screen if the list got another height while the line was dragged, dragging looked through all rows for each movement, the line covered a part of the squares while selecting, and favorites that were
+deleted for good were never forgotten.
+
+Known and left: a favorite that is moved into an archive or a folder of another app stays known, though not shown, so that "Undo" brings it back as one. Where the line is, a tap on the last 28 dp of a row does nothing.
+
 ## Steps
 
 Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.
@@ -287,12 +318,13 @@ The settings page grows: each setting comes with the step it belongs to.
 
 | Page | What is there |
 |---|---|
-| Files | Title row with search, plus and menu. Tabs: Folders, Recent |
-| Folders | Opens in the main folder of the phone. Starred folders first, then folders, then files. Rows: small square picture, name, at the right the date, below it the size or the number of things in it. Long press selects |
+| Files | Title row with search, plus and menu. Tabs: Folders, Recent, and a star when there are favorites. A tap on the title goes to the top and back |
+| Folders | Opens in the main folder of the phone. Cards and other places first, then folders, then files. Rows: small square picture, name, at the right the date, below it the size or the number of things in it. Long press selects |
 | Inside a folder | Back arrow, name as title. Below it the path as a row that scrolls, each part can be pressed. Back goes one folder up |
 | Recent | What was added or changed in the last 30 days, by day: "Today", "Yesterday". Kinds as tabs. Without hidden files. "Show in folder" in the menu of a file |
+| Favorites | Folders, then files, by name, and where each one is. On a missing card: "Not connected" |
 | Search | In the place of the title row. Below the folder that is open, or everywhere. Results come while it is still looking. Filter: kind, size, date, inside texts |
-| Selecting | Cross, "3 selected", then Copy, Move, Share, Delete. The menu has the rest: Rename, Compress, Encrypt, Make checksum file, Details, Star, Add to home screen, Select all, Select range |
+| Selecting | Cross, "3 selected", then Copy, Move, Share, Delete. The menu has the rest: Rename, Compress, Encrypt, Make checksum file, Open in Files, Details, Favorite, Add to home screen, Select all, Select range |
 | Choose a folder | The same list with only folders, "Copy here" at the bottom, a plus for a new one. The last three folders first |
 | Tabs | A row with the names of the open folders, only with two or more. On its side: two next to each other with a thin line. "Copy to the other" with two, "Copy to another tab" with more |
 | Bring back | What is only in the backup. All of it or some comes back |

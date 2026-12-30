@@ -2,7 +2,7 @@
 
 Minimalist file manager for Android 11+ on phones with arm64. No internet permission, no Google Play services, no ads, no tracking.
 
-![Three phones: the folders of the phone, three open folders as tabs, and new files by day](docs/pictures/files.png)
+![Three phones: the folders of the phone, three open folders as tabs, and a long list with the line for fast scrolling](docs/pictures/files.png)
 
 ![Three phones: a search that found words inside texts, a backup with what is new and changed, and the locked folder](docs/pictures/more.png)
 
@@ -14,7 +14,9 @@ It has been in use on a real phone since its first release. Programs test every 
 
 ## What it does
 
-- **Folders and Recent**: your folders with starred ones on top, and what is new in the last 30 days, by day and by kind. The path is a row where each part can be pressed.
+- **Folders and Recent**: your folders, and what is new in the last 30 days, by day and by kind. The path is a row where each part can be pressed.
+- **Favorites**: files and folders, one or many at once, with "Favorite" in the menu of what you selected. They have a tab with a star, and a small star after the name in every list.
+- **Scroll fast**: long lists have a thin line at the right edge. Drag it, and a label shows the letter, the month, the size or the kind, as the list is sorted. A tap on the title goes to the top, the next one back to where you were.
 - **Copy, move, rename, delete** with undo. Long jobs go on when you leave the app, and say how far they are. If some files fail, you see which ones and why, and can try those again.
 - **The same name is there already?** Replace, keep both or skip, once or for all. What you replace goes to the bin.
 - **Bin**: keeps deleted files and whole folders for 30 days, on the phone and on an SD card. It shows how much space it takes.
@@ -25,15 +27,14 @@ It has been in use on a real phone since its first release. Programs test every 
 - **CSV files as a table**, and **the text of Word and LibreOffice files** (DOCX, DOCM, ODT): headings, lists and tables, without the look of the page. **Excel files** (XLSX, XLSM) show their sheets as tables, only the values. If you have no office app, a tap opens them like this, otherwise "Open in Files" in the menu.
 - **PDF**: read, zoom, search, go to a page, and copy the text of a page. It opens where you stopped. Also for PDFs from other apps, in archives and in the locked folder. See below.
 - **Print** PDFs and texts, through Android's own print page. That page can also save a text as a PDF.
-- **Pictures** in archives and in the locked folder: swipe and zoom. All others open in your app for photos.
-- **Films and music** of the locked folder play inside Files. All others open in the app you have for them.
+- **Pictures** in archives and in the locked folder: swipe and zoom. **Films and music** of the locked folder play inside Files. All others open in the app you have for them, or here with "Open in Files" in the menu of a selected file.
 - **Tabs**: as many open folders as you like. "New tab" is in the menu, and "Open in new tab" in the menu of a selected folder. Copy and move from one tab to another. With the phone on its side, two of them are next to each other.
 - **Compare folders**: what is only in one of the two, and what is different, for example between a folder and its backup. Copy what is missing with one press. Open both in tabs, then "Compare folders" in the menu.
 - **Backup** of a folder to another folder, an SD card or a USB drive. New and changed files are copied, nothing is ever deleted there. The pairs are remembered, so the next time is one press. **Check for damage** finds files that went bad on the drive, and **Bring back** copies what is missing to the phone. A backup can be **encrypted**, so nobody can open the files if the drive is lost. See below.
 - **Rename** changes only the name, so the extension (".mp4") can't be lost by mistake. "Extension" below the field shows all of it.
 - **Last changes**: what you moved, copied, renamed and deleted here, and where it went. In the menu of the first page. Only names are written down, and only on the phone. You can clear the list or turn it off.
 - **Many names at once**: with numbers, find and replace, or by content: photos and videos get the time they were taken, songs the artist and title. You see the new names before.
-- **A renamed or moved folder keeps everything**: its star, its sorting, its backup, its icon on the home screen, and the page where you stopped in a PDF.
+- **A renamed or moved folder keeps everything**: its place in the favorites, its sorting, its backup, its icon on the home screen, and the page where you stopped in a PDF.
 - **Share without location**: photos go out without the place where they were taken. The original stays as it is. See below.
 - **Used space**: what takes how much, the largest files and folders, which folders have **grown** since last time, and **duplicates**. One of each group always stays. Hidden files are only compared if they are shown.
 - **Clean up**: old downloads, APK files of apps that are installed already, and empty folders. You choose, and it goes to the bin.
@@ -61,6 +62,7 @@ It has been in use on a real phone since its first release. Programs test every 
 - Many cards and drives (FAT32) can't hold files over 4 GB. If Android says so, the app tells you at the start, leaves those files out and copies the rest.
 - "Grown" compares with the sizes from about a month ago, or with the oldest it has. They are written down when you open "Used space", so the first time there is nothing to compare with.
 - "Last changes" only knows what was done in this app, and the last 300 times. Files that you lock away are taken out of the list.
+- A favorite follows when you rename or move it in Files. If another app moves it, it is gone from the favorites, because Android doesn't say where it went. On a card that is not in the phone it waits, as "Not connected".
 - An open folder shows new files by itself after a moment, if it is on the phone or a card.
 - "Details" of an APK file only knows installed apps that have an icon in the list of apps.
 - "Compare folders" takes files with the same name, size and date for the same. If only the date is different, it reads both. It never deletes anything.
