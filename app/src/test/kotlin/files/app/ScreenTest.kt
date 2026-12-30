@@ -1,5 +1,6 @@
 package files.app
 
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -1268,6 +1269,95 @@ class ToolScreenTest : Screens() {
         back()
         tap("broken.pdf")
         waitForText("This file can’t be shown. It may be broken.")
+    }
+
+    @Test
+    fun favorites(): Unit = with(hands) {
+        for (name in listOf("Trips/plan.txt", "Trips/list.txt", "Trips/Lapland/map.txt", "Trips/other.txt")) main.with(name)
+        app.settings.stars = setOf("/storage/GONE-CARD/Films")
+        rule.runOnUiThread { app.lookAgain() }
+        fun stars() = rule.onAllNodes(hasContentDescription("Favorite")).fetchSemanticsNodes().size
+        tap("Trips")
+        select("plan.txt")
+        tap("Lapland")
+        tap("list.txt")
+        waitForLabel("3 selected")
+        menu("Favorite")
+        waitFor("three stars") { stars() == 3 }
+        picture("favorite-stars")
+        // One of them has a new name, and stays one
+        select("list.txt")
+        menu("Rename")
+        type("Name", "shopping", 0)
+        tap("Rename")
+        waitForText("shopping.txt")
+        waitFor("still three") { stars() == 3 }
+        assertTrue(File(main, "Trips/shopping.txt").path in app.settings.stars)
+        back()
+        press("Favorites")
+        waitForText("shopping.txt")
+        waitForText("Not connected")
+        assertTrue(sees("Lapland") && sees("plan.txt") && !sees("other.txt"))
+        picture("favorites")
+        // Not a favorite any more, right here
+        select("plan.txt")
+        menu("Favorite  •")
+        waitUntilGone("plan.txt")
+        waitForText("Removed from favorites")
+        tap("Undo")
+        waitForText("plan.txt")
+        // The card will never come back
+        tap("Films")
+        picture("favorite-away")
+        tap("Remove")
+        waitUntilGone("Films")
+        // From here into the folder, and back
+        tap("Lapland")
+        waitForText("map.txt")
+        back()
+        waitForText("shopping.txt")
+        // Deleted, and back again
+        select("shopping.txt")
+        press("Delete")
+        waitUntilGone("shopping.txt")
+        tap("Undo")
+        waitForText("shopping.txt")
+        rule.runOnUiThread { app.settings.stars = emptySet() }
+        waitForText("No favorites")
+        tap("Folders")
+        waitFor("no tab") { rule.onAllNodes(hasContentDescription("Favorites")).fetchSemanticsNodes().isEmpty() }
+    }
+
+    // A finger is never quite still, and nothing may jump away under it
+    @Test
+    fun longPressChoosesOne(): Unit = with(hands) {
+        for (i in 10..29) main.with("$i.txt")
+        rule.runOnUiThread { app.lookAgain() }
+        waitForText("12.txt")
+        fun row(name: String) = rule.onNode(hasText(name) and hasClickAction())
+        val before = row("12.txt").fetchSemanticsNode().boundsInRoot.top
+        val list = rule.onNode(androidx.compose.ui.test.hasScrollToIndexAction())
+        val start = row("12.txt").fetchSemanticsNode().boundsInRoot.center - list.fetchSemanticsNode().boundsInRoot.topLeft
+        list.performTouchInput {
+            down(start)
+            advanceEventTime(1_000)
+            moveBy(androidx.compose.ui.geometry.Offset(3f, 3f))
+        }
+        waitForLabel("1 selected")
+        list.performTouchInput {
+            moveBy(androidx.compose.ui.geometry.Offset(0f, 8.dp.toPx()))
+            moveBy(androidx.compose.ui.geometry.Offset(0f, 8.dp.toPx()))
+        }
+        rule.waitForIdle()
+        waitForLabel("1 selected")
+        assertEquals(before, row("12.txt").fetchSemanticsNode().boundsInRoot.top, 1f)
+        picture("one-chosen")
+        // Now it is meant
+        list.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, 90.dp.toPx())) }
+        waitForLabel("3 selected")
+        list.performTouchInput { up() }
+        rule.waitForIdle()
+        waitForLabel("3 selected")
     }
 
     @Test

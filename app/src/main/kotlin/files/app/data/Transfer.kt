@@ -25,14 +25,18 @@ class Failed(val item: Item, val why: Exception, val folder: String = "")
 // What was done, so it can be taken back
 sealed interface Step {
     class Made(val place: Place, val path: String) : Step
-    // isKnown: a folder or a PDF, so the settings may remember something about it
+    // isKnown: a folder, a PDF or a favorite, so the settings may remember something about it
     class Moved(val place: Place, val from: String, val to: String, val isKnown: Boolean = true) : Step
     class Deleted(val thing: Binned) : Step
 }
 
 private const val HASH = "SHA-256"
 
-fun mayBeKnown(item: Item) = item.isFolder && !item.isLink || isPdf(item.name)
+// The paths of the favorites, given by the app
+@Volatile
+var favorites: () -> Set<String> = { emptySet() }
+
+fun mayBeKnown(item: Item) = item.isFolder && !item.isLink || isPdf(item.name) || item.place is PhonePlace && item.path in favorites()
 fun moveOf(step: Step.Moved) = Move(Where(step.place.id, step.from), Where(step.place.id, step.to))
 
 class Transfer(
@@ -53,7 +57,7 @@ class Transfer(
     val failed = ArrayList<Failed>()
     val steps = ArrayList<Step>()
 
-    // Folders and PDFs that are somewhere else now
+    // Folders, PDFs and favorites that are somewhere else now
     val moves = ArrayList<Move>()
 
     private fun note(item: Item, target: Place, to: String) {

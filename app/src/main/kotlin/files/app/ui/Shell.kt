@@ -113,6 +113,9 @@ data class Spot(val place: Place, val path: String) {
     val key get() = place.id + ":" + path
 }
 
+// What the first page shows
+enum class Part { FOLDERS, RECENT, FAVORITES }
+
 // One folder page with the way back. One for each tab.
 class Pane(way: List<Spot>) {
     constructor(first: Spot) : this(listOf(first))
@@ -122,8 +125,11 @@ class Pane(way: List<Spot>) {
     val here get() = trail.last()
     val isHome get() = trail.size == 1
 
-    // On the first page: what is new, instead of the folders
-    var isRecent by mutableStateOf(false)
+    // Of the first page
+    var part by mutableStateOf(Part.FOLDERS)
+
+    // A list of files from many folders
+    val isMixed get() = isHome && part != Part.FOLDERS
 
     // The folder that should be open, but its card or its app is not there yet. Until the user goes somewhere else.
     var missing by mutableStateOf<Where?>(null)
@@ -133,9 +139,9 @@ class Pane(way: List<Spot>) {
     private val lists = HashMap<Spot, LazyListState>()
     fun scrollOf(spot: Spot) = lists.getOrPut(spot) { LazyListState() }
 
-    // Of "Recent", while it is shown
-    var recent by mutableStateOf<LazyListState?>(null)
-    private val list get() = if (isHome && isRecent) recent else scrollOf(here)
+    // Of "Recent" or the favorites, while they are shown
+    var mixed by mutableStateOf<LazyListState?>(null)
+    private val list get() = if (isMixed) mixed else scrollOf(here)
 
     // A tap on the title goes to the top, and the next one back to where the list was
     private var before by mutableStateOf<Triple<LazyListState, Int, Int>?>(null)
@@ -709,9 +715,14 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         }
     }
 
-    fun star(item: Item) {
-        val stars = app.settings.stars
-        app.settings.stars = if (item.path in stars) stars - item.path else stars + item.path
+    fun favorite(items: List<Item>) {
+        app.settings.stars += items.map { it.path }
+    }
+
+    fun noFavorite(paths: Set<String>) {
+        val gone = app.settings.stars intersect paths
+        app.settings.stars -= gone
+        app.tell(text(R.string.favorite_removed)) { app.settings.stars += gone }
     }
 
     // Archives

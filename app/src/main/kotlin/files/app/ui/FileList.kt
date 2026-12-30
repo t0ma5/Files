@@ -92,7 +92,7 @@ sealed interface Shown {
         override val key get() = item.key
     }
 
-    // Leads somewhere, but can't be chosen: a place, a starred folder
+    // Leads somewhere, but can't be chosen: a place, the locked folder
     class Way(val id: String, val name: String, val icon: Int, val note: String?, val onOpen: () -> Unit) : Shown {
         override val key get() = "way:$id"
     }
@@ -106,8 +106,14 @@ private class LongPress {
     // Where the finger is, and how fast the list scrolls because it is near the edge
     var at = Offset.Zero
     var speed by mutableFloatStateOf(0f)
-    var first = -1
+
+    // The key of the row it began with, not its number: rows can come above it meanwhile
+    var first: String? = null
     var before = emptySet<String>()
+
+    // How far the finger went. It only drags after a clear movement: no finger is quite still.
+    var moved = Offset.Zero
+    var isDragging = false
 
     // It began in two columns. They stay until the finger goes up, or everything would move away under it.
     var isPaired = false
@@ -157,7 +163,7 @@ fun markBy(sort: Sort): Mark {
 // The title above it, such as the day
 val markByHead: Mark = { rows, at -> (at downTo 0).firstNotNullOfOrNull { rows[it] as? Shown.Head }?.text }
 
-// chosen: null when nothing can be chosen here. words: what was searched for. mark: null when the order says nothing
+// chosen: null when nothing can be chosen here. words: what was searched for. mark: null when the order says nothing. hasStars: favorites have a small star
 @Composable
 fun FileList(
     app: FilesApp,
@@ -170,14 +176,16 @@ fun FileList(
     isSelecting: Boolean = !chosen.isNullOrEmpty(),
     canPair: Boolean = false,
     mark: Mark? = null,
+    hasStars: Boolean = true,
     onOpen: (Item) -> Unit,
 ) {
     val press = remember { LongPress() }
+    val stars = if (hasStars) app.settings.stars else emptySet()
     // One column while selecting: there the list can be dragged over
     val isPaired = canPair && app.settings.twoColumns && if (press.isHeld) press.isPaired else !isSelecting
     val lines = remember(rows, isPaired) { linesOf(rows, isPaired) }
     val selecting = if (chosen != null) Modifier.dragToSelect(press, rows, lines, isPaired, state, chosen, onChoose) else Modifier
-    // The list keeps its place at the row that was first. At the top that would hide what comes above it a moment later, such as starred folders.
+    // The list keeps its place at the row that was first. At the top that would hide what comes above it a moment later, such as a card.
     val first = rows.firstOrNull()?.key
     val before = remember(state) { Before(first, lines, isPaired) }
     SideEffect {
@@ -202,7 +210,7 @@ fun FileList(
             items(lines, { it.key }, { if (it.all.size > 1) "pair" else it.all[0]::class }) { line ->
                 fun toggleOf(key: String) = { if (chosen != null) onChoose(if (key in chosen) chosen - key else chosen + key) }
                 if (line.all.size > 1) {
-                    FolderPair(app, line.all.filterIsInstance<Shown.One>(), { if (isSelecting && chosen != null) it in chosen else null }, { key -> toggleOf(key).takeIf { chosen != null } }) { item ->
+                    FolderPair(app, line.all.filterIsInstance<Shown.One>(), stars, { if (isSelecting && chosen != null) it in chosen else null }, { key -> toggleOf(key).takeIf { chosen != null } }) { item ->
                         if (!press.isHeld) {
                             if (isSelecting && chosen != null) toggleOf(item.key)() else onOpen(item)
                         }
@@ -216,7 +224,7 @@ fun FileList(
                     is Shown.One -> {
                         val key = row.item.key
                         val toggle = toggleOf(key)
-                        FileRow(app, row, if (isSelecting && chosen != null) key in chosen else null, words, toggle.takeIf { chosen != null }) {
+                        FileRow(app, row, isFavorite(row.item, stars), if (isSelecting && chosen != null) key in chosen else null, words, toggle.takeIf { chosen != null }) {
                             // The finger that pressed long goes up now; that is no tap
                             if (!press.isHeld) {
                                 if (isSelecting && chosen != null) toggle() else onOpen(row.item)
@@ -247,14 +255,17 @@ private fun stay(state: LazyListState, lines: List<RowLine>, top: String, last: 
 private fun WayRow(row: Shown.Way) = Line(Modifier.clickable(onClick = row.onOpen), { Icon(painterResource(row.icon), null, Modifier.size(22.dp), MaterialTheme.colorScheme.onSurface) }, AnnotatedString(row.name), row.note, null, null, 2)
 
 @Composable
-private fun Line(react: Modifier, tile: @Composable () -> Unit, name: AnnotatedString, note: String?, above: String?, below: String?, lines: Int, end: @Composable () -> Unit = {}) {
+private fun Line(react: Modifier, tile: @Composable () -> Unit, name: AnnotatedString, note: String?, above: String?, below: String?, lines: Int, isFavorite: Boolean = false, end: @Composable () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
         HorizontalDivider(Modifier.padding(horizontal = SidePadding), color = colors.outlineVariant)
         Row(react.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = SidePadding, vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Box(Modifier.size(TILE), Alignment.Center) { tile() }
             Column(Modifier.weight(1f)) {
-                Text(name, color = colors.onSurface, maxLines = lines, overflow = TextOverflow.Ellipsis, style = nameStyle())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, Modifier.weight(1f, fill = false), colors.onSurface, maxLines = lines, overflow = TextOverflow.Ellipsis, style = nameStyle())
+                    if (isFavorite) SmallStar()
+                }
                 if (!note.isNullOrEmpty()) Text(note, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
             if (!above.isNullOrEmpty() || !below.isNullOrEmpty()) Column(horizontalAlignment = Alignment.End) {
@@ -265,6 +276,11 @@ private fun Line(react: Modifier, tile: @Composable () -> Unit, name: AnnotatedS
     }
 }
 
+private fun isFavorite(item: Item, stars: Set<String>) = item.place is PhonePlace && item.path in stars
+
+@Composable
+private fun SmallStar() = Icon(painterResource(R.drawable.ic_star_filled), stringResource(R.string.favorite), Modifier.size(12.dp), MaterialTheme.colorScheme.onSurface)
+
 // Two lines of it are not higher than the row
 @Composable
 private fun nameStyle() = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 19.sp)
@@ -273,7 +289,7 @@ private val TILE = 32.dp
 
 // Two folders beside each other, only with their names
 @Composable
-private fun FolderPair(app: FilesApp, folders: List<Shown.One>, isChosen: (String) -> Boolean?, onToggle: (String) -> (() -> Unit)?, onClick: (Item) -> Unit) {
+private fun FolderPair(app: FilesApp, folders: List<Shown.One>, stars: Set<String>, isChosen: (String) -> Boolean?, onToggle: (String) -> (() -> Unit)?, onClick: (Item) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val select = stringResource(R.string.select)
     Column(Modifier.fillMaxWidth()) {
@@ -292,7 +308,10 @@ private fun FolderPair(app: FilesApp, folders: List<Shown.One>, isChosen: (Strin
                     Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(TILE), Alignment.Center) { Tile(app, folder.item) }
-                    Text(folder.item.name, Modifier.weight(1f), colors.onSurface, maxLines = if (app.settings.longNames) 2 else 1, overflow = TextOverflow.Ellipsis, style = nameStyle())
+                    Row(Modifier.weight(1f), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                        Text(folder.item.name, Modifier.weight(1f, fill = false), colors.onSurface, maxLines = if (app.settings.longNames) 2 else 1, overflow = TextOverflow.Ellipsis, style = nameStyle())
+                        if (isFavorite(folder.item, stars)) SmallStar()
+                    }
                     if (selected != null) Square(selected)
                 }
             }
@@ -308,7 +327,7 @@ private fun reactOf(selected: Boolean?, select: String, onToggle: (() -> Unit)?,
 }
 
 @Composable
-private fun FileRow(app: FilesApp, row: Shown.One, selected: Boolean?, words: String, onToggle: (() -> Unit)?, onClick: () -> Unit) {
+private fun FileRow(app: FilesApp, row: Shown.One, isFavorite: Boolean, selected: Boolean?, words: String, onToggle: (() -> Unit)?, onClick: () -> Unit) {
     val item = row.item
     val select = stringResource(R.string.select)
     val folderNote = if (item.isFolder && row.note == null) contentsOf(app, item) else null
@@ -316,7 +335,7 @@ private fun FileRow(app: FilesApp, row: Shown.One, selected: Boolean?, words: St
         reactOf(selected, select, onToggle, onClick), { Tile(app, item) }, nameOf(item.name, words), row.note, row.info ?: shortTime(item.changed),
         // With a note and an info there is nothing more to say, or it is the size already
         if (row.note != null && row.info != null) null else if (item.isFolder) folderNote else sizeText(item.size.coerceAtLeast(0)).takeIf { item.size >= 0 },
-        if (app.settings.longNames) 2 else 1,
+        if (app.settings.longNames) 2 else 1, isFavorite,
     ) { if (selected != null) Square(selected) }
 }
 
@@ -370,6 +389,9 @@ fun Tile(app: FilesApp, item: Item) {
     }
 }
 
+// About half a row
+private val CLEARLY = 24.dp
+
 // A long press begins choosing; dragging on chooses everything in between, and scrolls near the edges. As in Gallery.
 @Composable
 private fun Modifier.dragToSelect(press: LongPress, rows: List<Shown>, lines: List<RowLine>, isPaired: Boolean, state: LazyListState, chosen: Set<String>, onChoose: (Set<String>) -> Unit): Modifier {
@@ -387,9 +409,10 @@ private fun Modifier.dragToSelect(press: LongPress, rows: List<Shown>, lines: Li
     }
 
     fun take() {
-        val last = rowAt(press.at)
-        if (press.first < 0 || last < 0) return
-        val range = minOf(press.first, last)..minOf(maxOf(press.first, last), nowRows.lastIndex)
+        val first = nowRows.indexOfFirst { it.key == press.first }
+        val last = if (press.isDragging) rowAt(press.at) else first
+        if (first < 0 || last < 0) return
+        val range = minOf(first, last)..minOf(maxOf(first, last), nowRows.lastIndex)
         if (press.isPaired) press.last = nowRows.getOrNull(last)?.let { it.key to (infoAt(press.at)?.offset ?: 0) }
         choose(press.before + range.mapNotNull { (nowRows[it] as? Shown.One)?.key })
     }
@@ -405,31 +428,37 @@ private fun Modifier.dragToSelect(press: LongPress, rows: List<Shown>, lines: Li
         fun end() {
             press.isHeld = false
             press.speed = 0f
-            press.first = -1
+            press.first = null
         }
         detectDragGesturesAfterLongPress(
             onDragStart = {
-                val row = rowAt(it)
-                if (nowRows.getOrNull(row) is Shown.One) {
+                val row = nowRows.getOrNull(rowAt(it))
+                if (row is Shown.One) {
                     press.isPaired = nowPaired
                     press.last = null
                     press.isHeld = true
                     press.at = it
-                    press.first = row
+                    press.first = row.key
                     press.before = nowChosen
+                    press.moved = Offset.Zero
+                    press.isDragging = false
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     take()
                 }
             },
             onDragEnd = ::end,
             onDragCancel = ::end,
-        ) { change, _ ->
-            if (press.first >= 0) {
+        ) { change, amount ->
+            if (press.first != null) {
                 change.consume()
                 press.at = change.position
+                press.moved += amount
+                if (press.moved.getDistance() > CLEARLY.toPx()) press.isDragging = true
+                if (!press.isDragging) return@detectDragGesturesAfterLongPress
+                // Only towards the edge, or a press on the last row would scroll away from it
                 press.speed = when {
-                    change.position.y < edge -> (change.position.y - edge) / 4
-                    change.position.y > size.height - edge -> (change.position.y - size.height + edge) / 4
+                    change.position.y < edge && press.moved.y < 0 -> (change.position.y - edge) / 4
+                    change.position.y > size.height - edge && press.moved.y > 0 -> (change.position.y - size.height + edge) / 4
                     else -> 0f
                 }
                 take()

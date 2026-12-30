@@ -1,6 +1,9 @@
 // Which page is shown, and the first one with its lists
 package files.app.ui
 
+import files.app.data.sorted
+import files.app.data.Sort
+import androidx.compose.runtime.produceState
 import files.app.data.hasWords
 import files.app.data.folderForSums
 import androidx.compose.runtime.DisposableEffect
@@ -202,9 +205,9 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
         isAsking = false
     }
     val pane = tabs.front
-    var wasRecent by rememberSaveable { mutableStateOf(false) }
-    remember { tabs.front.apply { isRecent = wasRecent } }
-    LaunchedEffect(pane.isRecent, pane) { wasRecent = pane.isRecent }
+    var part by rememberSaveable { mutableStateOf(Part.FOLDERS) }
+    remember { tabs.front.apply { this.part = part } }
+    LaunchedEffect(pane.part, pane) { part = pane.part }
     DisposableEffect(tabs) {
         shell.onMoved = tabs::follow
         onDispose { shell.onMoved = {} }
@@ -231,7 +234,7 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
     LaunchedEffect(start) {
         if (start != null) {
             words = null
-            pane.isRecent = false
+            pane.part = Part.FOLDERS
             // A text may have changes that are not saved
             if (shell.pages.none { it is Page.Text }) while (shell.pages.isNotEmpty()) shell.closePage()
             val folder = start.folder
@@ -243,7 +246,7 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
                 pane.chosen = emptySet()
                 when (start.page) {
                     PAGE_SEARCH -> words = ""
-                    PAGE_RECENT -> pane.isRecent = true
+                    PAGE_RECENT -> pane.part = Part.RECENT
                     PAGE_LOCKED -> if (shell.pages.none { it is Page.Text }) shell.show(Page.Locked)
                 }
             }
@@ -254,7 +257,7 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
         shell.wanted?.let { spot ->
             while (shell.pages.isNotEmpty()) shell.closePage()
             words = null
-            pane.isRecent = false
+            pane.part = Part.FOLDERS
             pane.open(spot)
             shell.wanted = null
         }
@@ -265,19 +268,19 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
         pane.chosen = emptySet()
         isSelecting = false
     }
-    LaunchedEffect(here, pane.isRecent, words == null, pane) { isSelecting = false }
+    LaunchedEffect(here, pane.part, words == null, pane) { isSelecting = false }
     val isHome = pane.isHome
     // Of three and more, "Back" would close one after the other, and nobody wants that who only leaves the app
     val hasTwo = tabs.all.size == 2
     // Android 11, and an app that was opened from the icon of a folder, would end here, and the tabs with it.
     // When another app opened this one, "Back" goes there.
     val staysOpen = tabs.all.size > 2 && shell.activity.isTaskRoot
-    BackHandler(selecting || words != null || !isHome || pane.isRecent || hasTwo || staysOpen) {
+    BackHandler(selecting || words != null || !isHome || pane.isMixed || hasTwo || staysOpen) {
         when {
             selecting -> clear()
             words != null -> words = null
             pane.back() -> Unit
-            pane.isRecent -> pane.isRecent = false
+            pane.isMixed -> pane.part = Part.FOLDERS
             hasTwo -> tabs.close(tabs.all[1])
             else -> shell.activity.moveTaskToBack(true)
         }
@@ -285,11 +288,11 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
     val addPlace = rememberAddPlace(shell)
     Column(Modifier.fillMaxSize().statusBarsPadding().besideCutout()) {
         when {
-            selecting -> ChosenRow(shell, chosen, shown, tabs, clear, { words = null }, if (words != null || isHome && pane.isRecent) { item ->
+            selecting -> ChosenRow(shell, chosen, shown, tabs, clear, { words = null }, if (words != null || pane.isMixed) { item ->
                 item.place.parent(item.path)?.let { folder ->
                     clear()
                     words = null
-                    pane.isRecent = false
+                    pane.part = Part.FOLDERS
                     pane.open(Spot(item.place, folder))
                 }
             } else null)
@@ -353,13 +356,31 @@ private fun ColumnScope.Folders(shell: Shell, tabs: OpenTabs, isSelecting: Boole
 private fun OneFolder(shell: Shell, pane: Pane, isSelecting: Boolean, selecting: Boolean, onRows: (List<Item>) -> Unit) = Column(Modifier.fillMaxSize()) {
     if (!pane.isHome) {
         PathRow(shell.app, pane.here, pane::upTo)
-    } else if (!selecting) {
-        Tabs(listOf(false to stringResource(R.string.folders), true to stringResource(R.string.recent)), pane.isRecent) {
+    } else {
+        Tabs(
+            listOfNotNull(
+                Part.FOLDERS to stringResource(R.string.folders), Part.RECENT to stringResource(R.string.recent),
+                if (hasFavorites(shell.app) || pane.part == Part.FAVORITES) Part.FAVORITES to stringResource(R.string.favorites) else null,
+            ),
+            pane.part, icons = mapOf(Part.FAVORITES to R.drawable.ic_star_filled), isOn = !selecting,
+        ) {
             pane.chosen = emptySet()
-            pane.isRecent = it
+            pane.part = it
         }
     }
-    if (pane.isHome && pane.isRecent) RecentBody(shell, pane, onRows) else Box(Modifier.weight(1f)) { FolderBody(shell, pane, pane.here, isSelecting, onRows) }
+    if (pane.isMixed) {
+        if (pane.part == Part.RECENT) RecentBody(shell, pane, onRows) else FavoritesBody(shell, pane, onRows)
+    } else Box(Modifier.weight(1f)) { FolderBody(shell, pane, pane.here, isSelecting, onRows) }
+}
+
+// What was deleted may come back out of the bin, so it is still known, but there is nothing to show
+@Composable
+private fun hasFavorites(app: FilesApp): Boolean {
+    val stars = app.settings.stars
+    val has by produceState(stars.isNotEmpty(), stars, app.version, app.storages) {
+        value = withContext(Dispatchers.IO) { stars.any { app.phone.storageOf(it) == null || File(it).exists() } }
+    }
+    return has && stars.isNotEmpty()
 }
 
 private fun Modifier.activeOnTouch(onTouch: () -> Unit) = pointerInput(onTouch) {
@@ -378,7 +399,10 @@ private fun rememberAddPlace(shell: Shell): ManagedActivityResultLauncher<Uri?, 
         // A folder that is here anyway stays a normal one, with bin and undo
         val path = pathOf(uri, DocumentsContract.getTreeDocumentId(uri))?.takeIf { app.phone.storageOf(it) != null && File(it).isDirectory }
         if (path != null) {
-            if (app.storages.none { it.path == path }) app.settings.stars += path
+            if (app.storages.none { it.path == path }) {
+                app.settings.stars += path
+                app.tell(shell.text(R.string.in_favorites))
+            }
             app.changed()
             return@rememberLauncherForActivityResult
         }
@@ -396,12 +420,12 @@ private fun Top(shell: Shell, tabs: OpenTabs, onSearch: () -> Unit, onSelect: ()
     val app = shell.app
     val pane = tabs.front
     val isHome = pane.isHome
-    val isRecent = isHome && pane.isRecent
+    val isMixed = pane.isMixed
     val here = pane.here
     val real = realSpot(app, here)
     val icons: @Composable RowScope.() -> Unit = {
         IconAction(R.drawable.ic_search, stringResource(R.string.search), onSearch)
-        val canMake = !isRecent && real.place.canChange(real.path) && (real.place !is ClosedPlace || app.closed.isOpen)
+        val canMake = !isMixed && real.place.canChange(real.path) && (real.place !is ClosedPlace || app.closed.isOpen)
         if (canMake) {
             MenuAction(R.drawable.ic_add, stringResource(R.string.new_thing)) {
                 listOfNotNull(
@@ -430,8 +454,8 @@ private fun Top(shell: Shell, tabs: OpenTabs, onSearch: () -> Unit, onSelect: ()
             val toCompare = if (canCompare(app, real)) othersOf(app, tabs).filter { canCompare(app, it) } else emptyList()
             listOfNotNull(
                 Choice(R.string.select, action = onSelect),
-                if (isRecent) null else Choice(R.string.sort_by) { shell.ask = Ask.Sorting(real) },
-                if (toCompare.isEmpty() || isRecent) null else Choice(R.string.compare_folders) { shell.withTab(R.string.compare_with_tab, toCompare, tabs) { shell.show(Page.Compare(real, it)) } },
+                if (isMixed) null else Choice(R.string.sort_by) { shell.ask = Ask.Sorting(real) },
+                if (toCompare.isEmpty() || isMixed) null else Choice(R.string.compare_folders) { shell.withTab(R.string.compare_with_tab, toCompare, tabs) { shell.show(Page.Compare(real, it)) } },
                 Choice(R.string.new_tab, divider = true) { tabs.add(Pane(Spot(app.phone, app.main))) },
                 if (tabs.isOne) null else Choice(R.string.close_tab) { tabs.close(pane) },
                 if (tabs.all.size < 3) null else Choice(R.string.close_others) {
@@ -480,8 +504,8 @@ private fun Top(shell: Shell, tabs: OpenTabs, onSearch: () -> Unit, onSelect: ()
 // Each file in an archive is found by reading it from the beginning, so comparing would take hours
 private fun canCompare(app: FilesApp, spot: Spot) = spot.place !is ArchivePlace && (spot.place !is ClosedPlace || app.closed.isOpen)
 
-// The folders in the other tabs, each once. Who sees "Recent" doesn't think of a folder.
-private fun othersOf(app: FilesApp, tabs: OpenTabs): List<Spot> = tabs.all.filter { it !== tabs.front && !(it.isHome && it.isRecent) }.map { realSpot(app, it.here) }.distinct() - realSpot(app, tabs.front.here)
+// The folders in the other tabs, each once. Who sees "Recent" or the favorites doesn't think of a folder.
+private fun othersOf(app: FilesApp, tabs: OpenTabs): List<Spot> = tabs.all.filter { it !== tabs.front && !it.isMixed }.map { realSpot(app, it.here) }.distinct() - realSpot(app, tabs.front.here)
 
 // With two tabs it is clear which one is meant
 private fun Shell.withTab(title: Int, others: List<Spot>, tabs: OpenTabs, then: (Spot) -> Unit) {
@@ -557,7 +581,12 @@ private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, tabs:
                     shell.makeSumFile(chosen)
                 } else null,
                 if (isOnPhone) Choice(R.string.lock_away) { if (app.locked.isOpen) shell.ask = Ask.HideAway(chosen) else shell.show(Page.Locked) } else null,
-                if (one != null && one.isFolder && isOnPhone) Choice(R.string.star, one.path in app.settings.stars) { shell.star(one) } else null,
+                if (isOnPhone) chosen.all { it.path in app.settings.stars }.let { are ->
+                    Choice(R.string.favorite, are) {
+                        if (are) shell.noFavorite(chosen.mapTo(HashSet()) { it.path }) else shell.favorite(chosen)
+                        onClear()
+                    }
+                } else null,
                 if (one != null && one.isFolder && isOnPhone) Choice(R.string.add_to_home) { shell.addToHome(one) } else null,
                 if (chosen.isEmpty()) null else Choice(R.string.details, divider = true) { shell.show(Page.Details(chosen)) },
             )
@@ -599,16 +628,62 @@ private fun ColumnScope.RecentBody(shell: Shell, pane: Pane, onRows: (List<Item>
     LaunchedEffect(fitting) { onRows(fitting) }
     val state = remember(wanted) { LazyListState() }
     DisposableEffect(state) {
-        pane.recent = state
-        onDispose { if (pane.recent === state) pane.recent = null }
+        pane.mixed = state
+        onDispose { if (pane.mixed === state) pane.mixed = null }
     }
-    if (kinds.size > 1 && pane.chosen.isEmpty()) Tabs(listOf<Pair<Kind?, String>>(null to stringResource(R.string.all)) + kinds.map { it to stringResource(it.text) }, wanted) { kind = it }
+    if (kinds.size > 1) Tabs(listOf<Pair<Kind?, String>>(null to stringResource(R.string.all)) + kinds.map { it to stringResource(it.text) }, wanted, isOn = pane.chosen.isEmpty()) { kind = it }
     Box(Modifier.weight(1f)) {
         when {
             files == null -> Waiting()
             rows.isEmpty() -> Empty(stringResource(R.string.nothing_recent))
             else -> FileList(app, rows, state, pane.chosen, { pane.chosen = it }, mark = markByHead) { shell.open(it, pane) }
         }
+    }
+}
+
+// Folders first, then files. away: on a card that is not in the phone
+private class Favorites(val items: List<Item>, val away: List<String>)
+
+@Composable
+private fun ColumnScope.FavoritesBody(shell: Shell, pane: Pane, onRows: (List<Item>) -> Unit) {
+    val app = shell.app
+    var found by remember { mutableStateOf<Favorites?>(null) }
+    val stars = app.settings.stars
+    LaunchedEffect(app.version, stars, app.storages) {
+        found = withContext(Dispatchers.IO) {
+            val (there, away) = stars.partition { app.phone.storageOf(it) != null }
+            Favorites(sorted(there.mapNotNull(app.phone::item), Sort.NAME, foldersFirst = true), away.sorted())
+        }
+    }
+    // The one on a missing card that was pressed
+    var asked by remember { mutableStateOf<String?>(null) }
+    val notThere = stringResource(R.string.not_connected)
+    val rows = remember(found, notThere) {
+        found?.items.orEmpty().map { Shown.One(it, shell.placeOf(it)) } + found?.away.orEmpty().map { Shown.Way("away:$it", it.substringAfterLast('/'), R.drawable.ic_card, notThere) { asked = it } }
+    }
+    LaunchedEffect(found) {
+        val items = found?.items ?: return@LaunchedEffect
+        onRows(items)
+        items.mapTo(HashSet()) { it.key }.let { there -> if (!there.containsAll(pane.chosen)) pane.chosen = pane.chosen.filterTo(HashSet()) { it in there } }
+    }
+    val state = rememberLazyListState()
+    DisposableEffect(state) {
+        pane.mixed = state
+        onDispose { if (pane.mixed === state) pane.mixed = null }
+    }
+    Box(Modifier.weight(1f)) {
+        when {
+            found == null -> Waiting()
+            rows.isEmpty() -> Empty(stringResource(R.string.no_favorites))
+            // All of them have a star here
+            else -> FileList(app, rows, state, pane.chosen, { pane.chosen = it }, mark = markBy(Sort.NAME), hasStars = false) { shell.open(it, pane) }
+        }
+    }
+    asked?.let { path ->
+        Question(path.substringAfterLast('/'), stringResource(R.string.favorite_away), stringResource(R.string.remove), { asked = null }, {
+            asked = null
+            shell.noFavorite(setOf(path))
+        })
     }
 }
 

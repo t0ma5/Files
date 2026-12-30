@@ -80,7 +80,13 @@
     <string name="nothing_found">Nothing found</string>
     <string name="only_large">Larger than 10 MB</string>
     <string name="only_new">Last 7 days</string>
-    <string name="star">Star</string>
+    <string name="favorite">Favorite</string>
+    <string name="favorites">Favorites</string>
+    <string name="no_favorites">No favorites</string>
+    <string name="favorite_removed">Removed from favorites</string>
+    <string name="favorite_away">It’s on a memory card that isn’t in the phone. With the card, the favorite works again.</string>
+    <string name="remove">Remove</string>
+    <string name="in_favorites">The folder is in your favorites now</string>
     <string name="add_to_home">Add to home screen</string>
     <string name="open_with">Open with</string>
     <string name="look_inside">Look inside</string>
@@ -528,7 +534,7 @@
     <string name="notifications">Notifications</string>
     <string name="notifications_note">Shows long copying while you use other apps</string>
     <string name="save_settings">Save settings</string>
-    <string name="save_settings_note">Also the starred folders. Not your files.</string>
+    <string name="save_settings_note">Also the list of your favorites. Not your files.</string>
     <string name="load_settings">Load settings</string>
     <string name="load_settings_note">From a file you saved before</string>
     <string name="loaded">Settings loaded</string>

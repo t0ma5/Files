@@ -263,21 +263,23 @@ fun TopRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Un
     Row(modifier.fillMaxWidth().heightIn(min = 60.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) { content() }
 }
 
-// A row of words in capitals, one of them chosen
+// A row of words in capitals, one of them chosen. icons: shown instead of the word. isOn: false while files are chosen, but the row stays, or the list would jump.
 @Composable
-fun <T> Tabs(tabs: List<Pair<T, String>>, chosen: T, side: Dp = SidePadding, onChoose: (T) -> Unit) {
+fun <T> Tabs(tabs: List<Pair<T, String>>, chosen: T, side: Dp = SidePadding, icons: Map<T, Int> = emptyMap(), isOn: Boolean = true, onChoose: (T) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = (side - 8.dp).coerceAtLeast(0.dp))) {
         for ((tab, name) in tabs) {
             Box(
-                Modifier.selectable(tab == chosen, role = Role.Tab) { onChoose(tab) }.heightIn(min = 48.dp).padding(start = if (side < 8.dp) 0.dp else 8.dp, end = if (side < 8.dp) 16.dp else 8.dp),
+                Modifier.selectable(tab == chosen, isOn, Role.Tab) { onChoose(tab) }.heightIn(min = 48.dp).padding(start = if (side < 8.dp) 0.dp else 8.dp, end = if (side < 8.dp) 16.dp else 8.dp),
                 Alignment.Center,
             ) {
                 // A line too: the two grays alone are hard to tell apart for some
                 val line = Modifier.drawBehind {
                     if (tab == chosen) drawRect(colors.onSurface, Offset(0f, size.height + 4.dp.toPx()), Size(size.width, 2.dp.toPx()))
                 }
-                Caps(name, line, color = if (tab == chosen) colors.onSurface else colors.onSurfaceVariant)
+                val color = if (tab == chosen) colors.onSurface else colors.onSurfaceVariant
+                val icon = icons[tab]
+                if (icon != null) Icon(painterResource(icon), name, line.size(16.dp), color) else Caps(name, line, color = color)
             }
         }
     }

@@ -196,23 +196,19 @@ private fun nameOf(app: FilesApp, places: List<SafPlace>, where: Where): String 
     return storage?.name ?: where.path.substringAfterLast('/').ifEmpty { places.find { it.id == where.place }?.title.orEmpty() }
 }
 
-// The rows above the main folder: cards, folders of other apps, the locked folder, starred folders
+// The rows above the main folder: cards, folders of other apps, the locked folder
 @Composable
 private fun waysOf(shell: Shell, pane: Pane): List<Shown> {
     val app = shell.app
     var places by remember { mutableStateOf<List<SafPlace>>(emptyList()) }
     var hasLocked by remember { mutableStateOf(false) }
-    var stars by remember { mutableStateOf<List<String>>(emptyList()) }
     // Free and whole size of each card
     var sizes by remember { mutableStateOf<Map<String, Pair<Long, Long>>>(emptyMap()) }
-    LaunchedEffect(app.version, app.settings.places, app.settings.stars, app.storages) {
+    LaunchedEffect(app.version, app.settings.places, app.storages) {
         val storages = app.storages
-        val starred = app.settings.stars
         withContext(Dispatchers.IO) {
             places = app.places()
             hasLocked = app.locked.exists()
-            // Without those that are gone, or on a card that is not in the phone
-            stars = starred.sorted().filter { path -> storages.any { path.startsWith(it.path + "/") } && File(path).isDirectory }
             sizes = storages.drop(1).associate { it.path to File(it.path).run { usableSpace to totalSpace } }
         }
     }
@@ -231,9 +227,6 @@ private fun waysOf(shell: Shell, pane: Pane): List<Shown> {
     for (place in places) rows += Shown.Way(place.id, place.title, R.drawable.ic_place, stringResource(R.string.other_app)) { pane.open(Spot(place, "")) }
     if (hasLocked) rows += Shown.Way("locked", stringResource(R.string.locked_folder), R.drawable.ic_lock, null) { shell.show(Page.Locked) }
     if (app.settings.system) rows += Shown.Way("system", stringResource(R.string.system), R.drawable.ic_folder, null) { pane.open(Spot(app.closed.place, "/")) }
-    for (path in stars) {
-        rows += Shown.Way("star:$path", path.substringAfterLast('/'), R.drawable.ic_star_filled, null) { pane.open(Spot(app.phone, path)) }
-    }
     return rows
 }
 

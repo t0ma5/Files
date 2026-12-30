@@ -28,6 +28,8 @@ class Settings(context: Context) {
 
     // Where the app begins. Empty: the top folder of the phone
     var startFolder by Saved(store, "startFolder", "")
+
+    // Favorites: paths of files and folders on the phone and on cards
     var stars by Saved<Set<String>>(store, "stars", emptySet())
 
     // Where the app was left: always kept, but only used when "reopen" is on
@@ -63,7 +65,7 @@ class Settings(context: Context) {
         if (left.size < pairs.size) backupText = textOf(left)
     }
 
-    // Folders and PDFs have a new name or place: what is remembered about them goes along
+    // Folders, PDFs and favorites have a new name or place: what is remembered about them goes along
     fun follow(moves: List<Move>) {
         if (moves.isEmpty()) return
         fun pathOf(old: String) = moves.placeOf(Where(PHONE, old)).let { if (it.place == PHONE) it.path else old }

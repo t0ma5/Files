@@ -203,6 +203,7 @@ open class FilesApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        files.app.data.favorites = { settings.stars }
         // The process that only draws has no right to any of this
         if (android.os.Process.isIsolated()) return
         settings = Settings(this)
