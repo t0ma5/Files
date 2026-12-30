@@ -2,27 +2,15 @@
 
 Minimalist file manager for Android 11+ on phones with arm64. No internet permission, no Google Play services, no ads, no tracking.
 
+![Three phones: the folders of the phone, new files by day, and a search that found words inside texts](docs/pictures/files.png)
+
+![Three phones: a backup with what is new and changed, the locked folder, and an Excel file with its values](docs/pictures/more.png)
+
+<sub>Real screens of the app. The files are made up.</sub>
+
 **[Download the newest version](https://github.com/t0ma5/Files/releases)**: the file that ends in `.apk`. Android asks once whether your browser may install apps.
 
 It has been in use on a real phone since its first release. Programs test every version, also the finished app on a virtual phone with Android 16. Mistakes are still possible, so keep a second copy of what matters to you.
-
-| Folders | Selecting | Recent |
-|---|---|---|
-| ![The main folder of the phone with its folders](docs/pictures/folders.png) | ![Two files are chosen, with copy, move, share and delete at the top](docs/pictures/selected.png) | ![New files by day, with small pictures](docs/pictures/recent.png) |
-| **Search, light theme** | **Used space** | **Locked folder** |
-| ![Files found while typing](docs/pictures/search-light.png) | ![How much each kind of file takes](docs/pictures/space.png) | ![A list of encrypted files](docs/pictures/locked.png) |
-| **Compare folders** | **Inside texts** | **Something failed** |
-| ![Two folders with what is different and what is missing](docs/pictures/compare.png) | ![A search that found words inside a text, with the line](docs/pictures/texts.png) | ![A box with the file that could not be copied, why, and Try again](docs/pictures/failed.png) |
-| **Backup** | **Clean up** | **Sorting** |
-| ![A folder and its backup, with what is new and what has changed](docs/pictures/backup.png) | ![Old downloads with their sizes](docs/pictures/clean-up.png) | ![Newest first, only for this folder](docs/pictures/sorting.png) |
-| **PDF** | **Formatted Markdown** | **Names by content** |
-| ![The first page of a PDF, with the number of pages](docs/pictures/pdf.png) | ![A recipe with headings, a list and a table](docs/pictures/markdown.png) | ![Three photos with their new names, by the time they were taken](docs/pictures/names.png) |
-| **Last changes** | **Backup reminder** | **CSV as a table** |
-| ![What was moved, renamed and deleted, by day](docs/pictures/changes.png) | ![A line above the folders: last backup 40 days ago](docs/pictures/reminder.png) | ![Costs of a trip in rows and columns](docs/pictures/table.png) |
-| **Encrypted backup** | **Folders in two columns** | **Excel as a table** |
-| ![A box that asks for the password of a new backup](docs/pictures/encrypted.png) | ![Folders side by side, the files below them in one column](docs/pictures/columns.png) | ![Two sheets with their values](docs/pictures/excel.png) |
-
-<sub>Screens of the real app. The page of the PDF is drawn by the test. The files are made up.</sub>
 
 ## What it does
 

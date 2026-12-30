@@ -1,0 +1,12 @@
+[
+  { "file": "pictures/files.png", "show": [
+    { "phone": "readme-folders.png", "caption": "Folders" },
+    { "phone": "readme-recent.png", "caption": "Recent" },
+    { "phone": "readme-texts.png", "caption": "Search in texts" }
+  ] },
+  { "file": "pictures/more.png", "show": [
+    { "phone": "readme-backup.png", "caption": "Backup" },
+    { "phone": "readme-locked.png", "caption": "Locked folder" },
+    { "phone": "readme-excel.png", "caption": "Excel files" }
+  ] }
+]
