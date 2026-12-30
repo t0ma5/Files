@@ -206,6 +206,9 @@ def use():
     tap("Compress")
     tap("7z")
     enter_or_press("Compress")
+    find("letter.7z is ready")
+    # It is still selected
+    back()
     tap("letter.7z")
     find("letter.txt")
     back()
@@ -215,6 +218,9 @@ def use():
     tap("Menu")
     tap("Compress")
     enter_or_press("Compress")
+    find("letter.zip is ready")
+    # It is still selected
+    back()
     tap("letter.zip")
     find("letter.txt")
     tap("New")

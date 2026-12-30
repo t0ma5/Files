@@ -804,7 +804,7 @@ class EngineTest {
 
     // Changing a ZIP file
 
-    private fun archive(file: File, password: String? = null) = ArchivePlace(file, file.name, password).also { runBlocking { it.open() } }
+    private fun zipAt(file: File, password: String? = null) = ArchivePlace(file, file.name, password).also { runBlocking { it.open() } }
     private fun ArchivePlace.change(what: ZipChange) = runBlocking { change(what, phone, bin) {} }
     private fun ArchivePlace.add(folder: String, vararg files: File, ask: suspend (Clashing) -> Answer = never) = runBlocking { change(planToAdd(files.map(::item), folder, ask), phone, bin) {} }
 
@@ -817,7 +817,7 @@ class EngineTest {
         val file = File(inside, "a.zip")
         ZipTools.make(file, "one.txt" to "1", "deep/er/two.txt" to "2", "../evil.txt" to "x", "deep/three.txt" to "3", "deeper.txt" to "4")
         val before = file.readBytes()
-        val archive = archive(file)
+        val archive = zipAt(file)
         val steps = archive.change(ZipChange(remove = setOf("deep/er", "one.txt")))
         assertEquals(mapOf("../evil.txt" to "x", "deep/three.txt" to "3", "deeper.txt" to "4"), insideOf(file))
         runBlocking { archive.renew() }
@@ -841,7 +841,7 @@ class EngineTest {
     fun zipBecomesEmptyAndFull() {
         val file = File(inside, "a.zip")
         ZipTools.make(file, "one.txt" to "1")
-        val archive = archive(file)
+        val archive = zipAt(file)
         archive.change(ZipChange(remove = setOf("one.txt")))
         assertEquals(22L, file.length())
         archive.add("", inside.with("two.txt", "2"))
@@ -852,7 +852,7 @@ class EngineTest {
     fun zipTakesFiles() {
         val file = File(inside, "a.zip")
         ZipTools.make(file, "one.txt" to "old", "trip/map.txt" to "old", "trip/plan" to "a file")
-        val archive = archive(file)
+        val archive = zipAt(file)
         inside.with("new/trip/map.txt", "new")
         inside.with("new/trip/more/deep.txt", "deep")
         inside.with("new/trip/plan/x.txt", "x")
@@ -897,7 +897,7 @@ class EngineTest {
                 }
             }).also { zip.write("text of $name".toByteArray()) }
         }
-        val archive = archive(file)
+        val archive = zipAt(file)
         archive.change(ZipChange(remove = setOf("a.txt")))
         archive.change(ZipChange(rename = "c.txt" to "longer name.txt"))
         java.util.zip.ZipFile(file).use { zip ->
@@ -948,7 +948,7 @@ class EngineTest {
     fun zipNamesThatAreTaken() {
         val file = File(inside, "a.zip")
         ZipTools.make(file, "one.txt" to "1", "two.txt" to "2", "deep/three.txt" to "3")
-        val archive = archive(file)
+        val archive = zipAt(file)
         for (change in listOf(ZipChange(rename = "one.txt" to "two.txt"), ZipChange(rename = "one.txt" to "deep"), ZipChange(add = mapOf("deep" to null)))) {
             try {
                 archive.change(change)
@@ -966,7 +966,7 @@ class EngineTest {
     fun zipWasChangedMeanwhile() {
         val file = File(inside, "a.zip")
         ZipTools.make(file, "one.txt" to "1", "two.txt" to "2")
-        val archive = archive(file)
+        val archive = zipAt(file)
         ZipTools.make(file, "two.txt" to "a new text", "three.txt" to "3")
         archive.change(ZipChange(remove = setOf("two.txt")))
         assertEquals(mapOf("three.txt" to "3"), insideOf(file))
@@ -987,7 +987,7 @@ class EngineTest {
         val file = File(inside, "a.zip")
         ZipTools.make(file, "one.txt" to "1", "two.txt" to "2")
         val bytes = file.readBytes()
-        val archive = archive(file)
+        val archive = zipAt(file)
         try {
             runBlocking {
                 val job = coroutineContext[kotlinx.coroutines.Job]!!
@@ -1006,7 +1006,7 @@ class EngineTest {
     fun zipWithVeryManyFiles() {
         val file = File(inside, "a.zip")
         java.util.zip.ZipOutputStream(file.outputStream().buffered()).use { zip -> for (i in 0 until 66_000) zip.putNextEntry(java.util.zip.ZipEntry("$i.txt")) }
-        val archive = archive(file)
+        val archive = zipAt(file)
         archive.change(ZipChange(remove = setOf("7.txt")))
         java.util.zip.ZipFile(file).use {
             assertEquals(65_999, it.size())
@@ -1035,7 +1035,7 @@ class EngineTest {
             zip.putNextEntry(java.util.zip.ZipEntry("last.txt"))
             zip.write("the end".toByteArray())
         }
-        val archive = archive(file)
+        val archive = zipAt(file)
         fun look(name: String) = java.util.zip.ZipFile(file).use { zip ->
             assertEquals(count.toLong() shl 20, zip.getEntry("large.bin").size)
             assertEquals("the end", zip.getInputStream(zip.getEntry(name)).readBytes().decodeToString())
@@ -1056,7 +1056,7 @@ class EngineTest {
         val file = File(inside, "locked.zip")
         ZipTools.make(file, "one.txt" to "1")
         for (password in listOf(null, "wrong", "secret")) {
-            val archive = archive(file, password)
+            val archive = zipAt(file, password)
             try {
                 archive.checkPassword()
                 assertEquals("secret", password)
