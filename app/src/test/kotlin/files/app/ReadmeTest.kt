@@ -146,7 +146,7 @@ class ReadmeTest {
     }
 
     @Test
-    fun fastScroll() = with(hands) {
+    fun fastScroll(): Unit = with(hands) {
         val main = Environment.getExternalStorageDirectory()
         val names = listOf("Invoice", "Ferry ticket", "Receipt", "Contract", "Letter", "Hotel", "Insurance", "Bill")
         for (i in 0 until 160) main.with("Scans/${names[i * 5 % 8]} ${1200 - i * 3}.pdf", "x".repeat(40_000 + i * 7_919 % 900_000), age = i * 3 * 86_400_000L + 3_600_000L)
@@ -164,6 +164,7 @@ class ReadmeTest {
         }
         picture("readme-scroll")
         line.performTouchInput { up() }
+        Unit
     }
 
     @Test

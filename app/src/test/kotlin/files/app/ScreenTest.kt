@@ -146,7 +146,7 @@ class ScreenTest : Screens() {
     }
 
     @Test
-    fun scrollFast() = with(hands) {
+    fun scrollFast(): Unit = with(hands) {
         for (i in 0 until 26) for (j in 0 until 6) main.with("Many/${'a' + i} $j.txt", age = (i * 6 + j) * 5L * 86_400_000)
         for (i in 0 until 14) main.with("Few/$i.txt")
         rule.runOnUiThread { app.lookAgain() }
@@ -191,6 +191,7 @@ class ScreenTest : Screens() {
         val mark = line()[0].fetchSemanticsNode().config[SemanticsProperties.StateDescription]
         assertTrue(mark, Regex("[A-Z][a-z]+ 20[0-9][0-9]").matches(mark))
         leave()
+        Unit
     }
 
     // What was chosen far below doesn't run away when the list gets longer
