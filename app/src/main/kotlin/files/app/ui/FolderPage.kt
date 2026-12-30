@@ -82,6 +82,7 @@ fun rememberListing(app: FilesApp, spot: Spot, onlyFolders: Boolean = false): Li
         val hidden = settings.hidden
         listing = withContext(Dispatchers.IO) {
             try {
+                (spot.place as? ArchivePlace)?.renew()
                 Listing(sorted(spot.place.list(spot.path).filter { (hidden || !it.name.startsWith(".")) && (!onlyFolders || it.isFolder) }, sort, foldersFirst))
             } catch (e: IOException) {
                 Listing(error = e)

@@ -125,6 +125,23 @@ class ReadmeTest {
     }
 
     @Test
+    fun tabs() = with(hands) {
+        tap("Documents")
+        menu("New tab")
+        tap("Download")
+        waitForText("Summer.zip")
+        press("New tab")
+        tap("Pictures")
+        waitForText("Lapland 1.png")
+        tap("Download")
+        waitForText("Summer.zip")
+        picture("readme-tabs")
+        tap("Summer.zip")
+        press("New")
+        picture("readme-zip")
+    }
+
+    @Test
     fun compare() = with(hands) {
         val now = System.currentTimeMillis() / 1000 * 1000
         for (name in listOf("Lease 2026.pdf", "Recipes.md", "House/Boiler manual.pdf", "Taxes/2025.pdf")) {
@@ -135,7 +152,7 @@ class ReadmeTest {
         File(app.main, "Backup/Packing list.txt").apply { writeBytes(ByteArray(590)) }.setLastModified(now - 9 * 86_400_000L)
         rule.runOnUiThread { app.lookAgain() }
         tap("Documents")
-        menu("Second folder")
+        menu("New tab")
         tap("Backup")
         waitForText("Budget.ods")
         menu("Compare folders")

@@ -184,7 +184,7 @@ private class LibWriter(file: File, private val kind: ArchiveKind, password: Str
 }
 
 // Old ZIP files don't say how their names are written
-private fun guess(name: ByteArray): String {
+fun guess(name: ByteArray): String {
     for (set in listOf("UTF-8", "IBM437")) {
         try {
             return Charset.forName(set).newDecoder().decode(ByteBuffer.wrap(name)).toString()
@@ -197,64 +197,105 @@ private fun guess(name: ByteArray): String {
 }
 
 // An archive as a place that can only be read. Its files are inside a tree of folders, also when the archive doesn't name those.
+// A ZIP file can be changed too, but not as other places: see ZipEdit.kt
 class ArchivePlace(val file: File, val title: String, var password: String?) : Place {
     override val id = "archive:${file.path}"
-    private val folders = LinkedHashMap<String, LinkedHashMap<String, Item>>().apply { put("", LinkedHashMap()) }
 
-    // Clean path to the one in the archive
-    private val names = HashMap<String, String>()
+    // What was in it when it was read last. length, changed: of the file, to see if it is still the same
+    private inner class Contents(val length: Long, val changed: Long) {
+        val folders = LinkedHashMap<String, LinkedHashMap<String, Item>>().apply { put("", LinkedHashMap()) }
 
-    // Names that would have led out of the folder, and links
-    var leftOut = 0
-        private set
-    var hasEncrypted = false
-        private set
-    private val sealed = HashSet<String>()
+        // Clean path to the one in the archive
+        val names = HashMap<String, String>()
+        val sealed = HashSet<String>()
+        var leftOut = 0
+        var hasEncrypted = false
+        var smallest: Item? = null
 
-    // No password helps
-    fun isSealed(path: String) = path in sealed
-
-    // Reads the whole table once
-    suspend fun open() {
-        ArchiveTools.reader(file, password).use { reader ->
-            while (true) {
-                coroutineContext.ensureActive()
-                val entry = reader.next() ?: break
-                val path = safePath(entry.path)
-                if (entry.isEncrypted) hasEncrypted = true
-                if (path == null || entry.isLink) {
-                    // "./" is the folder itself
-                    if (entry.path.trim('.', '/').isNotEmpty() || ".." in entry.path) leftOut++
-                    continue
-                }
-                addFolder(parent(path)!!)
-                if (entry.isFolder) {
-                    addFolder(path, entry.changed)
-                } else if (path !in folders) {
-                    folders.getValue(parent(path)!!)[path] = Item(this, path, path.substringAfterLast('/'), false, entry.size, entry.changed)
-                    names[path] = entry.path
-                    if (entry.isSealed) sealed += path
-                }
+        fun add(entry: Entry) {
+            val path = safePath(entry.path)
+            if (entry.isEncrypted) hasEncrypted = true
+            if (path == null || entry.isLink) {
+                // "./" is the folder itself
+                if (entry.path.trim('.', '/').isNotEmpty() || ".." in entry.path) leftOut++
+                return
             }
+            addFolder(parent(path)!!)
+            if (entry.isFolder) {
+                addFolder(path, entry.changed)
+            } else if (path !in folders) {
+                val item = Item(this@ArchivePlace, path, path.substringAfterLast('/'), false, entry.size, entry.changed)
+                folders.getValue(parent(path)!!)[path] = item
+                names[path] = entry.path
+                if (entry.isSealed) sealed += path
+                if (entry.isEncrypted && item.size != 0L && smallest.let { it == null || item.size in 0 until it.size }) smallest = item
+            }
+        }
+
+        private fun addFolder(path: String, changed: Long = -1) {
+            if (path in folders) return
+            val parent = parent(path)!!
+            addFolder(parent)
+            folders[path] = LinkedHashMap()
+            folders.getValue(parent)[path] = Item(this@ArchivePlace, path, path.substringAfterLast('/'), true, -1, changed)
         }
     }
 
-    private fun addFolder(path: String, changed: Long = -1) {
-        if (path in folders) return
-        val parent = parent(path)!!
-        addFolder(parent)
-        folders[path] = LinkedHashMap()
-        folders.getValue(parent)[path] = Item(this, path, path.substringAfterLast('/'), true, -1, changed)
+    @Volatile
+    private var now = Contents(-1, -1)
+
+    // Names that would have led out of the folder, and links
+    val leftOut get() = now.leftOut
+    val hasEncrypted get() = now.hasEncrypted
+
+    // No password helps
+    fun isSealed(path: String) = path in now.sealed
+
+    // All files in it, with their sizes
+    fun files(): Map<String, Long> = now.folders.values.flatMap { it.values }.filter { !it.isFolder }.associate { it.path to it.size }
+
+    // Reads the whole table once
+    suspend fun open() {
+        val new = Contents(file.length(), file.lastModified())
+        ArchiveTools.reader(file, password).use { reader ->
+            while (true) {
+                coroutineContext.ensureActive()
+                new.add(reader.next() ?: break)
+            }
+        }
+        now = new
+    }
+
+    fun isOld() = file.length() != now.length || file.lastModified() != now.changed
+
+    // It was changed, here or by another app
+    suspend fun renew() {
+        if (!file.isFile) throw Trouble(R.string.file_gone)
+        if (isOld()) open()
+    }
+
+    // Reads the smallest file that needs it. What is added with another password could never be opened together with the rest.
+    suspend fun checkPassword() {
+        if (!hasEncrypted) return
+        if (password == null) throw NeedsPassword(false)
+        val item = now.smallest ?: return
+        val buffer = ByteArray(64 * 1024)
+        try {
+            read(item.path).use { while (it.read(buffer) >= 0) coroutineContext.ensureActive() }
+        } catch (e: Trouble) {
+            // An old kind of ZIP takes one wrong password out of 256, and then what comes out is nonsense
+            throw if (e.text == R.string.archive_broken) NeedsPassword(true) else e
+        }
     }
 
     override fun canChange(path: String) = false
     override fun parent(path: String): String? = if (path.isEmpty()) null else path.substringBeforeLast('/', "")
-    override fun list(path: String): List<Item> = folders[path]?.values?.toList() ?: throw Trouble(R.string.folder_gone)
-    override fun item(path: String): Item? = if (path.isEmpty()) Item(this, "", title, true, -1, -1) else folders[parent(path)]?.get(path)
+    override fun list(path: String): List<Item> = now.folders[path]?.values?.toList() ?: throw Trouble(R.string.folder_gone)
+    override fun item(path: String): Item? = if (path.isEmpty()) Item(this, "", title, true, -1, -1) else now.folders[parent(path)]?.get(path)
 
     // From the beginning of the archive to this file: for one file only
     override fun read(path: String): InputStream {
-        val wanted = names[path] ?: throw Trouble(R.string.file_gone)
+        val wanted = now.names[path] ?: throw Trouble(R.string.file_gone)
         val reader = ArchiveTools.reader(file, password)
         try {
             while (true) {
@@ -380,12 +421,33 @@ class ArchivePlace(val file: File, val title: String, var password: String?) : P
     }
 }
 
+// Gives back how large it was. onRead: how much came just now
+suspend fun ArchiveWriter.addFile(item: Item, path: String, onRead: (Int) -> Unit = {}): Long {
+    // The size is written first, so it must be right
+    val now = item.place.item(item.path) ?: throw Trouble(R.string.file_gone)
+    add(Entry(path, false, false, now.size, now.changed, false))
+    var size = 0L
+    val buffer = ByteArray(64 * 1024)
+    item.place.read(item.path).use { input ->
+        while (true) {
+            coroutineContext.ensureActive()
+            val length = input.read(buffer)
+            if (length < 0) break
+            size += length
+            if (size > now.size) throw Trouble(R.string.changed_meanwhile)
+            write(buffer, length)
+            onRead(length)
+        }
+    }
+    if (size != now.size) throw Trouble(R.string.changed_meanwhile)
+    return size
+}
+
 // The archive gets a temporary name until it is whole
 suspend fun compress(items: List<Item>, kind: ArchiveKind, password: String?, phone: PhonePlace, folder: String, name: String, onFile: (Int) -> Unit): String {
     val between = phone.child(folder, partName())
     var isWhole = false
     var done = 0
-    val buffer = ByteArray(64 * 1024)
     try {
         ArchiveTools.writer(File(between), kind, password).use { writer ->
             suspend fun add(item: Item, path: String) {
@@ -396,21 +458,7 @@ suspend fun compress(items: List<Item>, kind: ArchiveKind, password: String?, ph
                     for (one in item.place.list(item.path)) add(one, "$path/${one.name}")
                     return
                 }
-                // The size is written first, so it must be right
-                val now = item.place.item(item.path) ?: throw Trouble(R.string.file_gone)
-                writer.add(Entry(path, false, false, now.size, now.changed, false))
-                var size = 0L
-                item.place.read(item.path).use { input ->
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val length = input.read(buffer)
-                        if (length < 0) break
-                        size += length
-                        if (size > now.size) throw Trouble(R.string.changed_meanwhile)
-                        writer.write(buffer, length)
-                    }
-                }
-                if (size != now.size) throw Trouble(R.string.changed_meanwhile)
+                writer.addFile(item, path)
                 onFile(++done)
             }
             for (item in items) add(item, item.name)

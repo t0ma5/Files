@@ -1,5 +1,9 @@
 package files.app
 
+import files.app.data.Bin
+import files.app.data.ZipChange
+import files.app.data.change
+import files.app.data.planToAdd
 import androidx.test.platform.app.InstrumentationRegistry
 import files.app.data.ArchiveKind
 import files.app.data.ArchivePlace
@@ -88,6 +92,94 @@ class RealArchiveTest {
         }
         archive.password = "correct horse ä"
         assertEquals(tree(File(inside, "Äiti 母")), tree(File(takeOut(archive), "Äiti 母")))
+    }
+
+    private val bin = Bin(phone, { listOf(inside.path) })
+    private fun ArchivePlace.change(what: ZipChange) = runBlocking { change(what, phone, bin) {} }
+
+    // Java reads it in its own way
+    private fun insideOf(file: File) = java.util.zip.ZipFile(file).use { zip -> zip.entries().asSequence().associate { it.name to zip.getInputStream(it).readBytes().decodeToString() } }
+
+    @Test
+    fun zipIsChanged() {
+        val archive = make(ArchiveKind.ZIP)
+        val from = File(inside, "Äiti 母")
+        val more = File(inside, "more").apply { mkdirs() }
+        File(more, "four.txt").writeText("four")
+        File(from, "none.txt").delete()
+        runBlocking {
+            archive.open()
+            archive.change(ZipChange(remove = setOf("Äiti 母/none.txt")))
+            archive.change(ZipChange(rename = "Äiti 母/deep" to "very deep"))
+            archive.change(archive.planToAdd(listOf(phone.item(more.path)!!), "Äiti 母") { throw AssertionError() }, phone, bin) {}
+            archive.renew()
+        }
+        File(from, "deep").renameTo(File(from, "very deep"))
+        more.renameTo(File(from, "more"))
+        assertEquals(tree(from), tree(File(takeOut(archive), "Äiti 母")))
+        assertEquals("four", insideOf(archive.file)["Äiti 母/more/four.txt"])
+        // Down to nothing, and up again
+        archive.change(ZipChange(remove = setOf("Äiti 母")))
+        runBlocking { archive.renew() }
+        assertEquals(0, archive.list("").size)
+        archive.change(ZipChange(add = mapOf("one.txt" to phone.item(File(from, "more/four.txt").path))))
+        assertEquals(mapOf("one.txt" to "four"), insideOf(archive.file))
+    }
+
+    @Test
+    fun zipWithPasswordIsChanged() {
+        val archive = make(ArchiveKind.ZIP, "correct horse")
+        val from = File(inside, "Äiti 母")
+        runBlocking { archive.open() }
+        // These two don't need it
+        archive.change(ZipChange(remove = setOf("Äiti 母/none.txt")))
+        archive.change(ZipChange(rename = "Äiti 母/large.bin" to "larger.bin"))
+        File(from, "none.txt").delete()
+        File(from, "large.bin").renameTo(File(from, "larger.bin"))
+        for (password in listOf(null, "wrong")) {
+            archive.password = password
+            try {
+                runBlocking { archive.checkPassword() }
+                fail("Took $password")
+            } catch (e: NeedsPassword) {
+                assertEquals(password != null, e.isWrong)
+            }
+        }
+        archive.password = "correct horse"
+        val more = File(from, "more.txt").apply { writeText("more") }
+        runBlocking {
+            archive.checkPassword()
+            archive.change(archive.planToAdd(listOf(phone.item(more.path)!!), "Äiti 母") { throw AssertionError() }, phone, bin) {}
+            archive.renew()
+        }
+        assertEquals(tree(from), tree(File(takeOut(archive), "Äiti 母")))
+        // What came in is locked too
+        archive.password = null
+        try {
+            archive.read("Äiti 母/more.txt").use { it.readBytes() }
+            fail("Not locked")
+        } catch (_: NeedsPassword) {
+        }
+    }
+
+    // Names from the time before Unicode, as Windows still writes them
+    @Test
+    fun oldNamesAreChanged() {
+        val file = File(inside, "old.zip")
+        java.util.zip.ZipOutputStream(file.outputStream(), java.nio.charset.Charset.forName("IBM437")).use { zip ->
+            for (name in listOf("Hyvää/yö.txt", "Hyvää/päivä.txt")) {
+                zip.putNextEntry(java.util.zip.ZipEntry(name))
+                zip.write(name.toByteArray())
+            }
+        }
+        val archive = ArchivePlace(file, "old.zip", null)
+        runBlocking { archive.open() }
+        assertEquals(setOf("Hyvää/yö.txt", "Hyvää/päivä.txt"), archive.files().keys)
+        archive.change(ZipChange(rename = "Hyvää/yö.txt" to "ilta 母.txt"))
+        runBlocking { archive.renew() }
+        assertEquals(setOf("Hyvää/ilta 母.txt", "Hyvää/päivä.txt"), archive.files().keys)
+        archive.change(ZipChange(rename = "Hyvää" to "Näkemiin"))
+        assertEquals(mapOf("Näkemiin/ilta 母.txt" to "Hyvää/yö.txt", "Näkemiin/päivä.txt" to "Hyvää/päivä.txt"), insideOf(file))
     }
 
     @Test

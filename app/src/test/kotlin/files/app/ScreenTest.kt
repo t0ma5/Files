@@ -515,7 +515,7 @@ class ToolScreenTest : Screens() {
     @Test
     fun twoFolders() = with(hands) {
         tap("Documents")
-        menu("Second folder")
+        menu("New tab")
         waitForText("Phone")
         tap("Download")
         waitForText("report.pdf")
@@ -525,7 +525,156 @@ class ToolScreenTest : Screens() {
         select("letter.txt")
         menu("Copy to the other")
         waitFor("copied") { File(main, "Download/letter.txt").exists() }
-        menu("Close second folder")
+        menu("Close tab")
+    }
+
+    @Test
+    fun manyTabs() = with(hands) {
+        main.with("Music/song.txt")
+        rule.runOnUiThread { app.lookAgain() }
+        tap("Documents")
+        menu("New tab")
+        tap("Download")
+        waitForText("report.pdf")
+        press("New tab")
+        tap("Music")
+        waitForText("song.txt")
+        picture("tabs")
+        press("Menu")
+        picture("tabs-menu")
+        tap("Select")
+        tap("song.txt")
+        menu("Copy to another tab")
+        waitForText("Copy to which tab?")
+        picture("which-tab")
+        tap("Phone/Documents")
+        waitFor("copied") { File(main, "Documents/song.txt").exists() }
+        assertFalse(File(main, "Download/song.txt").exists())
+        // The one that was used before comes back
+        press("Close tab")
+        waitForText("report.pdf")
+        assertFalse(sees("Music"))
+        // Each has its own first page, with "Recent"
+        press("New tab")
+        select("Music")
+        menu("Open in new tab")
+        waitForText("song.txt")
+        back()
+        waitForText("notes.txt")
+        tap("Recent")
+        waitForText("report.pdf")
+        tap("Documents")
+        waitForText("letter.txt")
+        menu("Close other tabs")
+        waitForText("3 tabs closed")
+        assertFalse(sees("Download"))
+        tap("Undo")
+        waitForText("Download")
+        waitForText("letter.txt")
+        tap("Download")
+        waitForText("report.pdf")
+    }
+
+    @Test
+    @Config(qualifiers = "w740dp-h360dp-xhdpi")
+    fun tabsOnTheSide() = with(hands) {
+        main.with("Music/song.txt")
+        rule.runOnUiThread { app.lookAgain() }
+        tap("Documents")
+        waitForText("letter.txt")
+        press("Menu")
+        tap("New tab")
+        tap("Download")
+        waitForText("report.pdf")
+        assertTrue(sees("letter.txt"))
+        press("New tab")
+        tap("Music")
+        waitForText("song.txt")
+        assertTrue(sees("report.pdf"))
+        assertFalse(sees("letter.txt"))
+        picture("tabs-wide")
+        // A tab that is not to be seen comes beside the one that was used last
+        tap("Documents")
+        waitForText("letter.txt")
+        assertTrue(sees("song.txt"))
+        assertFalse(sees("report.pdf"))
+    }
+
+    // A folder that is open in another tab gets a new name
+    @Test
+    fun tabFollows() = with(hands) {
+        tap("Documents")
+        waitForText("letter.txt")
+        menu("New tab")
+        menu("Select")
+        // The first one is the tab
+        tap("Documents", 1)
+        menu("Rename")
+        type("Name", "Papers", 0)
+        tap("Rename")
+        waitForText("Renamed")
+        // The tab and the folder
+        waitFor("both") { rule.onAllNodes(hasText("Papers") and hasClickAction()).fetchSemanticsNodes().size == 2 }
+        tap("Papers")
+        waitForText("letter.txt")
+    }
+
+    @Test
+    fun changeZip() = with(hands) {
+        fun inside() = java.util.zip.ZipFile(File(main, "photos.zip")).use { zip -> zip.entries().asSequence().associate { it.name to zip.getInputStream(it).readBytes().decodeToString() } }
+        val old = File(main, "photos.zip").readBytes()
+        tap("photos.zip")
+        select("readme.txt")
+        menu("Rename")
+        type("Name", "hello", 0)
+        tap("Rename")
+        waitForText("hello.txt")
+        assertEquals(mapOf("Lapland/one.txt" to "1", "hello.txt" to "hello"), inside())
+        press("New")
+        picture("zip-new")
+        tap("Add files")
+        tap("notes.txt")
+        waitForText("Add 1")
+        picture("zip-add")
+        tap("Add 1")
+        waitForText("1 added to photos.zip")
+        waitForText("notes.txt")
+        assertEquals("one\ntwo\n", inside()["notes.txt"])
+        tap("Lapland")
+        waitForText("one.txt")
+        press("New")
+        tap("New folder")
+        type("Name", "Maps")
+        tap("Create")
+        waitForText("Maps")
+        assertTrue("Lapland/Maps/" in inside())
+        back()
+        select("hello.txt")
+        picture("zip-selected")
+        press("Delete")
+        waitForText("1 deleted from photos.zip")
+        waitUntilGone("hello.txt")
+        picture("zip-deleted")
+        assertFalse("hello.txt" in inside())
+        tap("Undo")
+        waitForText("hello.txt")
+        assertEquals("hello", inside()["hello.txt"])
+        // The first one too
+        assertTrue(app.bin.list().any { File(it.item.path).readBytes().contentEquals(old) })
+        assertEquals(emptyList<String>(), main.list()!!.filter { it.startsWith(".files-part") || it.startsWith("waiting") })
+    }
+
+    @Test
+    fun copyIntoZip() = with(hands) {
+        tap("photos.zip")
+        waitForText("Lapland")
+        menu("New tab")
+        select("notes.txt")
+        menu("Copy to the other")
+        waitForText("1 added to photos.zip")
+        tap("photos.zip")
+        waitForText("notes.txt")
+        assertTrue(File(main, "notes.txt").exists())
     }
 
     @Test
@@ -533,7 +682,7 @@ class ToolScreenTest : Screens() {
         main.with("Download/letter.txt", "Dear Bert")
         main.with("Documents/trip/one.txt")
         tap("Documents")
-        menu("Second folder")
+        menu("New tab")
         tap("Download")
         waitForText("report.pdf")
         press("Menu")
@@ -1033,7 +1182,7 @@ class ToolScreenTest : Screens() {
     fun foldersStayOpen() = with(hands) {
         tap("Documents")
         waitForText("letter.txt")
-        menu("Second folder")
+        menu("New tab")
         tap("Download")
         waitForText("report.pdf")
         val two = listOf("Documents", "Download").map { File(main, it).path }

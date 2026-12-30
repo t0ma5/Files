@@ -1,6 +1,11 @@
 // What the pages have in common: which folder is open, what is chosen, and what can be done with it
 package files.app.ui
 
+import files.app.data.ZipChange
+import files.app.data.change
+import files.app.data.planToAdd
+import files.app.data.placeOf
+import files.app.data.endingOf
 import files.app.data.SealedPlace
 import files.app.data.real
 import files.app.data.Grown
@@ -104,11 +109,17 @@ data class Spot(val place: Place, val path: String) {
     val key get() = place.id + ":" + path
 }
 
-// One folder page with the way back. Two of them when two folders are open.
-class Pane(first: Spot) {
-    var trail by mutableStateOf(listOf(first))
+// One folder page with the way back. One for each tab.
+class Pane(way: List<Spot>) {
+    constructor(first: Spot) : this(listOf(first))
+
+    var trail by mutableStateOf(way)
         private set
     val here get() = trail.last()
+    val isHome get() = trail.size == 1
+
+    // On the first page: what is new, instead of the folders
+    var isRecent by mutableStateOf(false)
     var chosen by mutableStateOf<Set<String>>(emptySet())
 
     // Going back shows each folder at the place where it was
@@ -132,6 +143,12 @@ class Pane(first: Spot) {
         trail = listOf(spot)
     }
 
+    // A folder has a new name or place
+    fun follow(moves: List<Move>) {
+        val now = trail.map { spot -> moves.placeOf(Where(spot.place.id, spot.path)).let { if (it.place == spot.place.id) Spot(spot.place, it.path) else spot } }
+        if (now != trail) trail = now
+    }
+
     // One of the folders in the path row
     fun upTo(spot: Spot) {
         chosen = emptySet()
@@ -148,7 +165,7 @@ sealed interface Page {
     class Pictures(val items: List<Item>, val at: Int) : Page
     class Play(val items: List<Item>, val at: Int) : Page
     class Details(val items: List<Item>) : Page
-    class Choose(val title: Int, val action: Int, val start: Spot?, val onChoose: (Spot) -> Unit) : Page
+    class Choose(val title: Int, val action: Int, val start: Spot?, val onFiles: ((List<Item>) -> Unit)? = null, val onChoose: (Spot) -> Unit) : Page
     class NewNamesOf(val items: List<Item>) : Page
     class Compare(val first: Spot, val second: Spot) : Page
     class Backup(val from: Spot, val to: Spot) : Page
@@ -195,6 +212,7 @@ sealed interface Ask {
     class BackupPassword(val spot: Spot, val root: String, val onOpen: (Spot) -> Unit) : Ask
     class NewBackupPassword(val place: SealedPlace) : Ask
     class Sorting(val spot: Spot) : Ask
+    class WhichTab(val title: Int, val tabs: List<Spot>, val onChoose: (Spot) -> Unit) : Ask
     class InstallParts(val item: Item, val file: File, val parts: AppParts) : Ask
 }
 
@@ -230,6 +248,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     // "Phone/Documents/Travel"
     fun wayText(spot: Spot): String {
         val place = spot.place.real
+        if (place is ArchivePlace) return place.child(place.title, spot.path).trimEnd('/')
         val top = if (place is SafPlace) place.title else app.storages.find { spot.path == it.path || spot.path.startsWith(it.path + "/") }?.let { it.name ?: text(R.string.phone) }.orEmpty()
         val below = if (place is SafPlace) spot.path else spot.path.removePrefix(app.phone.storageOf(spot.path).orEmpty()).trim('/')
         return if (below.isEmpty()) top else "$top/$below"
@@ -292,6 +311,10 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     // Copying and moving
 
     fun transfer(items: List<Item>, isMove: Boolean, to: Spot) {
+        if (to.place is ArchivePlace) {
+            addToZip(to.place, items, to.path)
+            return
+        }
         if (to.place is PhonePlace) app.settings.remember(to.path)
         val archive = items.firstOrNull()?.place as? ArchivePlace
         if (archive != null) {
@@ -513,6 +536,12 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     // Deleting
 
     fun delete(items: List<Item>, onDone: () -> Unit = {}) {
+        val archive = items.firstOrNull()?.place as? ArchivePlace
+        if (archive != null) {
+            onDone()
+            changeZip(archive, { count(R.plurals.deleted_from, items.size, items.size, archive.title) }) { ZipChange(remove = items.mapTo(HashSet()) { it.path }) }
+            return
+        }
         if (items.all { it.place.hasBin(it.path) }) {
             onDone()
             quickly {
@@ -569,14 +598,29 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
 
     // Names
 
-    fun make(spot: Spot, name: String, isFolder: Boolean) = quickly {
+    fun make(spot: Spot, name: String, isFolder: Boolean) {
         val path = spot.place.child(spot.path, name)
+        val archive = spot.place as? ArchivePlace
+        if (archive == null) makeThere(spot, path, isFolder)
+        else changeZip(archive, { count(R.plurals.added_to, 1, 1, archive.title) }) {
+            if (archive.item(path) != null) throw Trouble(R.string.name_taken)
+            ZipChange(add = mapOf(path to null))
+        }
+    }
+
+    private fun makeThere(spot: Spot, path: String, isFolder: Boolean) = quickly {
         if (spot.place.item(path) != null) throw Trouble(R.string.name_taken)
         if (isFolder) spot.place.makeFolder(path) else spot.place.write(path).close()
         null
     }
 
-    fun rename(item: Item, name: String) = quickly {
+    fun rename(item: Item, name: String) {
+        val archive = item.place as? ArchivePlace
+        if (archive == null) renameThere(item, name)
+        else changeZip(archive, { text(R.string.renamed) }) { ZipChange(rename = item.path to name) }
+    }
+
+    private fun renameThere(item: Item, name: String) = quickly {
         val to = item.place.child(item.place.parent(item.path).orEmpty(), name)
         item.place.rename(item.path, to);
         {
@@ -586,9 +630,13 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         }
     }
 
+    // The tabs, while they are there
+    var onMoved: (List<Move>) -> Unit = {}
+
     // Stars, sortings, backups, pages of PDFs and icons belong to a folder or a file, not to its old name
     private fun follow(moves: List<Move>) {
         if (moves.isEmpty()) return
+        onMoved(moves)
         app.settings.follow(moves)
         app.scope.launch(Dispatchers.IO) { quietly { moveFolderIcons(app, moves) }
             app.space.follow(moves)
@@ -778,6 +826,47 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
             }
         }
     }
+
+    // Only simple ZIP files that are on the phone. Copies of those from other apps would be changed for nothing.
+    fun canChange(place: Place) = place is ArchivePlace && endingOf(place.file.name) in setOf("zip", "cbz") && app.phone.hasBin(place.file.path)
+
+    // done: what is said when it went well, with the number of things that came in
+    private fun changeZip(archive: ArchivePlace, done: (Int) -> String, plan: suspend (Running) -> ZipChange) {
+        var steps = emptyList<Step>()
+        var added = 0
+        app.jobs.start(R.string.changing_zip, { running ->
+            archive.renew()
+            val change = plan(running)
+            added = change.added
+            if (!change.isNothing) steps = archive.change(change, app.phone, app.bin) { running.tell(it, text(R.string.changing_zip)) }
+        }) { error ->
+            when {
+                error is NeedsPassword -> {
+                    archive.password = null
+                    ask = Ask.ArchivePassword(Item(app.phone, archive.file.path, archive.title, false, -1, -1), error.isWrong) {
+                        archive.password = it
+                        changeZip(archive, done, plan)
+                    }
+                }
+                error is CancellationException -> app.tell(text(R.string.stopped))
+                error != null -> app.tell(wordsFor(error))
+                steps.isNotEmpty() -> app.tell(done(added), undoing(steps))
+            }
+        }
+    }
+
+    fun addToZip(archive: ArchivePlace, items: List<Item>, folder: String) = changeZip(archive, { count(R.plurals.added_to, it, it, archive.title) }) { running ->
+        // Before any question about names
+        archive.checkPassword()
+        archive.planToAdd(items, folder, running::ask)
+    }
+
+    fun chooseForZip(archive: ArchivePlace, folder: String) = show(
+        Page.Choose(R.string.add_files, R.string.add_files, app.phone.parent(archive.file.path)?.let { Spot(app.phone, it) }, onFiles = { items ->
+            closePage()
+            addToZip(archive, items, folder)
+        }) { },
+    )
 
     fun pack(items: List<Item>, name: String, kind: ArchiveKind, password: String?) {
         val folder = items.first().let { it.place.parent(it.path).orEmpty() }

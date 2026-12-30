@@ -1,6 +1,8 @@
 // Which page is shown, and the first one with its lists
 package files.app.ui
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import java.io.IOException
 import files.app.data.textOf
 import files.app.data.openIn
@@ -128,7 +130,7 @@ private fun PageOf(shell: Shell, page: Page) = when (page) {
     is Page.Pictures -> PicturesPage(shell, page.items, page.at, shell::closePage)
     is Page.Play -> PlayPage(shell, page.items, page.at, shell::closePage)
     is Page.Details -> DetailsPage(shell, page.items)
-    is Page.Choose -> ChoosePage(shell, stringResource(page.title), stringResource(page.action), page.start, shell::closePage, page.onChoose)
+    is Page.Choose -> ChoosePage(shell, stringResource(page.title), stringResource(page.action), page.start, shell::closePage, page.onFiles, page.onChoose)
     is Page.NewNamesOf -> NewNamesPage(shell, page.items)
     is Page.Compare -> ComparePage(shell, page.first, page.second)
     is Page.Backup -> BackupPage(shell, page.from, page.to)
@@ -160,22 +162,20 @@ fun AskAccess(shell: Shell) = Column(Modifier.fillMaxSize().statusBarsPadding().
     LineButton(stringResource(R.string.give_access), shell::askForAccess, strong = true)
 }
 
-private enum class Tab { FOLDERS, RECENT }
-
 @Composable
 private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
     val app = shell.app
     // After Android ended the app the same folders are open again. After the user ended it, only if they want that.
     var kept by rememberSaveable { mutableStateOf(if (app.settings.reopen) app.settings.open else "") }
     val before = remember { openIn(kept) }
-    val panes = remember { mutableStateOf((before?.folders ?: listOf(null)).map { paneAt(app, it) }) }
-    var active by remember { mutableStateOf(before?.active ?: 0) }
+    val first = remember { (before?.folders ?: listOf(null)).map { paneAt(app, it) } }
+    val tabs = remember { OpenTabs(first, before?.active ?: 0) }
     // Other apps are asked for their folders, and they may be slow
     var isAsking by remember { mutableStateOf(before?.folders.orEmpty().any { it.place != app.phone.id }) }
     LaunchedEffect(Unit) {
-        if (isAsking) before?.folders?.zip(panes.value)?.forEach { (where, pane) ->
+        if (isAsking) before?.folders?.zip(first)?.forEach { (where, pane) ->
             if (where.place == app.phone.id) return@forEach
-            val first = pane.here
+            val begin = pane.here
             val spot = withContext(Dispatchers.IO) {
                 try {
                     app.places().find { it.id == where.place }?.let { place -> Spot(place, where.path).also { place.list(where.path) } }
@@ -186,22 +186,29 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
                 }
             }
             // Unless somebody went on meanwhile
-            if (spot != null && pane.here == first) {
+            if (spot != null && pane.here == begin) {
                 while (pane.back()) { }
                 pane.open(spot)
             }
         }
         isAsking = false
     }
-    val pane = panes.value[active.coerceAtMost(panes.value.lastIndex)]
-    var tab by rememberSaveable { mutableStateOf(Tab.FOLDERS) }
+    val pane = tabs.front
+    var wasRecent by rememberSaveable { mutableStateOf(false) }
+    remember { tabs.front.apply { isRecent = wasRecent } }
+    LaunchedEffect(pane.isRecent, pane) { wasRecent = pane.isRecent }
+    DisposableEffect(tabs) {
+        shell.onMoved = tabs::follow
+        onDispose { shell.onMoved = {} }
+    }
     var words by rememberSaveable { mutableStateOf<String?>(null) }
     var isSelecting by remember { mutableStateOf(false) }
     // What the open list shows, for "Select all"
     var shown by remember { mutableStateOf<List<Item>>(emptyList()) }
     val here = pane.here
     // Of an archive only the folder it is in
-    val open = panes.value.map { one -> (one.trail.lastOrNull { it.place is PhonePlace || it.place is SafPlace } ?: Spot(app.phone, app.main)).let { Where(it.place.id, it.path) } }
+    val active = tabs.active
+    val open = tabs.all.map { one -> (one.trail.lastOrNull { it.place is PhonePlace || it.place is SafPlace } ?: Spot(app.phone, app.main)).let { Where(it.place.id, it.path) } }
     LaunchedEffect(open, active, app.settings.reopen, isAsking) {
         if (isAsking) return@LaunchedEffect
         kept = textOf(OpenFolders(open, active))
@@ -210,21 +217,19 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
     LaunchedEffect(start) {
         if (start != null) {
             words = null
-            tab = Tab.FOLDERS
+            pane.isRecent = false
             // A text may have changes that are not saved
             if (shell.pages.none { it is Page.Text }) while (shell.pages.isNotEmpty()) shell.closePage()
             val folder = start.folder
             if (folder != null) {
                 if (File(folder).isDirectory && app.phone.storageOf(folder) != null) pane.open(Spot(app.phone, folder)) else app.tell(shell.text(R.string.folder_gone))
             } else {
-                // From the icon: as if the app had just been opened
-                panes.value = listOf(pane)
-                active = 0
+                // From the icon: as if the app had just been opened, but the other tabs stay
                 while (pane.back()) { }
                 pane.chosen = emptySet()
                 when (start.page) {
                     PAGE_SEARCH -> words = ""
-                    PAGE_RECENT -> tab = Tab.RECENT
+                    PAGE_RECENT -> pane.isRecent = true
                     PAGE_LOCKED -> if (shell.pages.none { it is Page.Text }) shell.show(Page.Locked)
                 }
             }
@@ -235,7 +240,7 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
         shell.wanted?.let { spot ->
             while (shell.pages.isNotEmpty()) shell.closePage()
             words = null
-            tab = Tab.FOLDERS
+            pane.isRecent = false
             pane.open(spot)
             shell.wanted = null
         }
@@ -246,55 +251,37 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
         pane.chosen = emptySet()
         isSelecting = false
     }
-    LaunchedEffect(here, tab, words == null, active) { isSelecting = false }
-    val isHome = pane.trail.size == 1
-    val hasTwo = panes.value.size > 1
-    BackHandler(selecting || words != null || !isHome || tab != Tab.FOLDERS || hasTwo) {
+    LaunchedEffect(here, pane.isRecent, words == null, pane) { isSelecting = false }
+    val isHome = pane.isHome
+    // Of three and more, "Back" would close one after the other, and nobody wants that who only leaves the app
+    val hasTwo = tabs.all.size == 2
+    BackHandler(selecting || words != null || !isHome || pane.isRecent || hasTwo) {
         when {
             selecting -> clear()
             words != null -> words = null
             pane.back() -> Unit
-            tab != Tab.FOLDERS -> tab = Tab.FOLDERS
-            hasTwo -> {
-                panes.value = panes.value.take(1)
-                active = 0
-            }
+            pane.isRecent -> pane.isRecent = false
+            hasTwo -> tabs.close(tabs.all[1])
         }
     }
     val addPlace = rememberAddPlace(shell)
     Column(Modifier.fillMaxSize().statusBarsPadding().besideCutout()) {
         when {
-            selecting -> ChosenRow(shell, chosen, shown, pane, panes.value.getOrNull(1 - active)?.takeIf { hasTwo }, clear, if (words != null || isHome && tab == Tab.RECENT) { item ->
+            selecting -> ChosenRow(shell, chosen, shown, tabs, clear, if (words != null || isHome && pane.isRecent) { item ->
                 item.place.parent(item.path)?.let { folder ->
                     clear()
                     words = null
-                    tab = Tab.FOLDERS
+                    pane.isRecent = false
                     pane.open(Spot(item.place, folder))
                 }
             } else null)
             words != null -> SearchRow(words.orEmpty(), { words = it }, stringResource(R.string.search), stringResource(R.string.close_search)) { words = null }
-            else -> Top(shell, pane, isHome, tab == Tab.RECENT, { words = "" }, { isSelecting = true }, addPlace, hasTwo, panes.value.getOrNull(1 - active)?.takeIf { hasTwo }) {
-                if (hasTwo) {
-                    panes.value = listOf(pane)
-                    active = 0
-                } else {
-                    panes.value = panes.value + Pane(Spot(app.phone, app.main))
-                    active = 1
-                    tab = Tab.FOLDERS
-                }
-            }
+            else -> Top(shell, tabs, { words = "" }, { isSelecting = true }, addPlace)
         }
         JobRows(app)
         when {
             words != null -> SearchBody(shell, pane, words.orEmpty()) { shown = it }
-            hasTwo -> TwoFolders(shell, panes.value, active, isSelecting, { active = it }) { shown = it }
-            else -> {
-                if (isHome && !selecting) Tabs(listOf(Tab.FOLDERS to stringResource(R.string.folders), Tab.RECENT to stringResource(R.string.recent)), tab) {
-                    pane.chosen = emptySet()
-                    tab = it
-                }
-                if (isHome && tab == Tab.RECENT) RecentBody(shell, pane) { shown = it } else OneFolder(shell, pane, isSelecting) { shown = it }
-            }
+            else -> Folders(shell, tabs, isSelecting, selecting) { shown = it }
         }
     }
 }
@@ -306,43 +293,49 @@ private fun paneAt(app: FilesApp, where: Where?): Pane {
     return Pane(Spot(app.phone, app.main)).apply { if (path != app.main) open(Spot(app.phone, path)) }
 }
 
+// Upright the one in front, on its side also the one before it
 @Composable
-private fun ColumnScope.OneFolder(shell: Shell, pane: Pane, isSelecting: Boolean, onRows: (List<Item>) -> Unit) {
-    if (pane.trail.size > 1) PathRow(shell.app, pane.here, pane::upTo)
-    Box(Modifier.weight(1f)) { FolderBody(shell, pane, pane.here, isSelecting, onRows) }
-}
-
-// Upright one of them, on its side both
-@Composable
-private fun ColumnScope.TwoFolders(shell: Shell, panes: List<Pane>, active: Int, isSelecting: Boolean, onActive: (Int) -> Unit, onRows: (List<Item>) -> Unit) = BoxWithConstraints(Modifier.weight(1f)) {
-    if (maxWidth < 600.dp) {
-        Column {
-            Tabs(panes.indices.map { it to titleOf(shell.app, panes[it].here) }, active, onChoose = onActive)
-            val pane = panes[active]
-            PathRow(shell.app, pane.here, pane::upTo)
-            // The two may show the same folder, and still are two lists
-            androidx.compose.runtime.key(active) { FolderBody(shell, pane, pane.here, isSelecting, onRows) }
+private fun ColumnScope.Folders(shell: Shell, tabs: OpenTabs, isSelecting: Boolean, selecting: Boolean, onRows: (List<Item>) -> Unit) = BoxWithConstraints(Modifier.weight(1f)) {
+    val front = tabs.front
+    val other = if (maxWidth >= 600.dp) tabs.other else null
+    Column {
+        if (!tabs.isOne) TabRow(
+            tabs.all.map { titleOf(shell.app, it.here) }, tabs.active, tabs.all.indexOf(other), !selecting,
+            { tabs.show(tabs.all[it]) }, { tabs.close(front) }, { tabs.add(Pane(Spot(shell.app.phone, shell.app.main))) },
+        )
+        if (other == null) {
+            // Two tabs may show the same folder, and still are two lists
+            key(front) { OneFolder(shell, front, isSelecting, selecting, onRows) }
+            return@Column
         }
-    } else {
         Row(Modifier.fillMaxSize()) {
-            panes.forEachIndexed { i, pane ->
+            tabs.all.filter { it === front || it === other }.forEachIndexed { i, pane ->
                 if (i > 0) VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                // A touch anywhere in it makes it the one that search, plus and menu are for
-                Column(Modifier.weight(1f).fillMaxHeight().activeOnTouch { onActive(i) }) {
-                    Box(Modifier.clickable { onActive(i) }.heightIn(min = 40.dp).padding(horizontal = SidePadding), Alignment.CenterStart) {
-                        Caps(titleOf(shell.app, pane.here), color = if (i == active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                key(pane) {
+                    val isFront = pane === front
+                    // A touch anywhere in it makes it the one that search, plus and menu are for
+                    Box(Modifier.weight(1f).fillMaxHeight().activeOnTouch { tabs.show(pane) }) {
+                        var rows by remember { mutableStateOf<List<Item>>(emptyList()) }
+                        LaunchedEffect(isFront, rows) { if (isFront) onRows(rows) }
+                        OneFolder(shell, pane, isSelecting && isFront, selecting && isFront) { rows = it }
                     }
-                    PathRow(shell.app, pane.here) {
-                        onActive(i)
-                        pane.upTo(it)
-                    }
-                    var rows by remember { mutableStateOf<List<Item>>(emptyList()) }
-                    LaunchedEffect(active, rows) { if (active == i) onRows(rows) }
-                    FolderBody(shell, pane, pane.here, isSelecting && i == active) { rows = it }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun OneFolder(shell: Shell, pane: Pane, isSelecting: Boolean, selecting: Boolean, onRows: (List<Item>) -> Unit) = Column(Modifier.fillMaxSize()) {
+    if (!pane.isHome) {
+        PathRow(shell.app, pane.here, pane::upTo)
+    } else if (!selecting) {
+        Tabs(listOf(false to stringResource(R.string.folders), true to stringResource(R.string.recent)), pane.isRecent) {
+            pane.chosen = emptySet()
+            pane.isRecent = it
+        }
+    }
+    if (pane.isHome && pane.isRecent) RecentBody(shell, pane, onRows) else Box(Modifier.weight(1f)) { FolderBody(shell, pane, pane.here, isSelecting, onRows) }
 }
 
 private fun Modifier.activeOnTouch(onTouch: () -> Unit) = pointerInput(onTouch) {
@@ -375,11 +368,11 @@ private fun rememberAddPlace(shell: Shell): ManagedActivityResultLauncher<Uri?, 
 }
 
 @Composable
-private fun Top(
-    shell: Shell, pane: Pane, isHome: Boolean, isRecent: Boolean, onSearch: () -> Unit, onSelect: () -> Unit,
-    addPlace: ManagedActivityResultLauncher<Uri?, Uri?>, hasTwo: Boolean, other: Pane?, onSecond: () -> Unit,
-) {
+private fun Top(shell: Shell, tabs: OpenTabs, onSearch: () -> Unit, onSelect: () -> Unit, addPlace: ManagedActivityResultLauncher<Uri?, Uri?>) {
     val app = shell.app
+    val pane = tabs.front
+    val isHome = pane.isHome
+    val isRecent = isHome && pane.isRecent
     val here = pane.here
     val real = realSpot(app, here)
     val icons: @Composable RowScope.() -> Unit = {
@@ -400,12 +393,27 @@ private fun Top(
                 )
             }
         }
+        val zip = (here.place as? ArchivePlace)?.takeIf(shell::canChange)
+        if (zip != null) {
+            MenuAction(R.drawable.ic_add, stringResource(R.string.new_thing)) {
+                listOf(
+                    Choice(R.string.add_files) { shell.chooseForZip(zip, here.path) },
+                    Choice(R.string.new_folder) { shell.ask = Ask.NewFolder(here) },
+                )
+            }
+        }
         MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) {
+            val toCompare = if (canCompare(app, real)) othersOf(app, tabs).filter { canCompare(app, it) } else emptyList()
             listOfNotNull(
                 Choice(R.string.select, action = onSelect),
                 if (isRecent) null else Choice(R.string.sort_by) { shell.ask = Ask.Sorting(real) },
-                if (isRecent) null else Choice(if (hasTwo) R.string.close_second else R.string.second_folder, action = onSecond),
-                other?.let { realSpot(app, it.here) }?.takeIf { it != real && canCompare(app, it) && canCompare(app, real) }?.let { second -> Choice(R.string.compare_folders) { shell.show(Page.Compare(real, second)) } },
+                if (toCompare.isEmpty() || isRecent) null else Choice(R.string.compare_folders) { shell.withTab(R.string.compare_with_tab, toCompare, tabs) { shell.show(Page.Compare(real, it)) } },
+                Choice(R.string.new_tab, divider = true) { tabs.add(Pane(Spot(app.phone, app.main))) },
+                if (tabs.isOne) null else Choice(R.string.close_tab) { tabs.close(pane) },
+                if (tabs.all.size < 3) null else Choice(R.string.close_others) {
+                    val closed = tabs.all.size - 1
+                    app.tell(shell.count(R.plurals.tabs_closed, closed), tabs.closeOthers())
+                },
                 (here.place as? ArchivePlace)?.let { archive ->
                     Choice(R.string.extract_all) {
                         shell.show(Page.Choose(R.string.extract_to, R.string.extract_here, Spot(app.phone, app.phone.parent(archive.file.path)?.takeIf { app.phone.storageOf(it) != null && "/Android/data/" !in it } ?: app.main)) { to ->
@@ -422,8 +430,8 @@ private fun Top(
                     }
                 },
                 if (real.place is ClosedPlace && app.closed.isOpen && !isClosed(real.path, app.storages.map { it.path })) Choice(R.string.allow_changes, app.closed.canChangeSystem) { app.closed.canChangeSystem = !app.closed.canChangeSystem } else null,
-                if (isHome) Choice(R.string.backup) { shell.show(Page.Backups) } else null,
-                Choice(R.string.used_space) { shell.show(Page.Space) },
+                if (isHome) Choice(R.string.backup, divider = true) { shell.show(Page.Backups) } else null,
+                Choice(R.string.used_space, divider = !isHome) { shell.show(Page.Space) },
                 Choice(R.string.bin) { shell.show(Page.Bin) },
                 if (isHome) Choice(R.string.last_changes) { shell.show(Page.Changes) } else null,
                 Choice(R.string.settings, divider = true) { shell.show(Page.Settings) },
@@ -444,10 +452,20 @@ private fun Top(
 // Each file in an archive is found by reading it from the beginning, so comparing would take hours
 private fun canCompare(app: FilesApp, spot: Spot) = spot.place !is ArchivePlace && (spot.place !is ClosedPlace || app.closed.isOpen)
 
+// The folders in the other tabs, each once
+private fun othersOf(app: FilesApp, tabs: OpenTabs): List<Spot> = tabs.all.filter { it !== tabs.front }.map { realSpot(app, it.here) }.distinct() - realSpot(app, tabs.front.here)
+
+// With two tabs it is clear which one is meant
+private fun Shell.withTab(title: Int, others: List<Spot>, tabs: OpenTabs, then: (Spot) -> Unit) {
+    if (tabs.all.size == 2) then(others.first()) else ask = Ask.WhichTab(title, others, then)
+}
+
 // In the place of the title while files are chosen
 @Composable
-private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, pane: Pane, other: Pane?, onClear: () -> Unit, onShow: ((Item) -> Unit)?) {
+private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, tabs: OpenTabs, onClear: () -> Unit, onShow: ((Item) -> Unit)?) {
     val app = shell.app
+    val pane = tabs.front
+    val zip = chosen.firstOrNull()?.place?.takeIf(shell::canChange)
     val inArchive = chosen.any { it.place is ArchivePlace }
     SelectionRow(chosen.size, pluralStringResource(R.plurals.selected, chosen.size, chosen.size), stringResource(R.string.cancel), onClear) {
         if (chosen.isNotEmpty()) {
@@ -455,13 +473,16 @@ private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, pane:
             if (!inArchive) {
                 IconAction(R.drawable.ic_move, stringResource(R.string.move), { shell.chooseAndTransfer(chosen, true, onClear) })
                 IconAction(R.drawable.ic_share, stringResource(R.string.share), { shell.share(chosen) })
-                IconAction(R.drawable.ic_delete, stringResource(R.string.delete), { shell.delete(chosen, onClear) })
             }
+            if (!inArchive || zip != null) IconAction(R.drawable.ic_delete, stringResource(R.string.delete), { shell.delete(chosen, onClear) })
         }
         MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) {
             val one = chosen.singleOrNull()
             val isOnPhone = chosen.isNotEmpty() && chosen.all { it.place is PhonePlace }
-            val to = other?.let { realSpot(app, it.here) }?.takeIf { it.place.canChange(it.path) }
+            val others = if (chosen.isEmpty()) emptyList() else othersOf(app, tabs)
+            val toMove = if (inArchive) emptyList() else others.filter { it.place.canChange(it.path) }
+            val toCopy = others.filter { it.place.canChange(it.path) || !inArchive && shell.canChange(it.place) }
+            val isPair = tabs.all.size == 2
             listOfNotNull(
                 if (one != null && onShow != null) Choice(R.string.show_in_folder) { onShow(one) } else null,
                 Choice(R.string.select_all) { pane.chosen = shown.mapTo(HashSet()) { it.key } },
@@ -469,15 +490,23 @@ private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, pane:
                     val places = chosen.map { shown.indexOf(it) }
                     pane.chosen = shown.subList(places.min(), places.max() + 1).mapTo(HashSet()) { it.key }
                 } else null,
-                if (to != null && chosen.isNotEmpty()) Choice(R.string.copy_to_other) {
-                    shell.transfer(chosen, false, to)
+                if (one != null && one.isFolder) Choice(R.string.open_in_tab) {
                     onClear()
+                    tabs.add(Pane(pane.trail + Spot(one.place, one.path)))
                 } else null,
-                if (to != null && chosen.isNotEmpty() && !inArchive) Choice(R.string.move_to_other) {
-                    shell.transfer(chosen, true, to)
-                    onClear()
+                if (toCopy.isNotEmpty()) Choice(if (isPair) R.string.copy_to_other else R.string.copy_to_tab) {
+                    shell.withTab(R.string.copy_to_which, toCopy, tabs) {
+                        shell.transfer(chosen, false, it)
+                        onClear()
+                    }
                 } else null,
-                if (chosen.isEmpty() || inArchive) null else Choice(R.string.rename) { if (one != null) shell.ask = Ask.Rename(one) else shell.show(Page.NewNamesOf(chosen)) },
+                if (toMove.isNotEmpty()) Choice(if (isPair) R.string.move_to_other else R.string.move_to_tab) {
+                    shell.withTab(R.string.move_to_which, toMove, tabs) {
+                        shell.transfer(chosen, true, it)
+                        onClear()
+                    }
+                } else null,
+                if (chosen.isEmpty() || inArchive && (zip == null || one == null)) null else Choice(R.string.rename) { if (one != null) shell.ask = Ask.Rename(one) else shell.show(Page.NewNamesOf(chosen)) },
                 if (one != null && !one.isFolder && !inArchive) Choice(R.string.open_with) { shell.openWith(one, choose = true) } else null,
                 if (one != null && !one.isFolder && !isText(one.name)) Choice(R.string.open_as_text) { shell.openAsText(one) } else null,
                 if (chosen.isNotEmpty() && !inArchive && chosen.all { !it.isFolder && kindOf(it.name) == Kind.PICTURE }) Choice(R.string.share_without_location) { shell.share(chosen, withoutLocation = true) } else null,

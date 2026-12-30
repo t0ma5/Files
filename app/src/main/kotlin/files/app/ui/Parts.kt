@@ -1,6 +1,7 @@
 // Small parts that several screens use
 package files.app.ui
 
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.annotation.DrawableRes
@@ -90,9 +91,9 @@ fun IconAction(@DrawableRes icon: Int, label: String, onClick: () -> Unit, modif
 }
 
 @Composable
-fun Caps(text: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.labelMedium, color: Color = Color.Unspecified) =
+fun Caps(text: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.labelMedium, color: Color = Color.Unspecified, maxLines: Int = Int.MAX_VALUE) =
     // A screen reader gets the text as it was written: it may spell out capitals
-    Text(text.uppercase(), modifier.clearAndSetSemantics { this.text = AnnotatedString(text) }, color, style = style)
+    Text(text.uppercase(), modifier.clearAndSetSemantics { this.text = AnnotatedString(text) }, color, maxLines = maxLines, overflow = TextOverflow.Ellipsis, style = style)
 
 // Keys, passwords, codes and paths: l, 1 and I look different
 @Composable

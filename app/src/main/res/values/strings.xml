@@ -57,8 +57,15 @@
     <string name="sort_by">Sort by</string>
     <string name="newest_first">Newest first</string>
     <string name="largest_first">Largest first</string>
-    <string name="second_folder">Second folder</string>
-    <string name="close_second">Close second folder</string>
+    <string name="new_tab">New tab</string>
+    <string name="open_in_tab">Open in new tab</string>
+    <string name="close_tab">Close tab</string>
+    <string name="close_others">Close other tabs</string>
+    <string name="copy_to_tab">Copy to another tab</string>
+    <string name="move_to_tab">Move to another tab</string>
+    <string name="copy_to_which">Copy to which tab?</string>
+    <string name="move_to_which">Move to which tab?</string>
+    <string name="compare_with_tab">Compare with which tab?</string>
     <string name="copy_to_other">Copy to the other</string>
     <string name="move_to_other">Move to the other</string>
     <string name="used_space">Used space</string>
@@ -328,6 +335,10 @@
     <string name="extracting">Extracting</string>
     <string name="extracting_file">Extracting file %1$d</string>
     <string name="extracted">Extracted</string>
+    <string name="add_files">Add files</string>
+    <string name="changing_zip">Changing the ZIP file</string>
+    <string name="zip_cant_change">This kind of ZIP file can’t be changed here</string>
+    <string name="zip_not_changed">The ZIP file could not be changed. It is as it was.</string>
     <string name="archive_encrypted">This kind of locked archive can’t be opened</string>
     <string name="archive_broken">This archive is broken</string>
     <string name="archive_locked">This archive needs a password</string>
@@ -650,6 +661,22 @@
     <plurals name="deleted">
         <item quantity="one">%1$d deleted</item>
         <item quantity="other">%1$d deleted</item>
+    </plurals>
+    <plurals name="deleted_from">
+        <item quantity="one">%1$d deleted from %2$s</item>
+        <item quantity="other">%1$d deleted from %2$s</item>
+    </plurals>
+    <plurals name="added_to">
+        <item quantity="one">%1$d added to %2$s</item>
+        <item quantity="other">%1$d added to %2$s</item>
+    </plurals>
+    <plurals name="add_chosen">
+        <item quantity="one">Add %1$d</item>
+        <item quantity="other">Add %1$d</item>
+    </plurals>
+    <plurals name="tabs_closed">
+        <item quantity="one">%1$d tab closed</item>
+        <item quantity="other">%1$d tabs closed</item>
     </plurals>
     <plurals name="delete_title">
         <item quantity="one">Delete %1$d thing for good?</item>

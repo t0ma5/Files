@@ -5,12 +5,12 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-// active: which of the two was in front
+// active: which of them was in front
 class OpenFolders(val folders: List<Where>, val active: Int)
 
 fun openIn(text: String): OpenFolders? = try {
     val all = JSONObject(text)
-    val folders = all.getJSONArray("folders").let { list -> (0 until list.length()).map { i -> list.getJSONObject(i).let { Where(it.getString("place"), it.getString("path")) } } }.take(2)
+    val folders = all.getJSONArray("folders").let { list -> (0 until list.length()).map { i -> list.getJSONObject(i).let { Where(it.getString("place"), it.getString("path")) } } }
     if (folders.isEmpty()) null else OpenFolders(folders, all.optInt("active").coerceIn(folders.indices))
 } catch (_: JSONException) {
     null

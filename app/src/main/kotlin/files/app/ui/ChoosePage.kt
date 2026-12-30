@@ -1,6 +1,8 @@
 // Choosing a folder: for copying, moving, extracting, "Save to Files"
 package files.app.ui
 
+import androidx.compose.ui.res.pluralStringResource
+import files.app.data.Item
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,13 +32,14 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+// onFiles: what is wanted are files and folders in one place, not a folder to put something in
 @Composable
-fun ChoosePage(shell: Shell, title: String, action: String, start: Spot?, onClose: () -> Unit, onChoose: (Spot) -> Unit) {
+fun ChoosePage(shell: Shell, title: String, action: String, start: Spot?, onClose: () -> Unit, onFiles: ((List<Item>) -> Unit)? = null, onChoose: (Spot) -> Unit) {
     val app = shell.app
     // null: the first page, with all storages and the last folders
     val pane = remember { Pane(Spot(app.phone, app.main)).apply { if (start != null && start.place !is files.app.data.ArchivePlace && start != here) open(start) } }
     var isTop by remember { mutableStateOf(false) }
-    val back = { if (isTop) onClose() else if (!pane.back()) isTop = true }
+    val back = { if (pane.chosen.isNotEmpty()) pane.chosen = emptySet() else if (isTop) onClose() else if (!pane.back()) isTop = true }
     BackHandler(onBack = back)
     var places by remember { mutableStateOf<List<SafPlace>>(emptyList()) }
     LaunchedEffect(app.version) { places = withContext(Dispatchers.IO) { app.places() } }
@@ -45,9 +48,17 @@ fun ChoosePage(shell: Shell, title: String, action: String, start: Spot?, onClos
         TopRow {
             IconAction(R.drawable.ic_close, stringResource(R.string.cancel), onClose, Modifier.padding(start = 6.dp))
             Caps(title, Modifier.weight(1f).padding(start = 6.dp, end = 12.dp).semantics { heading() }, MaterialTheme.typography.labelLarge)
-            if (!isTop && spot.place.canChange(spot.path)) IconAction(R.drawable.ic_add, stringResource(R.string.new_folder), { shell.ask = Ask.NewFolder(spot) })
+            if (onFiles == null && !isTop && spot.place.canChange(spot.path)) IconAction(R.drawable.ic_add, stringResource(R.string.new_folder), { shell.ask = Ask.NewFolder(spot) })
         }
-        if (!isTop) PathRow(app, pane.here) { if (it == pane.here && pane.trail.size == 1) isTop = true else pane.upTo(it) }
+        if (!isTop) PathRow(app, pane.here) {
+            if (it == pane.here && pane.trail.size == 1) {
+                pane.chosen = emptySet()
+                isTop = true
+            } else {
+                pane.upTo(it)
+            }
+        }
+        var chosen by remember { mutableStateOf<List<Item>>(emptyList()) }
         JobRows(app)
         Box(Modifier.weight(1f)) {
             val go = { to: Spot ->
@@ -61,7 +72,8 @@ fun ChoosePage(shell: Shell, title: String, action: String, start: Spot?, onClos
             } else if (spot.place is ClosedPlace && !app.closed.isOpen) {
                 Empty(stringResource(R.string.closed_shut))
             } else {
-                val listing = rememberListing(app, spot, onlyFolders = true)
+                val listing = rememberListing(app, spot, onlyFolders = onFiles == null)
+                LaunchedEffect(listing, pane.chosen) { chosen = listing.items.orEmpty().filter { it.key in pane.chosen } }
                 // The last ones first, on the page of the main folder
                 val last = if (pane.trail.size == 1) app.settings.lastFolders.lines().filter { it.isNotEmpty() && it != app.main && app.phone.storageOf(it) != null } else emptyList()
                 val there = remember(last) { last.filter { File(it).isDirectory } }
@@ -70,12 +82,19 @@ fun ChoosePage(shell: Shell, title: String, action: String, start: Spot?, onClos
                 when {
                     listing.error != null -> FailedPage(shell.wordsFor(listing.error), Action(stringResource(R.string.try_again)) { app.lookAgain() })
                     listing.items == null -> Waiting()
-                    rows.isEmpty() -> Empty(stringResource(R.string.no_folders))
-                    else -> FileList(app, rows, pane.scrollOf(pane.here), null, {}, canPair = true) { pane.open(Spot(it.place, it.path)) }
+                    rows.isEmpty() -> Empty(stringResource(if (onFiles == null) R.string.no_folders else R.string.folder_empty))
+                    else -> FileList(app, rows, pane.scrollOf(pane.here), pane.chosen.takeIf { onFiles != null }, { pane.chosen = it }, canPair = true) {
+                        if (it.isFolder) pane.open(Spot(it.place, it.path)) else pane.chosen = setOf(it.key)
+                    }
                 }
             }
         }
-        if (!isTop && spot.place.canChange(spot.path) && (spot.place !is ClosedPlace || app.closed.isOpen)) {
+        if (onFiles != null) {
+            if (!isTop && chosen.isNotEmpty()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                LineButton(pluralStringResource(R.plurals.add_chosen, chosen.size, chosen.size), { onFiles(chosen) }, Modifier.fillMaxWidth().padding(horizontal = SidePadding, vertical = 12.dp).navigationBarsPadding(), strong = true)
+            }
+        } else if (!isTop && spot.place.canChange(spot.path) && (spot.place !is ClosedPlace || app.closed.isOpen)) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             LineButton(action, { onChoose(spot) }, Modifier.fillMaxWidth().padding(horizontal = SidePadding, vertical = 12.dp).navigationBarsPadding(), strong = true)
         }

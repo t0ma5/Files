@@ -1,6 +1,7 @@
 // Questions that lie over the pages
 package files.app.ui
 
+import androidx.compose.foundation.clickable
 import files.app.data.SealedPlace
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -107,6 +108,7 @@ fun Boxes(shell: Shell) {
             },
         )
         is Ask.Sorting -> SortBox(shell, ask.spot, close)
+        is Ask.WhichTab -> WhichTabBox(shell, ask, close)
     }
     // A question of a running job goes last, so it lies on top
     val waiting = shell.app.jobs.running.firstOrNull { it.isWaiting }
@@ -120,6 +122,22 @@ fun Boxes(shell: Shell) {
 }
 
 private const val MOST_NAMES = 20
+
+@Composable
+private fun WhichTabBox(shell: Shell, ask: Ask.WhichTab, onClose: () -> Unit) = ActionBox(stringResource(ask.title), null, onClose, listOf(Action(stringResource(R.string.cancel), onClick = onClose))) {
+    for (spot in ask.tabs) {
+        Column(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                onClose()
+                ask.onChoose(spot)
+            }.heightIn(min = 48.dp).padding(vertical = 8.dp),
+            Arrangement.spacedBy(2.dp),
+        ) {
+            Text(titleOf(shell.app, spot), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+            Code(shell.wayText(spot), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
 
 @Composable
 private fun NotDoneBox(shell: Shell, ask: NotDone, onClose: () -> Unit) {
