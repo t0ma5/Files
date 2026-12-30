@@ -57,7 +57,7 @@ It is a test version. Programs tested it, also the finished app on a virtual pho
 - **Sorting** for all folders, or only for the open one.
 - **Home screen**: an icon that opens a folder. Hold the icon of Files for Search, Recent and the locked folder.
 - **Where you left off**: after Android has ended the app in the background, the same one or two folders are open again. With "Open where I left off" in the settings, always.
-- **Settings**: hidden files, folders first, small pictures, long names, first folder, light theme. They can be saved to a file and loaded again.
+- **Settings**: hidden files, folders first, folders in two columns, small pictures, long names, first folder, light theme. They can be saved to a file and loaded again.
 
 ## Good to know
 

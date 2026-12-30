@@ -173,7 +173,7 @@ private fun Inside(shell: Shell) {
     val folders = remember(below) { below.filter { it.folder != at }.groupBy { it.folder.removePrefix(base).substringBefore('/') }.toSortedMap { a, b -> compareNames(simple(a), simple(b)).let { if (it == 0) a.compareTo(b) else it } } }
     val items = remember(below) { below.filter { it.folder == at }.associateBy { it.id } }
     val place = remember(locked) { LockedPlace(locked) }
-    val rows = folders.map { (name, inside) -> Shown.One(Item(app.phone, "locked folder/$name", name, true, -1, -1), shell.count(R.plurals.files, inside.size)) } +
+    val rows = folders.map { (name, inside) -> Shown.One(Item(app.phone, "locked folder/$name", name, true, -1, -1), info = shell.count(R.plurals.files, inside.size)) } +
         items.values.map { Shown.One(place.itemOf(it)) }
     val picked = rows.filter { it.item.key in chosen }.flatMap { if (it.item.isFolder) folders[it.item.name].orEmpty() else listOf(items.getValue(it.item.path)) }
     // The last file of a folder went out

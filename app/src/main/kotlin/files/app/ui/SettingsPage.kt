@@ -64,6 +64,7 @@ fun SettingsPage(shell: Shell) {
             Setting(R.string.folders_first, null, settings.foldersFirst) { settings.foldersFirst = it }
             Setting(R.string.small_pictures, R.string.small_pictures_note, settings.pictures) { settings.pictures = it }
             Setting(R.string.long_names, null, settings.longNames) { settings.longNames = it }
+            Setting(R.string.two_columns, R.string.two_columns_note, settings.twoColumns) { settings.twoColumns = it }
             Setting(R.string.light_theme, null, settings.light) { settings.light = it }
             val start = settings.startFolder.takeIf { it.isNotEmpty() && it != app.main }?.removePrefix(app.main)?.trim('/')
             Press(stringResource(R.string.start_folder), start ?: stringResource(R.string.start_note)) {

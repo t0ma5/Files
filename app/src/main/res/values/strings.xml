@@ -460,6 +460,8 @@
     <string name="small_pictures">Small pictures</string>
     <string name="small_pictures_note">For photos, videos, songs and apps</string>
     <string name="long_names">Long names on two lines</string>
+    <string name="two_columns">Folders in two columns</string>
+    <string name="two_columns_note">Only their names, without the date and what is in them</string>
     <string name="light_theme">Light theme</string>
     <string name="start_folder">First folder</string>
     <string name="start_here">Start here</string>

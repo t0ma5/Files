@@ -1,5 +1,7 @@
 package files.app
 
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.center
 import androidx.compose.ui.test.swipeLeft
@@ -107,6 +109,59 @@ class ScreenTest : Screens() {
         tap("Undo")
         waitForText("Trip")
         assertFalse(File(main, "Journey").exists())
+    }
+
+    @Test
+    fun foldersInTwoColumns() = with(hands) {
+        for (name in listOf("Alpha", "Beta", "Gamma")) main.with("Trips/$name/x.txt")
+        main.with("Trips/a very long name of a film, much too long for only one line.mp4")
+        main.with("Trips/map.docx")
+        fun place(name: String) = rule.onNode(hasText(name) and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        rule.runOnUiThread { app.lookAgain() }
+        tap("Trips")
+        waitForText("Gamma")
+        picture("rows")
+        // Two lines of a name are not higher
+        assertEquals(place("Alpha").height, place("a very long name of a film, much too long for only one line.mp4").height, 1f)
+        assertTrue(place("Beta").top > place("Alpha").top)
+        rule.runOnUiThread { app.settings.twoColumns = true }
+        rule.waitForIdle()
+        picture("two-columns")
+        assertEquals(place("Alpha").top, place("Beta").top, 1f)
+        assertTrue(place("Beta").left > place("Alpha").left && place("Gamma").top > place("Alpha").top)
+        assertEquals(place("Alpha").width, place("Gamma").width, 1f)
+        // The one under the finger, not its neighbour. Then one column.
+        rule.onNode(hasText("Beta") and hasClickAction()).performTouchInput { longClick() }
+        waitForLabel("1 selected")
+        rule.waitForIdle()
+        assertTrue(place("Beta").top > place("Alpha").top)
+        rule.onNode(hasText("Beta") and hasClickAction()).assertIsOn()
+        rule.onNode(hasText("Alpha") and hasClickAction()).assertIsOff()
+        press("Cancel")
+        waitFor("nothing selected") { rule.onAllNodes(hasContentDescription("1 selected")).fetchSemanticsNodes().isEmpty() }
+        assertEquals(place("Alpha").top, place("Beta").top, 1f)
+        tap("Beta")
+        waitForText("x.txt")
+    }
+
+    // What was chosen far below doesn't run away when the list gets longer
+    @Test
+    fun chosenFolderStaysOnTheScreen() = with(hands) {
+        for (i in 10..69) File(main, "Many/Folder $i").mkdirs()
+        rule.runOnUiThread {
+            app.settings.twoColumns = true
+            app.lookAgain()
+        }
+        tap("Many")
+        waitForText("Folder 27")
+        rule.onNode(hasText("Folder 27") and hasClickAction()).performTouchInput { longClick() }
+        waitForLabel("1 selected")
+        rule.waitForIdle()
+        rule.onNode(hasText("Folder 27") and hasClickAction()).assertIsDisplayed()
+        picture("two-columns-selected")
+        press("Cancel")
+        waitFor("nothing selected") { rule.onAllNodes(hasContentDescription("1 selected")).fetchSemanticsNodes().isEmpty() }
+        rule.onNode(hasText("Folder 27") and hasClickAction()).assertIsDisplayed()
     }
 
     @Test

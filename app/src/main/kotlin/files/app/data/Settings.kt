@@ -23,6 +23,7 @@ class Settings(context: Context) {
     var hidden by Saved(store, "hidden", false)
     var pictures by Saved(store, "pictures", true)
     var longNames by Saved(store, "longNames", true)
+    var twoColumns by Saved(store, "twoColumns", false)
     var sort by Saved(store, "sort", Sort.NAME.name)
 
     // Where the app begins. Empty: the top folder of the phone
@@ -134,7 +135,7 @@ class Settings(context: Context) {
         lastFolders = (listOf(folder) + lastFolders.lines().filter { it.isNotEmpty() && it != folder }).take(3).joinToString("\n")
     }
 
-    private val inFile = listOf("light", "foldersFirst", "hidden", "pictures", "longNames", "sort", "startFolder", "stars", "check", "sorts", "reopen", "formatted", "reminds", "writesDown")
+    private val inFile = listOf("light", "foldersFirst", "hidden", "pictures", "longNames", "sort", "startFolder", "stars", "check", "sorts", "reopen", "formatted", "reminds", "writesDown", "twoColumns")
 
     fun export(): String {
         val all = store.all
@@ -160,6 +161,7 @@ class Settings(context: Context) {
         flag("hidden") { hidden = it }
         flag("pictures") { pictures = it }
         flag("longNames") { longNames = it }
+        flag("twoColumns") { twoColumns = it }
         flag("check") { check = it }
         flag("reopen") { reopen = it }
         flag("formatted") { formatted = it }

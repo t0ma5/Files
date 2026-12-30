@@ -1,6 +1,11 @@
 // The list of files that all pages use
 package files.app.ui
 
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.sp
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
@@ -80,7 +85,7 @@ sealed interface Shown {
         override val key get() = "head:$id"
     }
 
-    // note: in the place of the size
+    // note: below the name, such as where it is. info: at the right, in the place of the date and the size
     class One(val item: Item, val note: String? = null, val info: String? = null) : Shown {
         override val key get() = item.key
     }
@@ -101,7 +106,42 @@ private class LongPress {
     var speed by mutableFloatStateOf(0f)
     var first = -1
     var before = emptySet<String>()
+
+    // It began in two columns. They stay until the finger goes up, or everything would move away under it.
+    var isPaired = false
+
+    // What the finger was on last, and where that was on the screen
+    var last: Pair<String, Int>? = null
 }
+
+// What is beside each other. start: the number of the first one in the list
+private class RowLine(val start: Int, val all: List<Shown>) {
+    val key get() = all[0].key
+}
+
+// Only folders that stand together, and only where there is nothing more to say about them than the name
+private fun linesOf(rows: List<Shown>, isPaired: Boolean): List<RowLine> {
+    fun fits(i: Int) = isPaired && (rows.getOrNull(i) as? Shown.One)?.let { it.item.isFolder && it.note == null && it.info == null } == true
+    val lines = ArrayList<RowLine>()
+    var i = 0
+    while (i < rows.size) {
+        if (!fits(i) || !fits(i + 1)) {
+            lines += RowLine(i, listOf(rows[i++]))
+            continue
+        }
+        // The last one of an odd number stays as narrow as the others
+        while (fits(i)) {
+            val isLast = !fits(i + 1)
+            lines += RowLine(i, listOf(rows[i], if (isLast) NOTHING else rows[i + 1]))
+            i += if (isLast) 1 else 2
+        }
+    }
+    return lines
+}
+
+private val NOTHING = Shown.Head("")
+
+private class Before(var first: String?, var lines: List<RowLine>, var isPaired: Boolean)
 
 // chosen: null when nothing can be chosen here. words: what was searched for
 @Composable
@@ -114,18 +154,27 @@ fun FileList(
     words: String = "",
     bottom: Int = 32,
     isSelecting: Boolean = !chosen.isNullOrEmpty(),
+    canPair: Boolean = false,
     onOpen: (Item) -> Unit,
 ) {
     val press = remember { LongPress() }
-    val selecting = if (chosen != null) Modifier.dragToSelect(press, rows, state, chosen, onChoose) else Modifier
+    // One column while selecting: there the list can be dragged over
+    val isPaired = canPair && app.settings.twoColumns && if (press.isHeld) press.isPaired else !isSelecting
+    val lines = remember(rows, isPaired) { linesOf(rows, isPaired) }
+    val selecting = if (chosen != null) Modifier.dragToSelect(press, rows, lines, isPaired, state, chosen, onChoose) else Modifier
     // The list keeps its place at the row that was first. At the top that would hide what comes above it a moment later, such as starred folders.
     val first = rows.firstOrNull()?.key
-    val before = remember(state) { arrayOf(first) }
+    val before = remember(state) { Before(first, lines, isPaired) }
     SideEffect {
-        if (before[0] != first) {
-            before[0] = first
+        if (before.isPaired != isPaired) {
+            before.lines.getOrNull(state.firstVisibleItemIndex)?.let { top -> stay(state, lines, top.key, press.last.takeIf { !isPaired }) }
+            press.last = null
+        } else if (before.first != first) {
             if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) state.requestScrollToItem(0)
         }
+        before.first = first
+        before.lines = lines
+        before.isPaired = isPaired
     }
     LazyColumn(
         Modifier.fillMaxSize().then(selecting),
@@ -134,8 +183,15 @@ fun FileList(
         // The finger chooses files then
         userScrollEnabled = !press.isHeld,
     ) {
-        items(rows, { it.key }, { it::class }) { row ->
-            when (row) {
+        items(lines, { it.key }, { if (it.all.size > 1) "pair" else it.all[0]::class }) { line ->
+            fun toggleOf(key: String) = { if (chosen != null) onChoose(if (key in chosen) chosen - key else chosen + key) }
+            if (line.all.size > 1) {
+                FolderPair(app, line.all.filterIsInstance<Shown.One>(), { if (isSelecting && chosen != null) it in chosen else null }, { key -> toggleOf(key).takeIf { chosen != null } }) { item ->
+                    if (!press.isHeld) {
+                        if (isSelecting && chosen != null) toggleOf(item.key)() else onOpen(item)
+                    }
+                }
+            } else when (val row = line.all[0]) {
                 is Shown.Head -> Caps(
                     row.text, Modifier.padding(horizontal = SidePadding).padding(top = 24.dp, bottom = 8.dp).semantics { heading() },
                     MaterialTheme.typography.labelSmall, MaterialTheme.colorScheme.onSurfaceVariant,
@@ -143,7 +199,7 @@ fun FileList(
                 is Shown.Way -> WayRow(row)
                 is Shown.One -> {
                     val key = row.item.key
-                    val toggle = { if (chosen != null) onChoose(if (key in chosen) chosen - key else chosen + key) }
+                    val toggle = toggleOf(key)
                     FileRow(app, row, if (isSelecting && chosen != null) key in chosen else null, words, toggle.takeIf { chosen != null }) {
                         // The finger that pressed long goes up now; that is no tap
                         if (!press.isHeld) {
@@ -156,41 +212,93 @@ fun FileList(
     }
 }
 
-@Composable
-private fun WayRow(row: Shown.Way) = Line(Modifier.clickable(onClick = row.onOpen), { Icon(painterResource(row.icon), null, Modifier.size(22.dp), MaterialTheme.colorScheme.onSurface) }, AnnotatedString(row.name), row.note, null, 2)
+// The list has fewer or more lines now, but what the user looks at stays. last: what was just chosen
+private fun stay(state: LazyListState, lines: List<RowLine>, top: String, last: Pair<String, Int>?) {
+    fun lineOf(key: String) = lines.indexOfFirst { line -> line.all.any { it.key == key } }
+    val first = lineOf(top)
+    if (first < 0) return
+    val layout = state.layoutInfo
+    val height = layout.visibleItemsInfo.firstOrNull()?.size ?: 0
+    val chosen = last?.let { lineOf(it.first) } ?: -1
+    // Below the edge now: then it stays where the finger was, and the list moves
+    if (last != null && chosen >= 0 && (chosen - first + 2) * height > layout.viewportSize.height) state.requestScrollToItem(chosen, -last.second)
+    else state.requestScrollToItem(first, state.firstVisibleItemScrollOffset)
+}
 
 @Composable
-private fun Line(react: Modifier, tile: @Composable () -> Unit, name: AnnotatedString, note: String?, info: String?, lines: Int, end: @Composable () -> Unit = {}) {
+private fun WayRow(row: Shown.Way) = Line(Modifier.clickable(onClick = row.onOpen), { Icon(painterResource(row.icon), null, Modifier.size(22.dp), MaterialTheme.colorScheme.onSurface) }, AnnotatedString(row.name), row.note, null, null, 2)
+
+@Composable
+private fun Line(react: Modifier, tile: @Composable () -> Unit, name: AnnotatedString, note: String?, above: String?, below: String?, lines: Int, end: @Composable () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
         HorizontalDivider(Modifier.padding(horizontal = SidePadding), color = colors.outlineVariant)
-        Row(react.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = SidePadding, vertical = 10.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp), Alignment.Center) { tile() }
-            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                Text(name, color = colors.onSurface, maxLines = lines, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+        Row(react.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = SidePadding, vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Box(Modifier.size(TILE), Alignment.Center) { tile() }
+            Column(Modifier.weight(1f)) {
+                Text(name, color = colors.onSurface, maxLines = lines, overflow = TextOverflow.Ellipsis, style = nameStyle())
                 if (!note.isNullOrEmpty()) Text(note, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
-            if (!info.isNullOrEmpty()) Text(info, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            if (!above.isNullOrEmpty() || !below.isNullOrEmpty()) Column(horizontalAlignment = Alignment.End) {
+                for (text in listOf(above, below)) if (!text.isNullOrEmpty()) Text(text, color = colors.onSurfaceVariant, maxLines = 1, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp))
+            }
             end()
         }
     }
+}
+
+// Two lines of it are not higher than the row
+@Composable
+private fun nameStyle() = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 19.sp)
+
+private val TILE = 32.dp
+
+// Two folders beside each other, only with their names
+@Composable
+private fun FolderPair(app: FilesApp, folders: List<Shown.One>, isChosen: (String) -> Boolean?, onToggle: (String) -> (() -> Unit)?, onClick: (Item) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val select = stringResource(R.string.select)
+    Column(Modifier.fillMaxWidth()) {
+        HorizontalDivider(Modifier.padding(horizontal = SidePadding), color = colors.outlineVariant)
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            for (i in 0..1) {
+                val folder = folders.getOrNull(i)
+                if (folder == null) {
+                    Spacer(Modifier.weight(1f))
+                    continue
+                }
+                val selected = isChosen(folder.item.key)
+                Row(
+                    Modifier.weight(1f).fillMaxHeight().then(reactOf(selected, select, onToggle(folder.item.key)) { onClick(folder.item) }).heightIn(min = 48.dp)
+                        .padding(start = if (i == 0) SidePadding else 6.dp, end = if (i == 0) 6.dp else SidePadding, top = 4.dp, bottom = 4.dp),
+                    Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(TILE), Alignment.Center) { Tile(app, folder.item) }
+                    Text(folder.item.name, Modifier.weight(1f), colors.onSurface, maxLines = if (app.settings.longNames) 2 else 1, overflow = TextOverflow.Ellipsis, style = nameStyle())
+                    if (selected != null) Square(selected)
+                }
+            }
+        }
+    }
+}
+
+// Without a long press, for those who can't see where the finger is
+private fun reactOf(selected: Boolean?, select: String, onToggle: (() -> Unit)?, onClick: () -> Unit) = if (selected == null) {
+    Modifier.clickable(onClick = onClick).semantics { if (onToggle != null) customActions = listOf(CustomAccessibilityAction(select) { onToggle(); true }) }
+} else {
+    Modifier.toggleable(selected, onValueChange = { onClick() })
 }
 
 @Composable
 private fun FileRow(app: FilesApp, row: Shown.One, selected: Boolean?, words: String, onToggle: (() -> Unit)?, onClick: () -> Unit) {
     val item = row.item
     val select = stringResource(R.string.select)
-    // Without a long press, for those who can't see where the finger is
-    val react = if (selected == null) {
-        Modifier.clickable(onClick = onClick).semantics { if (onToggle != null) customActions = listOf(CustomAccessibilityAction(select) { onToggle(); true }) }
-    } else {
-        Modifier.toggleable(selected, onValueChange = { onClick() })
-    }
     val folderNote = if (item.isFolder && row.note == null) contentsOf(app, item) else null
     Line(
-        react, { Tile(app, item) }, nameOf(item.name, words),
-        row.note ?: if (item.isFolder) folderNote else sizeText(item.size.coerceAtLeast(0)).takeIf { item.size >= 0 },
-        row.info ?: shortTime(item.changed), if (app.settings.longNames) 2 else 1,
+        reactOf(selected, select, onToggle, onClick), { Tile(app, item) }, nameOf(item.name, words), row.note, row.info ?: shortTime(item.changed),
+        // With a note and an info there is nothing more to say, or it is the size already
+        if (row.note != null && row.info != null) null else if (item.isFolder) folderNote else sizeText(item.size.coerceAtLeast(0)).takeIf { item.size >= 0 },
+        if (app.settings.longNames) 2 else 1,
     ) { if (selected != null) Square(selected) }
 }
 
@@ -235,28 +343,36 @@ fun Tile(app: FilesApp, item: Item) {
     WhenLocked(app, item) { picture = null }
     val ready: Bitmap? = picture
     if (ready != null) {
-        Image(ready.asImageBitmap(), null, Modifier.size(40.dp), contentScale = ContentScale.Crop)
+        Image(ready.asImageBitmap(), null, Modifier.size(TILE), contentScale = ContentScale.Crop)
     } else {
-        Box(Modifier.size(40.dp).border(1.dp, colors.outlineVariant).clearAndSetSemantics { }, Alignment.Center) {
+        Box(Modifier.size(TILE).border(1.dp, colors.outlineVariant).clearAndSetSemantics { }, Alignment.Center) {
             val ending = endingOf(item.name).takeIf { it.length in 1..4 }
-            if (ending != null) Text(ending.uppercase(), color = colors.onSurfaceVariant, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = MaterialTheme.typography.bodySmall.letterSpacing))
+            if (ending != null) Text(ending.uppercase(), color = colors.onSurfaceVariant, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall.copy(fontSize = if (ending.length > 3) 9.sp else 11.sp, letterSpacing = MaterialTheme.typography.bodySmall.letterSpacing))
         }
     }
 }
 
 // A long press begins choosing; dragging on chooses everything in between, and scrolls near the edges. As in Gallery.
 @Composable
-private fun Modifier.dragToSelect(press: LongPress, rows: List<Shown>, state: LazyListState, chosen: Set<String>, onChoose: (Set<String>) -> Unit): Modifier {
+private fun Modifier.dragToSelect(press: LongPress, rows: List<Shown>, lines: List<RowLine>, isPaired: Boolean, state: LazyListState, chosen: Set<String>, onChoose: (Set<String>) -> Unit): Modifier {
     val nowRows by rememberUpdatedState(rows)
+    val nowLines by rememberUpdatedState(lines)
+    val nowPaired by rememberUpdatedState(isPaired)
     val nowChosen by rememberUpdatedState(chosen)
     val choose by rememberUpdatedState(onChoose)
     val haptic = LocalHapticFeedback.current
-    fun rowAt(at: Offset): Int = state.layoutInfo.visibleItemsInfo.find { at.y >= it.offset && at.y < it.offset + it.size }?.index ?: -1
+    fun infoAt(at: Offset) = state.layoutInfo.visibleItemsInfo.find { at.y >= it.offset && at.y < it.offset + it.size }
+    fun rowAt(at: Offset): Int {
+        val line = infoAt(at)?.let { nowLines.getOrNull(it.index) } ?: return -1
+        val isSecond = line.all.size > 1 && line.all[1] is Shown.One && at.x > state.layoutInfo.viewportSize.width / 2
+        return if (isSecond) line.start + 1 else line.start
+    }
 
     fun take() {
         val last = rowAt(press.at)
         if (press.first < 0 || last < 0) return
         val range = minOf(press.first, last)..minOf(maxOf(press.first, last), nowRows.lastIndex)
+        if (press.isPaired) press.last = nowRows.getOrNull(last)?.let { it.key to (infoAt(press.at)?.offset ?: 0) }
         choose(press.before + range.mapNotNull { (nowRows[it] as? Shown.One)?.key })
     }
     LaunchedEffect(press.speed) {
@@ -277,6 +393,8 @@ private fun Modifier.dragToSelect(press: LongPress, rows: List<Shown>, state: La
             onDragStart = {
                 val row = rowAt(it)
                 if (nowRows.getOrNull(row) is Shown.One) {
+                    press.isPaired = nowPaired
+                    press.last = null
                     press.isHeld = true
                     press.at = it
                     press.first = row

@@ -223,7 +223,7 @@ private fun View(shell: Shell, place: GivenPlace, isPdf: Boolean, activity: Acti
                 val listing = rememberListing(shell.app, open.here)
                 val rows = listing.items.orEmpty().map { Shown.One(it) }
                 if (listing.items != null && rows.isEmpty()) Empty(stringResource(R.string.folder_empty))
-                FileList(shell.app, rows, open.scrollOf(open.here), null, {}) { shell.open(it, open) }
+                FileList(shell.app, rows, open.scrollOf(open.here), null, {}, canPair = true) { shell.open(it, open) }
             }
         }
     }
@@ -259,7 +259,7 @@ private fun Pick(shell: Shell, wish: Wish.Pick, activity: Activity) {
             listing.error != null -> FailedPage(shell.wordsFor(listing.error), Action(stringResource(R.string.try_again)) { app.lookAgain() })
             listing.items == null -> Waiting()
             rows.isEmpty() -> Empty(stringResource(R.string.folder_empty))
-            else -> FileList(app, rows, pane.scrollOf(pane.here), if (wish.many) pane.chosen else null, { pane.chosen = it }) { if (it.isFolder) pane.open(Spot(it.place, it.path)) else if (it.place is PhonePlace) give(listOf(it)) }
+            else -> FileList(app, rows, pane.scrollOf(pane.here), if (wish.many) pane.chosen else null, { pane.chosen = it }, canPair = true) { if (it.isFolder) pane.open(Spot(it.place, it.path)) else if (it.place is PhonePlace) give(listOf(it)) }
         }
     }
 }

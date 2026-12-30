@@ -173,6 +173,9 @@ Known and left: where another app gives no dates for its files, one that was cha
 ## After the fifth round
 
 - **Rename** has two choices below the field, wished by the owner: "Name" (the default, marked, without the extension) and "Extension" (the whole name). Folders and files without an extension don't show them.
+- **Tighter rows**: 48 dp instead of 64, so about 12 files on a screen and not 9. The date is above the size at the right (the owner's idea), and two lines of a name fit without a higher row. Not lower than 48 dp, or people hit the
+  wrong file. Only where a list says more, such as the folder a file is in, that is below the name.
+- **Folders in two columns**, a setting, off by default. Only names. One column while selecting, but not before the finger goes up, and what was chosen stays on the screen.
 
 ## Steps
 
@@ -200,7 +203,7 @@ The settings page grows: each setting comes with the step it belongs to.
 | Page | What is there |
 |---|---|
 | Files | Title row with search, plus and menu. Tabs: Folders, Recent |
-| Folders | Opens in the main folder of the phone. Starred folders first, then folders, then files. Rows: small square picture, name, at the right the date or the number of things in it, below it the size. Long press selects |
+| Folders | Opens in the main folder of the phone. Starred folders first, then folders, then files. Rows: small square picture, name, at the right the date, below it the size or the number of things in it. Long press selects |
 | Inside a folder | Back arrow, name as title. Below it the path as a row that scrolls, each part can be pressed. Back goes one folder up |
 | Recent | What was added or changed in the last 30 days, by day: "Today", "Yesterday". Kinds as tabs. Without hidden files. "Show in folder" in the menu of a file |
 | Search | In the place of the title row. Below the folder that is open, or everywhere. Results come while it is still looking. Filter: kind, size, date, inside texts |
