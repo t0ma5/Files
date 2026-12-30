@@ -600,6 +600,27 @@ class ToolScreenTest : Screens() {
         assertFalse(sees("report.pdf"))
     }
 
+    @Test
+    fun newTabFromSearch() = with(hands) {
+        main.with("Documents/deep/letters/x.txt")
+        rule.runOnUiThread { app.lookAgain() }
+        press("Search")
+        type("Search", "letters")
+        select("letters")
+        menu("Open in new tab")
+        // The folder, not what was searched for
+        waitForText("x.txt")
+        press("Close tab")
+        waitForText("Documents")
+        // With "Recent" in the other tab there is no other folder
+        tap("Recent")
+        menu("New tab")
+        select("notes.txt")
+        press("Menu")
+        waitForText("Compress")
+        assertFalse(sees("Copy to the other"))
+    }
+
     // A folder that is open in another tab gets a new name
     @Test
     fun tabFollows() = with(hands) {

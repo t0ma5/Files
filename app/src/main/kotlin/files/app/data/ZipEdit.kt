@@ -36,10 +36,12 @@ private const val EXTRA_NAME = 0x7075
 
 private const val UTF_8 = 0x800
 private const val HAS_AFTER = 0x8
+private const val IS_LOCKED = 0x1
 
 // Encrypted names
 private const val STRONG = 0x2040
-private const val LARGEST_TABLE = 256_000_000L
+// About 300,000 files. It is held in the memory.
+private const val LARGEST_TABLE = 32_000_000L
 
 // The phone itself needs some
 private const val RESERVE = 100_000_000L
@@ -204,6 +206,7 @@ private fun tableOf(file: RandomAccessFile): ZipTable {
     // Old programs count only to 65,535 and then begin again
     if (lines.size.toLong() != count && (isLarge || (lines.size and MOST_SHORT).toLong() != count)) cant()
     val inOrder = lines.sortedBy { it.at }
+    if ((inOrder.firstOrNull()?.at ?: start) != 0L) cant()
     inOrder.forEachIndexed { i, line -> line.end = endOf(file, line, inOrder.getOrNull(i + 1)?.at ?: start) }
     return ZipTable(lines, start, note)
 }
@@ -252,6 +255,9 @@ private fun withPart(text: String, depth: Int, name: String): String {
 
 private fun String.isIn(folder: String) = this == folder || startsWith("$folder/")
 
+// The path and all folders above it
+private fun upFrom(path: String) = generateSequence(path) { it.substringBeforeLast('/', "").ifEmpty { null } }
+
 // remove: with everything in them. rename: a path, and its new name. add: null makes an empty folder
 class ZipChange(val remove: Set<String> = emptySet(), val rename: Pair<String, String>? = null, val add: Map<String, Item?> = emptyMap()) {
     // Of what comes in: files, or folders when there are only those
@@ -268,7 +274,7 @@ suspend fun ArchivePlace.planToAdd(items: List<Item>, folder: String, ask: suspe
     suspend fun plan(item: Item, folder: String) {
         coroutineContext.ensureActive()
         if (item.isLink) throw Trouble(R.string.no_links)
-        if (item.place is PhonePlace && item.path == file.path) throw Trouble(R.string.into_itself)
+        if (item.place is PhonePlace && item.path == file.path) throw Trouble(R.string.zip_into_itself)
         var path = child(folder, item.name)
         val old = item(path)
         fun free() = child(folder, freeName(item.name, item.isFolder) { child(folder, it).let { one -> item(one) != null || one in add } })
@@ -300,6 +306,9 @@ suspend fun ArchivePlace.planToAdd(items: List<Item>, folder: String, ask: suspe
 // Gives back how to undo it. onPart: how far it is
 suspend fun ArchivePlace.change(what: ZipChange, phone: PhonePlace, bin: Bin, onPart: (Float) -> Unit): List<Step> {
     renew()
+    // Of the file this begins with. The pages may read a newer one meanwhile, for example after "Undo".
+    val length = file.length()
+    val time = file.lastModified()
     val before = files()
     val folder = phone.parent(file.path)!!
     val between = phone.child(folder, partName())
@@ -308,13 +317,18 @@ suspend fun ArchivePlace.change(what: ZipChange, phone: PhonePlace, bin: Bin, on
         RandomAccessFile(file, "r").use { old ->
             val table = tableOf(old)
             val gone = what.remove
-            fun isGone(path: String?) = path != null && gone.any { path.isIn(it) }
+            fun isGone(path: String?) = path != null && upFrom(path).any { it in gone }
             val kept = table.lines.filterNot { isGone(it.path) }
+            fun allOf(lines: List<ZipLine>) = lines.flatMapTo(HashSet()) { line -> line.path?.let(::upFrom).orEmpty() }
             // The two ways to read it must mean the same
-            if (!gone.all { one -> table.lines.any { it.path?.isIn(one) == true } }) cant()
+            if (!allOf(table.lines).containsAll(gone)) cant()
+            // Two files whose names look the same here: the pages show only one, and the other would change unseen
+            val touched = table.lines.filter { isGone(it.path) || what.rename != null && it.path?.isIn(what.rename.first) == true }
+            if (touched.groupBy { it.path }.values.any { same -> same.distinctBy { it.text }.size > 1 }) cant()
 
             // Names that the pages don't show, such as those of links, are taken too
-            fun isTaken(path: String) = kept.any { it.path?.isIn(path) == true }
+            val taken = allOf(kept)
+            fun isTaken(path: String) = path in taken
             val names = HashMap<ZipLine, ByteArray>()
             val rename = what.rename
             val renamedTo = rename?.let { (path, name) -> child(parent(path).orEmpty(), name) }
@@ -332,10 +346,12 @@ suspend fun ArchivePlace.change(what: ZipChange, phone: PhonePlace, bin: Bin, on
 
             // A folder that is only there because of what is in it would go with the last file
             val add = LinkedHashMap(what.add)
-            for (path in gone) {
-                val above = parent(path).orEmpty()
-                if (above.isNotEmpty() && kept.none { it.path?.isIn(above) == true } && add.keys.none { it.isIn(above) }) add[above] = null
-            }
+            val there = add.keys.flatMapTo(HashSet(taken), ::upFrom)
+            for (above in gone.mapTo(LinkedHashSet()) { parent(it).orEmpty() }) if (above.isNotEmpty() && above !in there && !isGone(above)) add[above] = null
+
+            // The file itself says it, not what a page read some time ago
+            val isLocked = table.lines.any { it.flags and IS_LOCKED != 0 }
+            if (isLocked && password == null && add.values.any { it != null }) throw NeedsPassword(false)
 
             val stays = kept.sumOf { it.end - it.at }
             val comes = add.values.sumOf { it?.size?.coerceAtLeast(0) ?: 0 }
@@ -348,7 +364,7 @@ suspend fun ArchivePlace.change(what: ZipChange, phone: PhonePlace, bin: Bin, on
             }
 
             // First what is new, as libarchive begins at the beginning. Then its table goes, and the old files follow.
-            if (add.isNotEmpty()) ArchiveTools.writer(File(between), ArchiveKind.ZIP, password.takeIf { hasEncrypted }).use { writer ->
+            if (add.isNotEmpty()) ArchiveTools.writer(File(between), ArchiveKind.ZIP, password.takeIf { isLocked }).use { writer ->
                 for ((path, item) in add) if (item == null) writer.add(Entry(path, true, false, 0, System.currentTimeMillis(), false)) else expected[path] = writer.addFile(item, path, ::moved)
                 writer.finish()
             }
@@ -360,7 +376,7 @@ suspend fun ArchivePlace.change(what: ZipChange, phone: PhonePlace, bin: Bin, on
         val after = ArchivePlace(File(between), title, password).apply { open() }.files()
         if (after.keys != expected.keys || after.any { (path, size) -> size >= 0 && expected.getValue(path).let { it >= 0 && it != size } }) throw Trouble(R.string.zip_not_changed)
         coroutineContext.ensureActive()
-        if (isOld()) throw Trouble(R.string.changed_meanwhile)
+        if (file.length() != length || file.lastModified() != time) throw Trouble(R.string.changed_meanwhile)
         return swap(between, phone, bin)
     } catch (e: EOFException) {
         throw Trouble(R.string.zip_cant_change, e)
@@ -403,10 +419,18 @@ private suspend fun join(old: RandomAccessFile, table: ZipTable, kept: List<ZipL
         }
     }
     val lines = ByteArrayOutputStream()
-    for (line in kept) lines.write(line.written(places.getValue(line), names[line]))
-    for (line in added?.lines.orEmpty()) lines.write(line.written(line.at, null))
+    var size = 0L
+    fun write(line: ByteArray) {
+        lines.write(line)
+        size += line.size
+        if (lines.size() < buffer.size) return
+        new.write(lines.toByteArray())
+        lines.reset()
+    }
+    for (line in kept) write(line.written(places.getValue(line), names[line]))
+    for (line in added?.lines.orEmpty()) write(line.written(line.at, null))
     new.write(lines.toByteArray())
-    new.write(closing(kept.size + (added?.lines?.size ?: 0), lines.size().toLong(), at, table.note))
+    new.write(closing(kept.size + (added?.lines?.size ?: 0), size, at, table.note))
     new.fd.sync()
 }
 

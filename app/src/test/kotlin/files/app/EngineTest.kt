@@ -874,7 +874,7 @@ class EngineTest {
             archive.add("", file)
             fail("Into itself")
         } catch (e: Trouble) {
-            assertEquals(R.string.into_itself, e.text)
+            assertEquals(R.string.zip_into_itself, e.text)
         }
         assertEquals(emptyList<String>(), halfDone())
     }
@@ -980,6 +980,61 @@ class EngineTest {
         }
         assertEquals(mapOf("three.txt" to "3"), insideOf(file))
         assertEquals(emptyList<String>(), halfDone())
+    }
+
+    // "Undo" of an earlier change while the next one runs, and a page that reads the file again
+    @Test
+    fun undoWhileZipIsWritten() {
+        val file = File(inside, "a.zip")
+        ZipTools.make(file, "one.txt" to "1", "two.txt" to "2", "three.txt" to "3")
+        val old = file.readBytes()
+        val archive = zipAt(file)
+        val first = archive.change(ZipChange(remove = setOf("one.txt")))
+        var isUndone = false
+        try {
+            runBlocking {
+                archive.change(ZipChange(remove = setOf("two.txt")), phone, bin) {
+                    if (!isUndone) {
+                        isUndone = true
+                        assertEquals(0, files.app.data.undo(first, bin))
+                        runBlocking { archive.renew() }
+                    }
+                }
+            }
+            fail("The undo was undone")
+        } catch (e: Trouble) {
+            assertEquals(R.string.changed_meanwhile, e.text)
+        }
+        assertTrue(file.readBytes().contentEquals(old))
+        assertEquals(emptyList<String>(), halfDone())
+    }
+
+    // As a search shows them: a folder, and a file in it
+    @Test
+    fun zipFolderAndWhatIsInIt() {
+        val file = File(inside, "a.zip")
+        ZipTools.make(file, "a/b/c.txt" to "1", "a/d.txt" to "2", "e.txt" to "3")
+        zipAt(file).change(ZipChange(remove = setOf("a", "a/b/c.txt")))
+        assertEquals(mapOf("e.txt" to "3"), insideOf(file))
+    }
+
+    // Both are "a_b" on a phone, and only one can be seen
+    @Test
+    fun zipNamesThatLookTheSame() {
+        val file = File(inside, "a.zip")
+        ZipTools.make(file, "a:b" to "1", "a_b" to "2", "c" to "3")
+        val archive = zipAt(file)
+        for (change in listOf(ZipChange(remove = setOf("a_b")), ZipChange(rename = "a_b" to "d"))) {
+            try {
+                archive.change(change)
+                fail("Changed")
+            } catch (e: Trouble) {
+                assertEquals(R.string.zip_cant_change, e.text)
+            }
+        }
+        // The others can be
+        archive.change(ZipChange(remove = setOf("c")))
+        assertEquals(mapOf("a:b" to "1", "a_b" to "2"), insideOf(file))
     }
 
     @Test

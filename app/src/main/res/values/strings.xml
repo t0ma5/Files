@@ -338,6 +338,7 @@
     <string name="add_files">Add files</string>
     <string name="changing_zip">Changing the ZIP file</string>
     <string name="zip_cant_change">This kind of ZIP file can’t be changed here</string>
+    <string name="zip_into_itself">A ZIP file can’t go into itself</string>
     <string name="zip_not_changed">The ZIP file could not be changed. It is as it was.</string>
     <string name="archive_encrypted">This kind of locked archive can’t be opened</string>
     <string name="archive_broken">This archive is broken</string>

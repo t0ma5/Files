@@ -87,7 +87,7 @@ fun Boxes(shell: Shell) {
                     ask.onPassword(password)
                 }
             }
-            Question(ask.item.place.let { if (it is files.app.data.ArchivePlace) it.title else ask.item.name }, stringResource(R.string.archive_locked), stringResource(R.string.open), close, done) {
+            Question(ask.item.place.let { if (it is files.app.data.ArchivePlace) it.title else ask.item.name }, stringResource(R.string.archive_locked), stringResource(ask.action), close, done) {
                 SecretField(password, { password = it }, stringResource(R.string.password), if (ask.isWrong) stringResource(R.string.password_wrong) else null, done)
             }
         }

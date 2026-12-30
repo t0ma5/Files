@@ -19,7 +19,7 @@ It has been in use on a real phone since its first release. Programs test every 
 - **The same name is there already?** Replace, keep both or skip, once or for all. What you replace goes to the bin.
 - **Bin**: keeps deleted files and whole folders for 30 days, on the phone and on an SD card. It shows how much space it takes.
 - **Search** in all folders or below the open one, without minding accents. By kind, only large files, only the last week. "Also inside texts" in the filter looks into text files up to 2 MB and shows the line.
-- **Archives**: ZIP, 7z, tar, RAR and others open like folders. Take out all or some, or several archives at once, each into a folder of its own. Make ZIP, also with a password, 7z and tar.gz.
+- **Archives**: ZIP, 7z, tar, RAR and others open like folders. Take out all or some, or several archives at once, each into a folder of its own. Make ZIP, also with a password, 7z and tar.gz. **Change ZIP files**: add, delete and rename in them, with undo. See below.
 - **Text**: read, search and change texts. Letters, line ends and everything you didn't touch stay as they were.
 - **Markdown** as it is meant to look, with headings, lists and tables. "Formatted" in the menu turns it off, to change the text.
 - **CSV files as a table**, and **the text of Word and LibreOffice files** (DOCX, DOCM, ODT): headings, lists and tables, without the look of the page. **Excel files** (XLSX, XLSM) show their sheets as tables, only the values. If you have no office app, a tap opens them like this, otherwise "Open as text" in the menu.
@@ -27,8 +27,8 @@ It has been in use on a real phone since its first release. Programs test every 
 - **Print** PDFs and texts, through Android's own print page. That page can also save a text as a PDF.
 - **Pictures** in archives and in the locked folder: swipe and zoom. All others open in your app for photos.
 - **Films and music** of the locked folder play inside Files. All others open in the app you have for them.
-- **Two folders** at once, and "Copy to the other". Upright as two tabs, on its side next to each other.
-- **Compare folders**: what is only in one of the two, and what is different, for example between a folder and its backup. Copy what is missing with one press. Open two folders, then "Compare folders" in the menu.
+- **Tabs**: as many open folders as you like. "New tab" is in the menu, and "Open in new tab" in the menu of a selected folder. Copy and move from one tab to another. With the phone on its side, two of them are next to each other.
+- **Compare folders**: what is only in one of the two, and what is different, for example between a folder and its backup. Copy what is missing with one press. Open both in tabs, then "Compare folders" in the menu.
 - **Backup** of a folder to another folder, an SD card or a USB drive. New and changed files are copied, nothing is ever deleted there. The pairs are remembered, so the next time is one press. **Check for damage** finds files that went bad on the drive, and **Bring back** copies what is missing to the phone. A backup can be **encrypted**, so nobody can open the files if the drive is lost. See below.
 - **Rename** changes only the name, so the extension (".mp4") can't be lost by mistake. "Extension" below the field shows all of it.
 - **Last changes**: what you moved, copied, renamed and deleted here, and where it went. In the menu of the first page. Only names are written down, and only on the phone. You can clear the list or turn it off.
@@ -47,14 +47,14 @@ It has been in use on a real phone since its first release. Programs test every 
 - **Apps in several parts**: XAPK, APKS and APKM files. Android itself checks and installs them.
 - **Sorting** for all folders, or only for the open one.
 - **Home screen**: an icon that opens a folder. Hold the icon of Files for Search, Recent and the locked folder.
-- **Where you left off**: after Android has ended the app in the background, the same one or two folders are open again. With "Open where I left off" in the settings, always.
+- **Where you left off**: after Android has ended the app in the background, the same tabs are open again. With "Open where I left off" in the settings, always.
 - **Settings**: hidden files, folders first, folders in two columns, small pictures, long names, first folder, light theme. They can be saved to a file and loaded again.
 
 ## Good to know
 
 - A file gets its real name only when it is whole, and its size is compared before the original goes. A copy that was cut off never looks like a finished one. If the app is ended in the middle, a hidden file `.files-part-…` can stay. Files shows it after two days with "Show hidden files" and never deletes it by itself.
 - The bin is a hidden folder, `.files-bin`, on each storage. It survives removing the app, and its files take space until they are deleted for good. It is not the bin of your gallery app: what you delete here doesn't show up there.
-- Folders of other apps, `Android/data` and archives have no bin. There the app asks before it deletes, because it can't be undone. They also decide the dates and names of files, and a copy that was cut off there can look like a finished one.
+- Folders of other apps and `Android/data` have no bin. There the app asks before it deletes, because it can't be undone. They also decide the dates and names of files, and a copy that was cut off there can look like a finished one.
 - "Share without location" works with JPEG, PNG and WebP. If one of the chosen photos is of another kind, such as HEIC, the app says so and shares nothing. The copy keeps the date and the camera. The names of files stay, so look at those yourself. HDR photos lose their extra brightness, and motion photos their film.
 - Names by content need a date or a title in the file. Pictures from chats mostly have none and keep their names.
 - Many cards and drives (FAT32) can't hold files over 4 GB. If Android says so, the app tells you at the start, leaves those files out and copies the rest.
@@ -63,6 +63,7 @@ It has been in use on a real phone since its first release. Programs test every 
 - An open folder shows new files by itself after a moment, if it is on the phone or a card.
 - "Details" of an APK file only knows installed apps that have an icon in the list of apps.
 - "Compare folders" takes files with the same name, size and date for the same. If only the date is different, it reads both. It never deletes anything.
+- With two tabs, "Back" on the first page closes the second one. With three or more it leaves the app, and the tabs stay.
 - Locked archives: ZIP opens with its password. Encrypted 7z and RAR files can't be opened here, and the app says so.
 - Android stops long work after six hours a day. What was copied until then stays, the rest is still in its old place.
 - Network folders and clouds only work through an app that offers them to Android. This app never goes online.
@@ -71,6 +72,15 @@ It has been in use on a real phone since its first release. Programs test every 
 - Android's own window for choosing a file can't be replaced by any app.
 - Texts over 500 kB can only be read here. Old kinds of writing other than UTF-8 are guessed, and a text is not saved if one of its letters wouldn't fit.
 - "Check for updates" in the settings opens the releases in your browser.
+
+## Changing ZIP files
+
+Open a ZIP file like a folder. The plus adds files or a new folder, and what you select can be renamed or deleted. "Copy to another tab" works too, when a ZIP file is open in that tab.
+
+- **The old file is never written to.** Files makes a new one beside it, reads it again, and only then changes the two. What you didn't touch is copied as it is, to the last byte.
+- **The old ZIP goes to the bin**, and "Undo" brings it back. So each change of a 2 GB file takes 2 GB until you empty the bin. If there is too little space, the app says so and changes nothing.
+- **With a password**: deleting and renaming work without it. To add files you type it, and they are locked with it too. The names in such a ZIP can be read by everybody, as always with ZIP.
+- **Only simple ZIP files** (.zip and .cbz) on the phone, a card or a drive. Those in several parts, with something in front or behind, or with hidden names are left alone. 7z, tar and RAR can only be read. So can app and office files, which are ZIP files inside, because a change could break them.
 
 ## Backups
 

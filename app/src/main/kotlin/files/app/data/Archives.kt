@@ -266,7 +266,7 @@ class ArchivePlace(val file: File, val title: String, var password: String?) : P
         now = new
     }
 
-    fun isOld() = file.length() != now.length || file.lastModified() != now.changed
+    private fun isOld() = file.length() != now.length || file.lastModified() != now.changed
 
     // It was changed, here or by another app
     suspend fun renew() {
@@ -278,7 +278,8 @@ class ArchivePlace(val file: File, val title: String, var password: String?) : P
     suspend fun checkPassword() {
         if (!hasEncrypted) return
         if (password == null) throw NeedsPassword(false)
-        val item = now.smallest ?: return
+        // Only empty ones: then nothing could say that it is the right one
+        val item = now.smallest ?: throw Trouble(R.string.zip_cant_change)
         val buffer = ByteArray(64 * 1024)
         try {
             read(item.path).use { while (it.read(buffer) >= 0) coroutineContext.ensureActive() }

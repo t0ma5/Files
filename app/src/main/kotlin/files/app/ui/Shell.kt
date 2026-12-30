@@ -202,7 +202,7 @@ sealed interface Ask {
     class Compress(val items: List<Item>) : Ask
     class Encrypt(val items: List<Item>) : Ask
     class Decrypt(val item: Item, val problem: Int? = null) : Ask
-    class ArchivePassword(val item: Item, val isWrong: Boolean, val onPassword: (String) -> Unit) : Ask
+    class ArchivePassword(val item: Item, val isWrong: Boolean, val action: Int = R.string.open, val onPassword: (String) -> Unit) : Ask
     class HideAway(val items: List<Item>) : Ask
 
     // isEmpty: only an empty folder can become an encrypted backup
@@ -617,7 +617,10 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     fun rename(item: Item, name: String) {
         val archive = item.place as? ArchivePlace
         if (archive == null) renameThere(item, name)
-        else changeZip(archive, { text(R.string.renamed) }) { ZipChange(rename = item.path to name) }
+        else changeZip(archive, { text(R.string.renamed) }, {
+            // Another tab may be in this folder
+            onMoved(listOf(Move(Where(archive.id, item.path), Where(archive.id, archive.child(archive.parent(item.path).orEmpty(), name)))))
+        }) { ZipChange(rename = item.path to name) }
     }
 
     private fun renameThere(item: Item, name: String) = quickly {
@@ -831,7 +834,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     fun canChange(place: Place) = place is ArchivePlace && endingOf(place.file.name) in setOf("zip", "cbz") && app.phone.hasBin(place.file.path)
 
     // done: what is said when it went well, with the number of things that came in
-    private fun changeZip(archive: ArchivePlace, done: (Int) -> String, plan: suspend (Running) -> ZipChange) {
+    private fun changeZip(archive: ArchivePlace, done: (Int) -> String, onDone: () -> Unit = {}, plan: suspend (Running) -> ZipChange) {
         var steps = emptyList<Step>()
         var added = 0
         app.jobs.start(R.string.changing_zip, { running ->
@@ -841,16 +844,20 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
             if (!change.isNothing) steps = archive.change(change, app.phone, app.bin) { running.tell(it, text(R.string.changing_zip)) }
         }) { error ->
             when {
+                // Also when "Cancel" came just too late
+                steps.isNotEmpty() -> {
+                    onDone()
+                    app.tell(done(added), undoing(steps))
+                }
                 error is NeedsPassword -> {
                     archive.password = null
-                    ask = Ask.ArchivePassword(Item(app.phone, archive.file.path, archive.title, false, -1, -1), error.isWrong) {
+                    ask = Ask.ArchivePassword(Item(app.phone, archive.file.path, archive.title, false, -1, -1), error.isWrong, R.string.go_on) {
                         archive.password = it
-                        changeZip(archive, done, plan)
+                        changeZip(archive, done, onDone, plan)
                     }
                 }
                 error is CancellationException -> app.tell(text(R.string.stopped))
                 error != null -> app.tell(wordsFor(error))
-                steps.isNotEmpty() -> app.tell(done(added), undoing(steps))
             }
         }
     }

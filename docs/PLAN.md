@@ -201,6 +201,37 @@ Known and left: where another app gives no dates for its files, one that was cha
 
 Known and left: when a check goes on, files that changed before it was stopped are counted as good at the end. All of them were read. PDFs and texts from other apps can be printed, as the user asks for it.
 
+## Seventh round, 30 December 2026
+
+Ideas from MiXplorer, looked at on the wish of the owner. Its source is not public, so only ideas.
+
+- **Tabs**, wished by the owner. First thought of as a setting beside "two folders", but two folders are two tabs, so there is one way for both and nothing to choose. With one folder there is no row. With two it is as before.
+  - On its side: the tab in front and the one that was used before it.
+  - "Copy to another tab", "Move to another tab" and "Compare folders" ask which one, if there are more than two.
+  - The cross is only on the tab in front, and neither cross nor plus are there while files are selected.
+  - "Back" doesn't close one tab after the other. With exactly two it closes the second one, as before.
+  - All tabs are remembered as the two folders were. Only what can be seen is loaded. A folder with a new name keeps its tab.
+- **Changing ZIP files** (`data/ZipEdit.kt`). No new library: libarchive packs what is added, but it can't change an archive. So the table at the end of a ZIP is read and written here, and what stays is copied without unpacking it.
+  - The new file begins with what is new, because libarchive begins at the beginning. Its table is cut off, the old files follow, then one table for all.
+  - Read again in two ways before it takes the place of the old one: by the own code, and by libarchive, whose list must be exactly what was expected.
+  - Everything odd is refused, not guessed at. MiXplorer changes the file in its place, and its own changelog of December 2026 names a function that damaged ZIP files.
+  - Not written down in "Last changes", as nothing on the phone has a new place. The old ZIP is in the bin.
+  - Not built: changing 7z and tar, where everything would have to be packed again. Saving a text inside a ZIP.
+- **Not taken**: networks and clouds (no internet permission), themes, a tag editor, other kinds of encrypted containers.
+
+**Ninth audit, 30 December 2026,** of this round and of the fixes after the eighth audit. No way to lose a file or to write a damaged ZIP. Fixed:
+
+- "Undo" of one change while the next change of the same ZIP was running could be taken back without a word. The change now remembers which file it began with, and stops if that is no longer there.
+- A folder that was deleted together with a file in it came back empty.
+- With only empty files behind a password, any password was taken for new files. Such a ZIP is refused now, and the file itself says if it is locked.
+- Two names that look the same on a phone, such as "a:b" and "a_b": only one was shown, but both were deleted. Refused now.
+- A program in front of a ZIP was dropped without a word. Refused now, and so is a table over 32 MB, which could end the app.
+- "Open in new tab" out of a search showed the search again. "Copy to the other" went to the main folder when the other tab showed "Recent".
+- Parts of the text of a locked PDF could be copied without the mark that it is secret. There only "Copy all" is left.
+- "Stopped" although the ZIP was changed already, long lists that could not be cancelled, and three texts.
+
+Known and left: with two tabs, "Back" on the first page closes the second one, also when it can't be seen, as it was with two folders. What an ended copy leaves in an encrypted backup is not shown there.
+
 ## Steps
 
 Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.
@@ -233,11 +264,11 @@ The settings page grows: each setting comes with the step it belongs to.
 | Search | In the place of the title row. Below the folder that is open, or everywhere. Results come while it is still looking. Filter: kind, size, date, inside texts |
 | Selecting | Cross, "3 selected", then Copy, Move, Share, Delete. The menu has the rest: Rename, Compress, Encrypt, Details, Star, Add to home screen, Select all, Select range |
 | Choose a folder | The same list with only folders, "Copy here" at the bottom, a plus for a new one. The last three folders first |
-| Two folders | Upright: two names as tabs, one press to change. On its side: next to each other with a thin line. "Copy to the other", "Move to the other" |
+| Tabs | A row with the names of the open folders, only with two or more. On its side: two next to each other with a thin line. "Copy to the other" with two, "Copy to another tab" with more |
 | Bring back | What is only in the backup. All of it or some comes back |
 | Last changes | By day: what was moved, copied, renamed, deleted or restored, and where it is now. "Clear the list" |
 | Compare folders | What is different, only in the first, only in the second. Copy what is missing |
-| Archive | Looks like a folder. "Extract all", or select some |
+| Archive | Looks like a folder. "Extract all", or select some. ZIP: the plus adds files and folders, selected ones can be renamed and deleted |
 | Text | The text, search, save. CSV as a table. Word files only as text. "Save changes?" when leaving. Files over 500 kB can only be read |
 | Details | Place, size, dates, kind. For pictures, videos and music what is known about them. Checksums (MD5, SHA-1, SHA-256) when pressed, with a field to paste one and compare |
 | Used space | Free and used, by kind, the largest files, the largest folders, what has grown |
@@ -250,7 +281,7 @@ The settings page grows: each setting comes with the step it belongs to.
 | Bin | The newest first, with the days that are left. Restore, delete for good, empty |
 | Settings | Folders first, hidden files, small pictures, two lines for long names, sorting, start folder, bin (30 days), locked folder, Shizuku and root, light theme, export and import of settings, licences, About |
 
-Main menu: Select, Sort by, Second folder, Compare folders (with two open), Backup (on the first page), Used space, Bin, Last changes (on the first page), Settings. Places and the locked folder are rows above the main folder, only if there are any.
+Main menu: Select, Sort by, Compare folders (with two tabs or more), New tab, Close tab, Close other tabs, Backup (on the first page), Used space, Bin, Last changes (on the first page), Settings. Places and the locked folder are rows above the main folder, only if there are any.
 
 The square in a row shows the picture for photos, videos, PDFs, music and APKs. For other files it shows the ending in small capitals ("TXT", "ZIP"), for
 folders a line icon. No colors for kinds of files.
@@ -290,7 +321,7 @@ page of Android. Gallery already asks for the same access.
 | Place | How | Step |
 |---|---|---|
 | Phone and SD card | `java.nio.file` | 1 |
-| Archive, only for reading | libarchive | 4 |
+| Archive, only for reading. ZIP can be changed as a whole | libarchive, `ZipEdit.kt` | 4 |
 | Folders of other apps, USB drives | Android's document providers | 5 |
 | Closed folders | A small service with the rights of Shizuku or root | 8 |
 
@@ -432,7 +463,7 @@ both. Votes are thumbs up.
 | Recycle bin | 43 | 276 | Step 2 |
 | Compact view | 21 | 236 | Rows without pictures are lower. No setting at first |
 | NFS, rclone, Google Drive, S3 | 20 and less | 286, 215, 930, 1325 | Only through other apps |
-| Two panels, tabs | 16, 11, 10 | 181, 747, 993 | Step 6. Two folders, no more tabs |
+| Two panels, tabs | 16, 11, 10 | 181, 747, 993 | Step 6 with two folders, tabs in the seventh round |
 | Open in Termux | 12 | 901 | Later, only if missed |
 | Make a symbolic link | 11 | 702 | No. The normal storage of Android has none |
 | Recent files | 9 | 146 | Step 3 |

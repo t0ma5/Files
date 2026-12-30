@@ -267,7 +267,7 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
     val addPlace = rememberAddPlace(shell)
     Column(Modifier.fillMaxSize().statusBarsPadding().besideCutout()) {
         when {
-            selecting -> ChosenRow(shell, chosen, shown, tabs, clear, if (words != null || isHome && pane.isRecent) { item ->
+            selecting -> ChosenRow(shell, chosen, shown, tabs, clear, { words = null }, if (words != null || isHome && pane.isRecent) { item ->
                 item.place.parent(item.path)?.let { folder ->
                     clear()
                     words = null
@@ -452,8 +452,8 @@ private fun Top(shell: Shell, tabs: OpenTabs, onSearch: () -> Unit, onSelect: ()
 // Each file in an archive is found by reading it from the beginning, so comparing would take hours
 private fun canCompare(app: FilesApp, spot: Spot) = spot.place !is ArchivePlace && (spot.place !is ClosedPlace || app.closed.isOpen)
 
-// The folders in the other tabs, each once
-private fun othersOf(app: FilesApp, tabs: OpenTabs): List<Spot> = tabs.all.filter { it !== tabs.front }.map { realSpot(app, it.here) }.distinct() - realSpot(app, tabs.front.here)
+// The folders in the other tabs, each once. Who sees "Recent" doesn't think of a folder.
+private fun othersOf(app: FilesApp, tabs: OpenTabs): List<Spot> = tabs.all.filter { it !== tabs.front && !(it.isHome && it.isRecent) }.map { realSpot(app, it.here) }.distinct() - realSpot(app, tabs.front.here)
 
 // With two tabs it is clear which one is meant
 private fun Shell.withTab(title: Int, others: List<Spot>, tabs: OpenTabs, then: (Spot) -> Unit) {
@@ -462,7 +462,7 @@ private fun Shell.withTab(title: Int, others: List<Spot>, tabs: OpenTabs, then: 
 
 // In the place of the title while files are chosen
 @Composable
-private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, tabs: OpenTabs, onClear: () -> Unit, onShow: ((Item) -> Unit)?) {
+private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, tabs: OpenTabs, onClear: () -> Unit, onTab: () -> Unit, onShow: ((Item) -> Unit)?) {
     val app = shell.app
     val pane = tabs.front
     val zip = chosen.firstOrNull()?.place?.takeIf(shell::canChange)
@@ -492,6 +492,8 @@ private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, tabs:
                 } else null,
                 if (one != null && one.isFolder) Choice(R.string.open_in_tab) {
                     onClear()
+                    // What was searched for is not what the new tab is for
+                    onTab()
                     tabs.add(Pane(pane.trail + Spot(one.place, one.path)))
                 } else null,
                 if (toCopy.isNotEmpty()) Choice(if (isPair) R.string.copy_to_other else R.string.copy_to_tab) {

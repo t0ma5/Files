@@ -281,7 +281,8 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
     }
 }
 
-// To select and copy from. The page itself is only a picture. isSecret: Android and the keyboard are asked not to show what was copied
+// To select and copy from. The page itself is only a picture.
+// isSecret: Android and the keyboard are asked not to show what was copied. That only works with all of it, so parts can't be selected.
 @Composable
 private fun PageText(title: String, text: String, isSecret: Boolean, onClose: () -> Unit) {
     val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
@@ -291,9 +292,8 @@ private fun PageText(title: String, text: String, isSecret: Boolean, onClose: ()
         if (isSecret) clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
         clipboard.setPrimaryClip(clip)
     }, Modifier.padding(end = 12.dp)) }) {
-        SelectionContainer {
-            Text(text, Modifier.page().verticalScroll(rememberScrollState()).padding(SidePadding), MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
-        }
+        val words = @Composable { Text(text, Modifier.page().verticalScroll(rememberScrollState()).padding(SidePadding), MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge) }
+        if (isSecret) words() else SelectionContainer(content = words)
     }
 }
 
