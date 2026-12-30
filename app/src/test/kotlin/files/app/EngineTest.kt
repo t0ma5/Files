@@ -908,8 +908,8 @@ class EngineTest {
         assertEquals(0, sumsIn(list).unread)
         // The first one stays as it is, and is in the second
         val again = files.app.data.makeSums(listOf(folder))
-        assertEquals("SHA256SUMS (1)", File(again.path).name)
-        assertTrue(files.app.data.isSumFile("SHA256SUMS (1)"))
+        assertEquals("SHA256SUMS (2)", File(again.path).name)
+        assertTrue(files.app.data.isSumFile("SHA256SUMS (2)"))
         assertEquals(4, again.files)
         // One file, and some of them
         val one = files.app.data.makeSums(listOf(item(File(inside, "in/b.txt"))))
