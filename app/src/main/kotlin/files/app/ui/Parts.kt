@@ -1,6 +1,8 @@
 // Small parts that several screens use
 package files.app.ui
 
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -125,11 +127,16 @@ fun PlainField(
     keyboard: KeyboardOptions = KeyboardOptions.Default,
     actions: KeyboardActions = KeyboardActions.Default,
     isSecret: Boolean = false,
+    marked: TextRange? = null,
 ) {
     val style = MaterialTheme.typography.bodyLarge
+    var last by remember { mutableStateOf(TextFieldValue(value, marked ?: TextRange(value.length))) }
     BasicTextField(
-        value,
-        onChange,
+        if (last.text == value) last else TextFieldValue(value, marked ?: TextRange(value.length)),
+        {
+            last = it
+            if (it.text != value) onChange(it.text)
+        },
         // Once there is text, a screen reader should read that
         if (value.isEmpty()) modifier.semantics { contentDescription = label } else modifier,
         textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),

@@ -1414,6 +1414,19 @@ class EngineTest {
         }
     }
 
+    @Test
+    fun namesWithoutTheirEnding() {
+        for ((name, start, end) in listOf(
+            Triple("film.mp4", "film", ".mp4"), Triple("photos.tar.gz", "photos", ".tar.gz"), Triple("README", "README", ""), Triple(".nomedia", ".nomedia", ""), Triple("Report 1.5 final", "Report 1.5 final", ""),
+        )) assertEquals(start to end, files.app.data.nameAndEnding(name, false))
+        assertEquals("Trip 1.5" to "", files.app.data.nameAndEnding("Trip 1.5", true))
+        assertEquals("trip.mp4", files.app.data.withEnding(" trip ", ".mp4"))
+        assertEquals("trip.mp4", files.app.data.withEnding("trip.mp4", ".mp4"))
+        // Only an ending is no name: it would be hidden
+        assertEquals("", files.app.data.withEnding("  ", ".mp4"))
+        assertEquals("trip", files.app.data.withEnding("trip", ""))
+    }
+
     // What the app remembers about folders
 
     private fun settings() = Settings(ApplicationProvider.getApplicationContext<Application>())

@@ -34,6 +34,7 @@
     <string name="reading">Reading the file</string>
     <string name="next">Next</string>
     <string name="name">Name</string>
+    <string name="extension">Extension</string>
     <string name="size">Size</string>
     <string name="kind">Kind</string>
     <string name="all">All</string>

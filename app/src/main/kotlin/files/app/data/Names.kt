@@ -27,6 +27,15 @@ fun splitName(name: String, isFolder: Boolean = false): Pair<String, String> {
     return name.substring(0, at) to name.substring(at)
 }
 
+// For renaming. "Report 1.5 final" has no ending, although there is a dot in it.
+fun nameAndEnding(name: String, isFolder: Boolean): Pair<String, String> = splitName(name, isFolder).let { if (it.second.any(Char::isWhitespace)) name to "" else it }
+
+// typed: only the name. Somebody may have typed the ending too, and nobody wants "film.mp4.mp4".
+fun withEnding(typed: String, ending: String): String {
+    val name = typed.trim()
+    return if (name.isEmpty() || name.length > ending.length && name.endsWith(ending, ignoreCase = true)) name else name + ending
+}
+
 fun endingOf(name: String) = splitName(name).second.substringAfterLast('.').lowercase()
 
 private val numbered = Regex("(.*) [(]([0-9]{1,6})[)]")

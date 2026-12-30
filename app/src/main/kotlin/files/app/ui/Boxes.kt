@@ -1,6 +1,9 @@
 // Questions that lie over the pages
 package files.app.ui
 
+import androidx.compose.ui.text.TextRange
+import files.app.data.nameAndEnding
+import files.app.data.withEnding
 import files.app.data.ArchivePlace
 import android.Manifest
 import android.os.Build
@@ -58,7 +61,7 @@ fun Boxes(shell: Shell) {
         null -> Unit
         is Ask.NewFolder -> NameBox(R.string.new_folder, "", R.string.make, close) { shell.make(ask.spot, it, true) }
         is Ask.NewFile -> NameBox(R.string.new_file, "", R.string.make, close) { shell.make(ask.spot, it, false) }
-        is Ask.Rename -> NameBox(R.string.rename, ask.item.name, R.string.rename, close) { if (it != ask.item.name) shell.rename(ask.item, it) }
+        is Ask.Rename -> RenameBox(ask.item, close) { if (it != ask.item.name) shell.rename(ask.item, it) }
         is Ask.Delete -> Question(
             pluralStringResource(R.plurals.delete_title, ask.items.size, ask.items.size), stringResource(R.string.delete_note), stringResource(R.string.delete), close,
             {
@@ -188,6 +191,47 @@ fun NameBox(title: Int, first: String, action: Int, onClose: () -> Unit, onName:
     }
     Question(stringResource(title), null, stringResource(action), onClose, done) {
         LineField(name, { name = it }, stringResource(R.string.name), problem = if (problem != null && (isChecked || name.isNotBlank())) stringResource(problem) else null, onDone = done)
+    }
+}
+
+// Mostly only the name changes, so its ending stays away: with another one no app would open the file
+@Composable
+private fun RenameBox(item: Item, onClose: () -> Unit, onName: (String) -> Unit) {
+    val first = remember { nameAndEnding(item.name, item.isFolder) }
+    var text by remember { mutableStateOf(first.first) }
+    // What is not in the field
+    var ending by remember { mutableStateOf(first.second) }
+    var isWhole by remember { mutableStateOf(false) }
+    var isChecked by remember { mutableStateOf(false) }
+    val name = if (text == first.first && ending == first.second) item.name else withEnding(text, ending)
+    val problem = problemWith(name)
+    val done = {
+        isChecked = true
+        if (problem == null) {
+            onClose()
+            onName(name)
+        }
+    }
+    Question(stringResource(R.string.rename), null, stringResource(R.string.rename), onClose, done) {
+        // What will most likely change is marked, so typing replaces it
+        val marked = if (isWhole) nameAndEnding(text, false).let { (start, end) -> TextRange((start.length + 1).coerceAtMost(text.length), text.length).takeIf { end.isNotEmpty() } ?: TextRange(text.length) } else TextRange(0, text.length)
+        LineField(text, { text = it }, stringResource(R.string.name), problem = if (problem != null && (isChecked || text.isNotBlank())) stringResource(problem) else null, onDone = done, marked = marked)
+        if (first.second.isNotEmpty()) {
+            Tabs(listOf(false to stringResource(R.string.name), true to stringResource(R.string.extension)), isWhole, side = 0.dp) { whole ->
+                if (whole != isWhole) {
+                    if (whole) {
+                        text = name.ifEmpty { ending }
+                        ending = ""
+                    } else {
+                        nameAndEnding(text.trim(), false).let { (start, end) ->
+                            text = start
+                            ending = end
+                        }
+                    }
+                    isWhole = whole
+                }
+            }
+        }
     }
 }
 

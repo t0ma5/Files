@@ -39,6 +39,7 @@ It is a test version. Programs tested it, also the finished app on a virtual pho
 - **Two folders** at once, and "Copy to the other". Upright as two tabs, on its side next to each other.
 - **Compare folders**: what is only in one of the two, and what is different, for example between a folder and its backup. Copy what is missing with one press. Open two folders, then "Compare folders" in the menu.
 - **Backup** of a folder to another folder, an SD card or a USB drive. New and changed files are copied, nothing is ever deleted there. The pairs are remembered, so the next time is one press. **Check for damage** finds files that went bad on the drive, and **Bring back** copies what is missing to the phone. See below.
+- **Rename** changes only the name, so the extension (".mp4") can't be lost by mistake. "Extension" below the field shows all of it.
 - **Last changes**: what you moved, copied, renamed and deleted here, and where it went. In the menu of the first page. Only names are written down, and only on the phone. You can clear the list or turn it off.
 - **Many names at once**: with numbers, find and replace, or by content: photos and videos get the time they were taken, songs the artist and title. You see the new names before.
 - **A renamed or moved folder keeps everything**: its star, its sorting, its backup, its icon on the home screen, and the page where you stopped in a PDF.

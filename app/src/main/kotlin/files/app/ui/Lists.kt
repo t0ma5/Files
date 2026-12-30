@@ -1,6 +1,7 @@
 // Lists of text: rows, check boxes, search, selecting, swiping away. Moving is in Reorder.kt, a filter by tags is Tabs in Parts.kt.
 package files.app.ui
 
+import androidx.compose.ui.text.TextRange
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -161,6 +162,7 @@ fun ListRow(
 
 // For forms and boxes. On a page of its own text needs no border: PlainField.
 // problem: what is wrong and how to put it right. What was typed stays.
+// marked: what is selected when the field appears or gets another text from outside. Then it also has the keyboard at once.
 @Composable
 fun LineField(
     value: String,
@@ -172,20 +174,24 @@ fun LineField(
     keyboard: KeyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
     onDone: () -> Unit = {},
     isSecret: Boolean = false,
+    marked: TextRange? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val small = MaterialTheme.typography.bodySmall
     Column(modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
         Text(label, color = colors.onSurfaceVariant, style = small)
+        val focus = remember { FocusRequester() }
+        if (marked != null) LaunchedEffect(Unit) { focus.requestFocus() }
         PlainField(
             value, onChange, label,
             Modifier
+                .focusRequester(focus)
                 .semantics { if (problem != null) error(problem) }
                 .fillMaxWidth()
                 // Stronger than other lines: people must see where to type
                 .border(1.dp, if (problem != null) colors.error else colors.outline)
                 .padding(14.dp),
-            placeholder, keyboard, KeyboardActions { onDone() }, isSecret,
+            placeholder, keyboard, KeyboardActions { onDone() }, isSecret, marked,
         )
         if (problem != null) {
             Text(problem, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, colors.error, style = small)

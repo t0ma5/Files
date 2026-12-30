@@ -1,5 +1,6 @@
 package files.app
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.center
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.click
@@ -106,6 +107,39 @@ class ScreenTest : Screens() {
         tap("Undo")
         waitForText("Trip")
         assertFalse(File(main, "Journey").exists())
+    }
+
+    @Test
+    fun renameKeepsTheEnding() = with(hands) {
+        fun field() = rule.onNode(hasSetTextAction()).fetchSemanticsNode().config
+        fun marked() = field()[SemanticsProperties.TextSelectionRange].let { it.min to it.max }
+        tap("Documents")
+        select("letter.txt")
+        menu("Rename")
+        waitFor("a field") { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("letter", field()[SemanticsProperties.EditableText].text)
+        assertEquals(0 to 6, marked())
+        picture("rename")
+        // Nothing left: not a hidden file that is only an ending
+        type("Name", "", 0)
+        tap("Rename")
+        waitForText("A name is needed")
+        type("Name", "Letter to Anna", 0)
+        tap("Extension")
+        assertEquals("Letter to Anna.txt", field()[SemanticsProperties.EditableText].text)
+        assertEquals(15 to 18, marked())
+        picture("rename-extension")
+        tap("Name")
+        assertEquals("Letter to Anna", field()[SemanticsProperties.EditableText].text)
+        tap("Rename")
+        waitFor("renamed") { File(main, "Documents/Letter to Anna.txt").exists() }
+        waitForText("Letter to Anna.txt")
+        select("Letter to Anna.txt")
+        menu("Rename")
+        tap("Extension")
+        type("Name", "Letter.md", 0)
+        tap("Rename")
+        waitFor("another ending") { File(main, "Documents/Letter.md").exists() }
     }
 
     @Test

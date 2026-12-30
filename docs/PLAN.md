@@ -170,6 +170,10 @@ open folder may show the old size until it is opened again.
 month, "Bring back" could ask to replace a file whose name differed only in capital letters, and the names of folders that were locked away stayed in the settings and so in an exported file. Twelve small ones are fixed too.
 Known and left: where another app gives no dates for its files, one that was changed without a new size is called damaged. Folders that are locked away also lose their star, sorting and backup pair.
 
+## After the fifth round
+
+- **Rename** has two choices below the field, wished by the owner: "Name" (the default, marked, without the extension) and "Extension" (the whole name). Folders and files without an extension don't show them.
+
 ## Steps
 
 Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.
