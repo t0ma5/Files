@@ -205,7 +205,7 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
         isAsking = false
     }
     val pane = tabs.front
-    var part by rememberSaveable { mutableStateOf(Part.FOLDERS) }
+    var part by rememberSaveable { mutableStateOf(FirstPage.FOLDERS) }
     remember { tabs.front.apply { this.part = part } }
     LaunchedEffect(pane.part, pane) { part = pane.part }
     DisposableEffect(tabs) {
@@ -234,7 +234,7 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
     LaunchedEffect(start) {
         if (start != null) {
             words = null
-            pane.part = Part.FOLDERS
+            pane.part = FirstPage.FOLDERS
             // A text may have changes that are not saved
             if (shell.pages.none { it is Page.Text }) while (shell.pages.isNotEmpty()) shell.closePage()
             val folder = start.folder
@@ -246,7 +246,7 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
                 pane.chosen = emptySet()
                 when (start.page) {
                     PAGE_SEARCH -> words = ""
-                    PAGE_RECENT -> pane.part = Part.RECENT
+                    PAGE_RECENT -> pane.part = FirstPage.RECENT
                     PAGE_LOCKED -> if (shell.pages.none { it is Page.Text }) shell.show(Page.Locked)
                 }
             }
@@ -257,7 +257,7 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
         shell.wanted?.let { spot ->
             while (shell.pages.isNotEmpty()) shell.closePage()
             words = null
-            pane.part = Part.FOLDERS
+            pane.part = FirstPage.FOLDERS
             pane.open(spot)
             shell.wanted = null
         }
@@ -280,7 +280,7 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
             selecting -> clear()
             words != null -> words = null
             pane.back() -> Unit
-            pane.isMixed -> pane.part = Part.FOLDERS
+            pane.isMixed -> pane.part = FirstPage.FOLDERS
             hasTwo -> tabs.close(tabs.all[1])
             else -> shell.activity.moveTaskToBack(true)
         }
@@ -292,7 +292,7 @@ private fun Browse(shell: Shell, start: Start?, onStarted: () -> Unit) {
                 item.place.parent(item.path)?.let { folder ->
                     clear()
                     words = null
-                    pane.part = Part.FOLDERS
+                    pane.part = FirstPage.FOLDERS
                     pane.open(Spot(item.place, folder))
                 }
             } else null)
@@ -359,17 +359,17 @@ private fun OneFolder(shell: Shell, pane: Pane, isSelecting: Boolean, selecting:
     } else {
         Tabs(
             listOfNotNull(
-                Part.FOLDERS to stringResource(R.string.folders), Part.RECENT to stringResource(R.string.recent),
-                if (hasFavorites(shell.app) || pane.part == Part.FAVORITES) Part.FAVORITES to stringResource(R.string.favorites) else null,
+                FirstPage.FOLDERS to stringResource(R.string.folders), FirstPage.RECENT to stringResource(R.string.recent),
+                if (hasFavorites(shell.app) || pane.part == FirstPage.FAVORITES) FirstPage.FAVORITES to stringResource(R.string.favorites) else null,
             ),
-            pane.part, icons = mapOf(Part.FAVORITES to R.drawable.ic_star_filled), isOn = !selecting,
+            pane.part, icons = mapOf(FirstPage.FAVORITES to R.drawable.ic_star_filled), isOn = !selecting,
         ) {
             pane.chosen = emptySet()
             pane.part = it
         }
     }
     if (pane.isMixed) {
-        if (pane.part == Part.RECENT) RecentBody(shell, pane, onRows) else FavoritesBody(shell, pane, onRows)
+        if (pane.part == FirstPage.RECENT) RecentBody(shell, pane, onRows) else FavoritesBody(shell, pane, onRows)
     } else Box(Modifier.weight(1f)) { FolderBody(shell, pane, pane.here, isSelecting, onRows) }
 }
 

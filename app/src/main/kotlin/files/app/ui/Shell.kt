@@ -114,7 +114,7 @@ data class Spot(val place: Place, val path: String) {
 }
 
 // What the first page shows
-enum class Part { FOLDERS, RECENT, FAVORITES }
+enum class FirstPage { FOLDERS, RECENT, FAVORITES }
 
 // One folder page with the way back. One for each tab.
 class Pane(way: List<Spot>) {
@@ -126,10 +126,10 @@ class Pane(way: List<Spot>) {
     val isHome get() = trail.size == 1
 
     // Of the first page
-    var part by mutableStateOf(Part.FOLDERS)
+    var part by mutableStateOf(FirstPage.FOLDERS)
 
     // A list of files from many folders
-    val isMixed get() = isHome && part != Part.FOLDERS
+    val isMixed get() = isHome && part != FirstPage.FOLDERS
 
     // The folder that should be open, but its card or its app is not there yet. Until the user goes somewhere else.
     var missing by mutableStateOf<Where?>(null)
