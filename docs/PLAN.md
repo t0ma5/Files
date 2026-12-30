@@ -239,6 +239,29 @@ Ideas from MiXplorer, looked at on the wish of the owner. Its source is not publ
 
 Known and left: with two tabs, "Back" on the first page closes the second one, also when it can't be seen, as it was with two folders. What an ended copy leaves in an encrypted backup is not shown there.
 
+## Eighth round, 30 December 2026
+
+**Checksums**, wished by the owner. They were there already, in "Details", but not easy to find and with gaps.
+
+- **A wrong alarm** is gone: "sha256:…", as GitHub shows it, and a line of `sha256sum` were called "not the same". Now the checksum is looked for in the pasted text. The best kind in it decides, as a right MD5 says nothing beside a wrong SHA-256. Kinds
+  that are as long but not known here, such as BLAKE3, are not compared.
+- **SHA-512** is new. All four are worked out while the file is read once. It was read three times before.
+- **Checksum files** are recognized by their names and checked in their own folder only, whatever is written in them. "Not here" is quiet and at the end, as most people download one file of many. If the drive is gone, no file is called damaged.
+- **Making one**: SHA-256 only, in the way `sha256sum` writes it. All or nothing, because a list without the files that can't be read would look whole. The virtual phone checks it with the real `sha256sum`.
+- **The note** said "complete and real". A checksum from the same place as the file doesn't show that it is real, so the note says so now.
+- **Not built**: comparing with the clipboard by itself (Android shows a message each time), CRC32 and BLAKE3 (hardly any page gives them), signatures (.asc, .sig: a large library and keys to look after).
+
+**Tenth audit, 30 December 2026,** of this round and of the fixes after the ninth audit. No wrong "same" or "good", and no way to lose a file. Two medium problems, both fixed: a list made of millions of empty lines could fill the memory
+and leave an empty page, and a file that is in a list under many spellings was read once for each. Small ones, fixed too:
+
+- An old line, or a wrong MD5 beside a right SHA-256, made a good file "different". The best kind counts, as with a pasted one.
+- File names such as "b2c-setup.exe" were taken for a kind of checksum, and a few unknown kinds were not noticed.
+- A card that is pulled out while the names are read could make files "not here".
+- Two quick presses began two jobs, a list made again had the earlier one in it, links could lead out of the folder, and three texts.
+
+Known and left: a list in the plain form doesn't say its kind, so one with BLAKE2 looks like SHA-512. If all files are different, the text says that it may be the list. "Undo" of a new name in a ZIP doesn't take along a tab that is open in
+that folder.
+
 ## Steps
 
 Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.
@@ -269,7 +292,7 @@ The settings page grows: each setting comes with the step it belongs to.
 | Inside a folder | Back arrow, name as title. Below it the path as a row that scrolls, each part can be pressed. Back goes one folder up |
 | Recent | What was added or changed in the last 30 days, by day: "Today", "Yesterday". Kinds as tabs. Without hidden files. "Show in folder" in the menu of a file |
 | Search | In the place of the title row. Below the folder that is open, or everywhere. Results come while it is still looking. Filter: kind, size, date, inside texts |
-| Selecting | Cross, "3 selected", then Copy, Move, Share, Delete. The menu has the rest: Rename, Compress, Encrypt, Details, Star, Add to home screen, Select all, Select range |
+| Selecting | Cross, "3 selected", then Copy, Move, Share, Delete. The menu has the rest: Rename, Compress, Encrypt, Make checksum file, Details, Star, Add to home screen, Select all, Select range |
 | Choose a folder | The same list with only folders, "Copy here" at the bottom, a plus for a new one. The last three folders first |
 | Tabs | A row with the names of the open folders, only with two or more. On its side: two next to each other with a thin line. "Copy to the other" with two, "Copy to another tab" with more |
 | Bring back | What is only in the backup. All of it or some comes back |
@@ -277,7 +300,8 @@ The settings page grows: each setting comes with the step it belongs to.
 | Compare folders | What is different, only in the first, only in the second. Copy what is missing |
 | Archive | Looks like a folder. "Extract all", or select some. ZIP: the plus adds files and folders, selected ones can be renamed and deleted |
 | Text | The text, search, save. CSV as a table. Word files only as text. "Save changes?" when leaving. Files over 500 kB can only be read |
-| Details | Place, size, dates, kind. For pictures, videos and music what is known about them. Checksums (MD5, SHA-1, SHA-256) when pressed, with a field to paste one and compare |
+| Details | Place, size, dates, kind. For pictures, videos and music what is known about them. Checksums (SHA-256, SHA-512, SHA-1, MD5) when pressed, with a field to paste one and compare |
+| Check files | What a checksum file says about the files beside it: different, not readable, good, not here |
 | Used space | Free and used, by kind, the largest files, the largest folders, what has grown |
 | PDF | Pages below each other, "3 of 12", go to a page. Two fingers or a double tap zoom |
 | Picture | One picture, swipe for the next one in the folder. A tap hides the row above it |

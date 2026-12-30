@@ -37,7 +37,8 @@ It has been in use on a real phone since its first release. Programs test every 
 - **Share without location**: photos go out without the place where they were taken. The original stays as it is. See below.
 - **Used space**: what takes how much, the largest files and folders, which folders have **grown** since last time, and **duplicates**. One of each group always stays. Hidden files are only compared if they are shown.
 - **Clean up**: old downloads, APK files of apps that are installed already, and empty folders. You choose, and it goes to the bin.
-- **Details** with size, dates, and checksums to compare a download with. Photos: when, with which camera, and whether the place is in them. APK files: the version, the one that is installed, whether both come from the same maker, and what the app can ask you for.
+- **Checksums** (SHA-256, SHA-512, SHA-1, MD5): compare a download with the one on its page, check all files of a `SHA256SUMS` file, or make such a file. See below.
+- **Details** with size and dates. Photos: when, with which camera, and whether the place is in them. APK files: the version, the one that is installed, whether both come from the same maker, and what the app can ask you for.
 - **Encryption**: makes and opens [age](https://age-encryption.org) files, with a password or for a key.
 - **Locked folder**: encrypted files that only your password or your fingerprint opens. You can also write texts in it. "Lock away in Files" is also in the share menu of other apps. See below.
 - **Folders of other apps**: Nextcloud, Termux, USB drives and everything else that offers its files to Android. "Add a place" is in the plus menu.
@@ -81,6 +82,14 @@ Open a ZIP file like a folder. The plus adds files or a new folder, and what you
 - **The old ZIP goes to the bin**, and "Undo" brings it back. So each change of a 2 GB file takes 2 GB until you empty the bin. If there is too little space, the app says so and changes nothing.
 - **With a password**: deleting and renaming work without it. To add files you type it, and they are locked with it too. The names in such a ZIP can be read by everybody, as always with ZIP.
 - **Only simple ZIP files** (.zip and .cbz) on the phone, a card or a drive. Those in several parts, with something in front or behind, or with hidden names are left alone. 7z, tar and RAR can only be read. So can app and office files, which are ZIP files inside, because a change could break them.
+
+## Checksums
+
+A checksum shows if a file arrived complete and unchanged. It is only proof that the file is real if the checksum comes from a place you trust.
+
+- **One file**: select it, then "Details" and "Work out checksums". Paste what the download page shows into "Compare with". `sha256:ab12…`, a line with the name of the file or a whole list are fine too.
+- **Many files**: tap a checksum file, such as `SHA256SUMS` or `file.iso.sha256`. Files reads what is named in it and shows which files are good, different, not readable or not here. "Not here" is normal if you downloaded only one of many. Only files in the same folder, and in folders below it, are looked at.
+- **Make one**: select a folder or some files, then "Make checksum file" in the menu. For a folder, `SHA256SUMS` is written into it, so you can copy both to a drive and check them there. On a computer, `sha256sum -c SHA256SUMS` does the same.
 
 ## Backups
 

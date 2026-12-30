@@ -1,6 +1,7 @@
 // Work that goes on when its page is left: copying, archives, encrypting
 package files.app
 
+import files.app.data.Trouble
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
@@ -130,6 +131,9 @@ class Jobs(private val app: FilesApp, private val scope: CoroutineScope) {
                 error = e
             } catch (e: Exception) {
                 error = e
+            } catch (e: OutOfMemoryError) {
+                // Whoever waits for the end must hear of it
+                error = Trouble(R.string.no_memory, e)
             } finally {
                 this@Jobs.running -= running
                 app.changed()

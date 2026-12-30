@@ -900,13 +900,15 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
 
     fun makeSumFile(items: List<Item>) {
         var made: SumsMade? = null
+        // Written into the folder, so its name says where to look
+        val inside = items.singleOrNull()?.takeIf { it.isFolder }?.let { it.name + "/" }.orEmpty()
         app.jobs.start(R.string.reading, { running ->
             made = makeSums(items) { done, all, part -> running.tell(part, text(R.string.reading_of, done, all)) }
         }) { error ->
             val new = made
             when {
                 // Also when "Cancel" came just too late
-                new != null -> app.tell(count(R.plurals.sums_made, new.files, new.files, new.path.substringAfterLast('/')), undoing(listOf(Step.Made(items.first().place, new.path))))
+                new != null -> app.tell(count(R.plurals.sums_made, new.files, new.files, inside + new.path.substringAfterLast('/')), undoing(listOf(Step.Made(items.first().place, new.path))))
                 error is CancellationException -> app.tell(text(R.string.stopped))
                 error != null -> app.tell(wordsFor(error))
             }

@@ -464,11 +464,12 @@
     <string name="check_files">Check files</string>
     <string name="make_sums">Make checksum file</string>
     <string name="reading_of">Reading %1$d of %2$d</string>
-    <string name="no_sums_in_it">There are no checksums in this file</string>
+    <string name="no_sums_in_it">There are no checksums for files in it</string>
     <string name="no_files_in_it">There are no files in it</string>
-    <string name="list_too_long">Too many files for one checksum file</string>
+    <string name="list_too_long">A checksum file can’t be larger than 10 MB here</string>
     <string name="no_links_in_list">Links to other folders can’t be in a checksum file</string>
     <string name="sums_other_note">Changed, or not complete. Get it again before you use it.</string>
+    <string name="sums_all_other_note">Changed, not complete, or the list has another kind of checksum</string>
     <string name="sum_other">Different</string>
     <string name="sum_good">Good</string>
     <string name="sum_gone">Not here</string>

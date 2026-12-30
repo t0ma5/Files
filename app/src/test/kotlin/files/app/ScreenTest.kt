@@ -430,7 +430,7 @@ class ToolScreenTest : Screens() {
     fun checksumFiles() = with(hands) {
         select("Documents")
         menu("Make checksum file")
-        waitForText("SHA256SUMS is ready, with 2 files")
+        waitForText("Documents/SHA256SUMS is ready, with 2 files")
         val list = File(main, "Documents/SHA256SUMS")
         assertTrue(list.readText().endsWith("  list.md\n"))
         tap("Documents")
@@ -462,7 +462,7 @@ class ToolScreenTest : Screens() {
         main.with("Documents/checksums.txt", "Buy milk")
         rule.runOnUiThread { app.lookAgain() }
         tap("checksums.txt")
-        waitForText("There are no checksums in this file")
+        waitForText("There are no checksums for files in it")
         tap("Open as text")
         waitForText("Buy milk", part = true)
     }

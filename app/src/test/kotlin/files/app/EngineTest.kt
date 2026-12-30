@@ -812,6 +812,11 @@ class EngineTest {
         assertEquals("SHA-256 other", result("$wrong  $good.zip"))
         for (text in listOf("", "hello", good.dropLast(1), good + "0", "BLAKE3: $wrong", "SHA3-256 (file.apk) = $wrong", "SHA512/256: $wrong", "$good.zip")) assertNull(text, result(text))
         assertEquals("SHA-256 same", result("BLAKE3: $wrong\nSHA256: $good"))
+        for (text in listOf("SHA512-256: $wrong", "Keccak-256: $wrong", "SHA3-256 checksum: $wrong", "XXH128 (a.apk) = ${"0".repeat(32)}", "b3sum: $wrong")) assertNull(text, result(text))
+        // What the file is called says nothing about the kind
+        for (text in listOf("SHA256 (b2c-setup.exe) = $good", "app-b3.apk SHA256: $good", "SHA256 (blake (1).txt) = $good")) assertEquals(text, "SHA-256 same", result(text))
+        // Over two lines, and not the same: the kind is still the right one
+        assertEquals("SHA-256 other", result(wrong.take(40) + "\n" + wrong.drop(40)))
     }
 
     @Test
@@ -850,12 +855,14 @@ class EngineTest {
         val list = inside.with("in/SHA256SUMS", "$good  abc.txt\n$good  ./deep/two.txt\n$good  bad.txt\n$good  not here.txt\n$good  ../outside.txt\n$good  /etc/hosts\n$good  Cafe\u0301.txt\n$good  SHA256SUMS\nhello\n")
         assertEquals(listOf("bad.txt OTHER", "abc.txt GOOD", "deep/two.txt GOOD", "caf\u00e9.txt GOOD", "not here.txt GONE", "../outside.txt GONE", "etc/hosts GONE"), statesIn(list))
         assertEquals(1, sumsIn(list).unread)
-        // Two kinds for one file: both have to fit
+        // Two kinds for one file: the better one counts
         list.writeText("$good  abc.txt\n${"0".repeat(32)}  abc.txt\n")
+        assertEquals(listOf("abc.txt GOOD"), statesIn(list))
+        list.writeText("$wrong  abc.txt\n${abc["MD5"]}  abc.txt\n")
         assertEquals(listOf("abc.txt OTHER"), statesIn(list))
-        // Two names for one file
-        list.writeText("$good  abc.txt\n$wrong  ./abc.txt\n$good  deep\\two.txt\n")
-        assertEquals(listOf("abc.txt OTHER", "two.txt GOOD"), statesIn(list).map { it.substringAfterLast('/').substringAfterLast('\\') })
+        // Two names for one file, and an old line that was never taken out
+        list.writeText("$wrong  abc.txt\n$good  ./abc.txt\n$good  deep\\two.txt\n")
+        assertEquals(listOf("abc.txt GOOD", "two.txt GOOD"), statesIn(list).map { it.substringAfterLast('/').substringAfterLast('\\') })
         // As PowerShell writes it
         list.writeBytes(byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + "$good  abc.txt\r\n".toByteArray(Charsets.UTF_16LE))
         assertEquals(listOf("abc.txt GOOD"), statesIn(list))
@@ -871,6 +878,34 @@ class EngineTest {
         assertEquals(emptyList<String>(), statesIn(inside.with("in/checksums.txt", "nothing\n")))
     }
 
+    @Test
+    fun aFileIsReadOnceWhateverItIsCalled() = runBlocking {
+        inside.with("in/abc.txt", "abc")
+        val list = inside.with("in/SHA256SUMS", (0 until 50).joinToString("") { "$good  ${"./".repeat(it)}abc.txt\n" })
+        var opened = 0
+        val counting = object : Place by phone {
+            override fun list(path: String) = phone.list(path).map { it.copy(place = this) }
+            override fun read(path: String): java.io.InputStream {
+                if (path.endsWith("abc.txt")) opened++
+                return phone.read(path)
+            }
+        }
+        assertEquals(1, files.app.data.checkSums(item(list).copy(place = counting)).files.size)
+        assertEquals(1, opened)
+    }
+
+    // Would be millions of texts at once
+    @Test
+    fun listOfNothing() {
+        assertEquals(emptyList<String>(), statesIn(inside.with("in/checksums.txt", "\n".repeat(9_000_000))))
+        try {
+            sumsIn(inside.with("in/checksums.txt", "\n".repeat(11_000_000)))
+            fail("Too large")
+        } catch (e: Trouble) {
+            assertEquals(R.string.list_too_long, e.text)
+        }
+    }
+
     // A file that can't be read is not called damaged, and a drive that is gone says nothing about any file
     @Test
     fun checksOnABadDrive() = runBlocking {
@@ -880,6 +915,7 @@ class EngineTest {
         var isGone = false
         val drive = object : Place by phone {
             override fun list(path: String) = if (isGone) throw java.io.IOException("gone") else phone.list(path).map { it.copy(place = this) }
+            override fun item(path: String) = if (isGone) null else phone.item(path)?.copy(place = this)
             override fun read(path: String): java.io.InputStream = if (path.endsWith("two.txt")) throw java.io.IOException("bad") else phone.read(path)
         }
         val on = item(list).copy(place = drive)
@@ -887,6 +923,15 @@ class EngineTest {
         try {
             files.app.data.checkSums(on) { _, _, _ -> isGone = true }
             fail("Checked without a drive")
+        } catch (e: Trouble) {
+            assertEquals(R.string.not_connected_note, e.text)
+        }
+        // Gone after the names were read: some are missing, without an error
+        isGone = false
+        list.writeText("$good  abc.txt\n$good  away.txt\n")
+        try {
+            files.app.data.checkSums(on) { _, _, _ -> isGone = true }
+            fail("Called missing")
         } catch (e: Trouble) {
             assertEquals(R.string.not_connected_note, e.text)
         }
@@ -906,11 +951,11 @@ class EngineTest {
         assertEquals("$good  .nomedia\n$good  a/one.txt\n$good  b.txt\n", list.readText())
         assertEquals(listOf(files.app.data.SumState.GOOD), sumsIn(list).files.map { it.state }.distinct())
         assertEquals(0, sumsIn(list).unread)
-        // The first one stays as it is, and is in the second
+        // The first one stays as it is, and is not in the second
         val again = files.app.data.makeSums(listOf(folder))
         assertEquals("SHA256SUMS (2)", File(again.path).name)
         assertTrue(files.app.data.isSumFile("SHA256SUMS (2)"))
-        assertEquals(4, again.files)
+        assertEquals(3, again.files)
         // One file, and some of them
         val one = files.app.data.makeSums(listOf(item(File(inside, "in/b.txt"))))
         assertEquals("b.txt.sha256", File(one.path).name)

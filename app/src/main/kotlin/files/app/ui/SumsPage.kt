@@ -53,6 +53,7 @@ fun Checksums(shell: Shell, item: Item) {
             JobRow(now.text, (now.part * 1000).toInt(), 1000, stringResource(R.string.cancel), now::cancel)
         } else {
             Press(stringResource(R.string.work_out), stringResource(R.string.checksums_note)) {
+                if (working != null) return@Press
                 var found = emptyMap<String, String>()
                 working = app.jobs.start(R.string.reading, { running ->
                     var bytes = 0L
@@ -128,18 +129,21 @@ private fun Checked(shell: Shell, result: SumCheck) {
     val unread = number(SumState.UNREAD)
     val good = number(SumState.GOOD)
     val gone = number(SumState.GONE)
-    Column(Modifier.page().padding(horizontal = SidePadding).padding(top = 8.dp, bottom = 12.dp), Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.page().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.padding(horizontal = SidePadding).padding(top = 8.dp, bottom = 12.dp), Arrangement.spacedBy(4.dp)) {
         if (other > 0) {
             Text(pluralStringResource(R.plurals.sums_other, other, other), color = colors.error, style = MaterialTheme.typography.bodyMedium)
-            Text(stringResource(R.string.sums_other_note), color = colors.onSurfaceVariant, style = small)
+            // All of them: then it may be the list
+            Text(stringResource(if (good == 0) R.string.sums_all_other_note else R.string.sums_other_note), color = colors.onSurfaceVariant, style = small)
         }
         if (unread > 0) Text(pluralStringResource(R.plurals.sums_unread, unread, unread), color = colors.error, style = MaterialTheme.typography.bodyMedium)
         if (good > 0) Text(pluralStringResource(R.plurals.sums_good, good, good), color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
         if (gone > 0) Text(pluralStringResource(R.plurals.sums_gone, gone, gone), color = colors.onSurfaceVariant, style = small)
         if (result.unread > 0) Text(pluralStringResource(R.plurals.lines_unread, result.unread, result.unread), color = colors.onSurfaceVariant, style = small)
     }
-    val words = mapOf(SumState.OTHER to R.string.sum_other, SumState.UNREAD to R.string.unread, SumState.GOOD to R.string.sum_good, SumState.GONE to R.string.sum_gone)
-    val rows = result.files.map { Shown.One(it.item, it.folder.ifEmpty { null }, stringResource(words.getValue(it.state))) }
-    val there = result.files.filter { it.state != SumState.GONE }.mapTo(HashSet()) { it.item.key }
+    val rows = remember(result) {
+        val words = mapOf(SumState.OTHER to R.string.sum_other, SumState.UNREAD to R.string.unread, SumState.GOOD to R.string.sum_good, SumState.GONE to R.string.sum_gone).mapValues { shell.text(it.value) }
+        result.files.map { Shown.One(it.item, it.folder.ifEmpty { null }, words[it.state]) }
+    }
+    val there = remember(result) { result.files.filter { it.state != SumState.GONE }.mapTo(HashSet()) { it.item.key } }
     FileList(shell.app, rows, rememberLazyListState(), null, {}) { if (it.key in there) shell.show(Page.Details(listOf(it))) }
 }
