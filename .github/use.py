@@ -179,7 +179,7 @@ def use():
     shell("mkdir -p /sdcard/Read /sdcard/Other")
     for name in ("paper.pdf", "plan.md"):
         adb("push", str(made / name), f"/sdcard/Read/{name}")
-    shell("mkdir -p /sdcard/Keep")
+    shell("mkdir -p /sdcard/Keep /sdcard/Safe")
     shell("echo 'given' > /sdcard/Documents/given.txt")
     shell("content call --uri content://media --method scan_volume --arg external_primary", check=False)
     parts = pathlib.Path(tempfile.mkdtemp()) / "parts.xapk"
@@ -276,10 +276,31 @@ def use():
     tap("Back up this folder")
     tap("Keep")
     tap("Back up here")
+    tap("Continue")
     tap("Back up")
     find("Everything is backed up", seconds=60)
     if shell("cat /sdcard/Keep/letter.txt").strip() != "Dear Anna":
         raise SystemExit("letter.txt is not in the backup")
+    back()
+
+    print("== Encrypted backup", flush=True)
+    tap("New")
+    tap("New backup")
+    tap("Documents")
+    tap("Back up this folder")
+    tap("Safe", scroll=True)
+    tap("Back up here")
+    tap("Encrypted")
+    fill(0, PASSWORD)
+    fill(1, PASSWORD)
+    enter()
+    find("Encrypted. The names can be read.", seconds=60)
+    tap("Back up")
+    find("Everything is backed up", seconds=90)
+    if not shell("head -c 21 /sdcard/Safe/letter.txt.age").startswith("age-encryption.org/v1"):
+        raise SystemExit("letter.txt is not encrypted")
+    if "files-backup-key.age" not in shell("ls /sdcard/Safe"):
+        raise SystemExit("The key is not in the backup")
     back()
     back()
 
@@ -366,6 +387,22 @@ def use():
     enter()
     find("Page 3 of 3")
     (report / "pdf.png").write_bytes(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+    tap("Menu")
+    tap("Text of this page")
+    find("Page 3", part=True)
+    find("Copy all")
+    back()
+    tap("Menu")
+    tap("Print")
+    end = time.time() + 40
+    while "com.android.printspooler" not in shell("dumpsys activity activities | grep -i resumed"):
+        if time.time() > end:
+            raise SystemExit("Android's print page doesn't open")
+        time.sleep(1)
+    time.sleep(6)
+    (report / "print.png").write_bytes(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+    back()
+    find("Page 3 of 3")
     back()
     tap("plan.md")
     find("Our plan")

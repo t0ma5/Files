@@ -38,6 +38,9 @@ interface Drawer {
     // Each place where the words are, in the measures of sizes. More than one area when it goes on in the next line.
     val canFind: Boolean
     suspend fun find(page: Int, words: String): List<List<RectF>>
+
+    // Empty for a scan. Only where canFind says so.
+    suspend fun text(page: Int): String
     fun close()
 }
 
@@ -85,6 +88,13 @@ private class ClosedOff(private val context: Context) : Drawer {
         // It comes from the process that read the file, so nobody knows what it is
         if (found.size % 5 != 0 || found.size > 5 * MOST_AREAS || found.any { !it.isFinite() }) throw Trouble(R.string.cant_show)
         return (found.indices step 5).groupBy({ found[it] }, { RectF(found[it + 1], found[it + 2], found[it + 3], found[it + 4]) }).values.toList()
+    }
+
+    override suspend fun text(page: Int): String {
+        val found = ask { it.text(page) }
+        if (found.length > MOST_ON_PAGE) throw Trouble(R.string.cant_show)
+        // Signs that nobody sees have no place in what is copied
+        return found.replace("\r\n", "\n").replace('\r', '\n').filter { it == '\n' || it == '\t' || !it.isISOControl() }.trim()
     }
 
     override suspend fun picture(file: ParcelFileDescriptor, width: Int, height: Int): Bitmap = file.use {

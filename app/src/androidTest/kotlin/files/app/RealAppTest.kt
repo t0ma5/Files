@@ -177,6 +177,9 @@ class RealAppTest {
             assertTrue("$first", first.left in 45f..55f && first.right in 90f..130f && first.top in 75f..95f && first.bottom in 98f..110f)
             assertTrue("$second", second.top in 475f..495f && second.bottom in 498f..510f)
             assertTrue(drawer.find(0, "nothing").isEmpty())
+            assertEquals("Harbor and island", drawer.text(0))
+            assertEquals(listOf("Harbor and island", "The harbor again"), drawer.text(1).lines().filter { it.isNotBlank() })
+            assertFails("no such page") { drawer.text(9) }
             assertFails("no such page") { drawer.find(9, "harbor") }
         } finally {
             drawer.close()
@@ -229,6 +232,58 @@ class RealAppTest {
             setLastModified(date)
         }
         assertEquals(File(from, "a.txt").path, check().harmed.single().original?.path)
+
+        // An encrypted one beside it
+        val safe = File(drive, "backup/safe").apply { mkdirs() }
+        File(from, "large.bin").writeBytes(ByteArray(3_000_000) { (it * 7).toByte() })
+        val place = app.seals.make(app.phone, safe.path, "correct horse")
+        assertTrue(place.largest(safe.path) in 4_290_000_000L..4_294_000_000L)
+        val copy = files.app.data.Transfer(app.bin, false, { throw AssertionError() }, check = true)
+        copy.run(app.phone.list(from.path), place, safe.path)
+        copy.checkAll()
+        copy.close()
+        assertTrue(copy.failed.isEmpty())
+        assertEquals(setOf("a.txt.age", "large.bin.age", "files-backup-key.age", "files-backup-key-copy.age"), safe.list()!!.filter { !it.startsWith(".") }.toSet())
+        assertTrue(files.app.data.planOf(files.app.data.compare(app.phone, from.path, place, safe.path)).isDone)
+        place.changePassword("battery staple", app.seals)
+        val other = files.app.data.Seals(File(app.cacheDir, "other seals")).open(app.phone, safe.path, "battery staple")
+        val back = File(folder, "back").apply { mkdirs() }
+        files.app.data.Transfer(app.bin, false, { throw AssertionError() }).run(other.list(safe.path), app.phone, back.path)
+        assertEquals("abc", File(back, "a.txt").readText())
+        assertTrue(File(from, "large.bin").readBytes().contentEquals(File(back, "large.bin").readBytes()))
+        File(app.cacheDir, "other seals").deleteRecursively()
+        Unit
+    }
+
+    // A text as Android's print page gets it, on two kinds of paper
+    @Test
+    fun printsTexts() = runBlocking {
+        val text = (1..200).joinToString("\n") { "Line $it of the list" }
+        val drawer = files.app.pages.Drawers.make(app)
+        try {
+            for ((paper, pages) in listOf(android.print.PrintAttributes.MediaSize.ISO_A4 to 3..5, android.print.PrintAttributes.MediaSize.ISO_A6 to 7..12)) {
+                val about = android.print.PrintAttributes.Builder().setMediaSize(paper).setMinMargins(android.print.PrintAttributes.Margins.NO_MARGINS).setResolution(android.print.PrintAttributes.Resolution("x", "x", 300, 300)).build()
+                val printed = files.app.ui.TextPages(app, text, false, about)
+                assertTrue("${printed.count}", printed.count in pages)
+                val file = File(folder, "printed.pdf")
+                file.outputStream().use { printed.write({ true }, { false }, it) }
+                assertEquals(printed.count, drawer.openPdf(open(file)))
+                // Each line once, none is cut in two or lost between two pages
+                val lines = (0 until printed.count).flatMap { drawer.text(it).lines() }.map { it.trim() }.filter { it.isNotEmpty() }
+                assertEquals(text.lines(), lines)
+            }
+        } finally {
+            drawer.close()
+        }
+    }
+
+    // Two names that are the same for the storage of a phone
+    @Test
+    fun onlyCapitalsChange() {
+        val file = File(folder, "Roadmap.md").apply { writeText("plan") }
+        app.phone.rename(file.path, File(folder, "ROADMAP.md").path)
+        assertEquals(listOf("ROADMAP.md"), folder.list()!!.toList())
+        assertEquals("plan", File(folder, "ROADMAP.md").readText())
     }
 
     // Android's own reader of XML is another one than in the tests without a phone
@@ -242,6 +297,20 @@ class RealAppTest {
         }
         val block = files.app.data.wordsIn(file.inputStream()).blocks.single()
         assertEquals("Käse & Brot" to 2, block.text to block.level)
+        val sheets = File(folder, "costs.xlsx")
+        java.util.zip.ZipOutputStream(sheets.outputStream()).use { zip ->
+            for ((name, inside) in listOf(
+                "xl/workbook.xml" to "<workbook xmlns:r=\"x\"><sheets><sheet name=\"Costs\" r:id=\"a\"/></sheets></workbook>",
+                "xl/_rels/workbook.xml.rels" to "<Relationships><Relationship Id=\"a\" Target=\"worksheets/sheet1.xml\"/></Relationships>",
+                "xl/worksheets/sheet1.xml" to "<worksheet><sheetData><row><c t=\"s\"><v>0</v></c><c s=\"0\"><v>46217</v></c></row></sheetData></worksheet>",
+                "xl/sharedStrings.xml" to "<sst><si><t>Fähre &amp; Bus</t></si></sst>",
+                "xl/styles.xml" to "<styleSheet><cellXfs><xf numFmtId=\"14\"/></cellXfs></styleSheet>",
+            )) {
+                zip.putNextEntry(java.util.zip.ZipEntry(name))
+                zip.write(inside.toByteArray())
+            }
+        }
+        assertEquals(listOf(listOf("Fähre & Bus", "14 Jul 2026")), files.app.data.sheetsIn { sheets.inputStream() }.blocks.last().rows)
     }
 
     // Out of the locked folder nothing is written anywhere on the way

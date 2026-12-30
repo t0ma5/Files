@@ -1,4 +1,4 @@
-// Tables in CSV files, and the text of Word and LibreOffice files. All of it comes from strangers, so nothing here is without an end.
+// Tables in CSV files, and the text of Word and LibreOffice files. Excel is in Sheets.kt. All of it comes from strangers, so nothing here is without an end.
 package files.app.data
 
 import android.util.Xml
@@ -9,9 +9,9 @@ import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserException
 
 fun isTable(name: String) = endingOf(name) in setOf("csv", "tsv")
-fun hasWords(name: String) = endingOf(name) in setOf("docx", "docm", "odt")
+fun hasWords(name: String) = endingOf(name) in setOf("docx", "docm", "odt") || isSheets(name)
 
-private const val MOST_COLUMNS = 100
+internal const val MOST_COLUMNS = 100
 const val LONGEST_IN_TABLE = 500
 
 // null: that is no table. Rows can have different lengths.
@@ -80,51 +80,72 @@ private fun betweenOf(text: String): Char {
 // level: 1 to 6 for a heading. indent: how deep in lists, 0 for none. rows: a table, then there is no text.
 class Block(val text: String, val level: Int = 0, val indent: Int = 0, val rows: List<List<String>>? = null)
 
-private const val MOST_LETTERS = 2_000_000
+internal const val MOST_LETTERS = 2_000_000
 private const val MOST_BLOCKS = 50_000
 private const val MOST_BYTES = 60_000_000L
 
 // Pictures and other things that come before the text
-private const val MOST_BEFORE = 400_000_000L
+internal const val MOST_BEFORE = 400_000_000L
 
 // blocks: in the order of the file. isWhole: false when it was too long
 class Words(val blocks: List<Block>, val isWhole: Boolean)
 
 // Only the text, without the look of the page. Closes the stream.
-fun wordsIn(input: InputStream): Words {
-    try {
-        ZipInputStream(input).use { zip ->
-            val buffer = ByteArray(64 * 1024)
-            var before = 0L
+fun wordsIn(input: InputStream): Words = readingPaper {
+    ZipInputStream(input).use { zip ->
+        val buffer = ByteArray(64 * 1024)
+        var before = 0L
+        while (true) {
+            val entry = zip.nextEntry ?: break
+            when (entry.name) {
+                "word/document.xml" -> return Reader().word(Limited(zip))
+                "content.xml" -> return Reader().office(Limited(zip))
+            }
+            // What is skipped is unpacked too, and a small file can hold very much
             while (true) {
-                val entry = zip.nextEntry ?: break
-                when (entry.name) {
-                    "word/document.xml" -> return Reader().word(Limited(zip))
-                    "content.xml" -> return Reader().office(Limited(zip))
-                }
-                // What is skipped is unpacked too, and a small file can hold very much
-                while (true) {
-                    val length = zip.read(buffer)
-                    if (length < 0) break
-                    before += length
-                    if (before > MOST_BEFORE) throw Trouble(R.string.cant_show)
-                }
+                val length = zip.read(buffer)
+                if (length < 0) break
+                before += length
+                if (before > MOST_BEFORE) throw Trouble(R.string.cant_show)
             }
         }
-    } catch (e: XmlPullParserException) {
-        throw Trouble(R.string.cant_show, e)
-    } catch (e: SecurityException) {
-        throw e
-    } catch (e: RuntimeException) {
-        throw Trouble(R.string.cant_show, e)
-    } catch (e: OutOfMemoryError) {
-        throw Trouble(R.string.no_memory, e)
     }
     throw Trouble(R.string.cant_show)
 }
 
+// A broken file has many ways to fail
+internal inline fun <T> readingPaper(block: () -> T): T = try {
+    block()
+} catch (e: XmlPullParserException) {
+    throw Trouble(R.string.cant_show, e)
+} catch (e: SecurityException) {
+    throw e
+} catch (e: RuntimeException) {
+    throw Trouble(R.string.cant_show, e)
+} catch (e: OutOfMemoryError) {
+    throw Trouble(R.string.no_memory, e)
+}
+
+internal fun parserOf(input: InputStream): XmlPullParser = Xml.newPullParser().apply {
+    setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
+    // null: the file itself says how it is written
+    setInput(input, null)
+}
+
+internal fun XmlPullParser.value(name: String): String? = (0 until attributeCount).firstOrNull { getAttributeName(it) == name }?.let(::getAttributeValue)
+
+// With all that is in it
+internal fun XmlPullParser.skip() {
+    var depth = 1
+    while (depth > 0) when (next()) {
+        XmlPullParser.START_TAG -> depth++
+        XmlPullParser.END_TAG -> depth--
+        XmlPullParser.END_DOCUMENT -> return
+    }
+}
+
 // A small file can become an endless one
-private class Limited(private val input: InputStream) : InputStream() {
+internal class Limited(private val input: InputStream) : InputStream() {
     private var left = MOST_BYTES
 
     override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 0xFF }
@@ -195,27 +216,9 @@ private class Reader {
         if (tables > 0 && --tables == 0 && rows.isNotEmpty()) blocks += Block("", rows = rows)
     }
 
-    private fun parser(input: InputStream) = Xml.newPullParser().apply {
-        setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
-        // null: the file itself says how it is written
-        setInput(input, null)
-    }
-
-    private fun XmlPullParser.value(name: String): String? = (0 until attributeCount).firstOrNull { getAttributeName(it) == name }?.let(::getAttributeValue)
-
-    // With all that is in it
-    private fun XmlPullParser.skip() {
-        var depth = 1
-        while (depth > 0) when (next()) {
-            XmlPullParser.START_TAG -> depth++
-            XmlPullParser.END_TAG -> depth--
-            XmlPullParser.END_DOCUMENT -> return
-        }
-    }
-
     // Word
     fun word(input: InputStream): Words {
-        val file = parser(input)
+        val file = parserOf(input)
         var isText = false
         while (!isFull) {
             val event = file.next()
@@ -261,7 +264,7 @@ private class Reader {
 
     // LibreOffice and others
     fun office(input: InputStream): Words {
-        val file = parser(input)
+        val file = parserOf(input)
         var lists = 0
         while (!isFull) {
             val event = file.next()

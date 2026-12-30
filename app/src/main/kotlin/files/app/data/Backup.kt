@@ -11,8 +11,13 @@ data class Where(val place: String, val path: String)
 // last: when everything was in the backup for the last time. 0: never
 // ran: when nothing new was left to copy. Files that the user leaves out on purpose don't count.
 // checked: when all of it was read for the last time. book: the name of its list of checksums, empty until then
-data class BackupPair(val from: Where, val to: Where, val last: Long, val check: Boolean, val ran: Long = 0, val checked: Long = 0, val book: String = "") {
+// round: when a check began that was stopped before its end. 0: none
+// seal: the public key of an encrypted backup, empty for a normal one
+data class BackupPair(val from: Where, val to: Where, val last: Long, val check: Boolean, val ran: Long = 0, val checked: Long = 0, val book: String = "", val round: Long = 0, val seal: String = "") {
     val key get() = listOf(from.place, from.path, to.place, to.path).joinToString("\n")
+
+    // After a month most of it would have to be read again anyway
+    fun openRound(now: Long) = round.takeIf { it > 0 && now - it in 0..BACKUP_DAYS * DAY } ?: 0
 }
 
 fun backupsIn(text: String): List<BackupPair> = try {
@@ -20,7 +25,7 @@ fun backupsIn(text: String): List<BackupPair> = try {
     (0 until all.length()).map { i ->
         val one = all.getJSONObject(i)
         fun where(name: String) = one.getJSONObject(name).let { Where(it.getString("place"), it.getString("path")) }
-        BackupPair(where("from"), where("to"), one.optLong("last"), one.optBoolean("check", true), one.optLong("ran"), one.optLong("checked"), one.optString("book"))
+        BackupPair(where("from"), where("to"), one.optLong("last"), one.optBoolean("check", true), one.optLong("ran"), one.optLong("checked"), one.optString("book"), one.optLong("round"), one.optString("seal"))
     }
 } catch (_: JSONException) {
     emptyList()
@@ -28,7 +33,7 @@ fun backupsIn(text: String): List<BackupPair> = try {
 
 fun textOf(pairs: List<BackupPair>): String {
     fun where(one: Where) = JSONObject().put("place", one.place).put("path", one.path)
-    return JSONArray(pairs.map { JSONObject().put("from", where(it.from)).put("to", where(it.to)).put("last", it.last).put("check", it.check).put("ran", it.ran).put("checked", it.checked).put("book", it.book) }).toString()
+    return JSONArray(pairs.map { JSONObject().put("from", where(it.from)).put("to", where(it.to)).put("last", it.last).put("check", it.check).put("ran", it.ran).put("checked", it.checked).put("book", it.book).put("round", it.round).put("seal", it.seal) }).toString()
 }
 
 // newer: changed in the backup later than in the original, so nobody knows which one is right

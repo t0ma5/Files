@@ -1,6 +1,10 @@
 // Questions that lie over the pages
 package files.app.ui
 
+import files.app.data.SealedPlace
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.text.TextRange
 import files.app.data.nameAndEnding
 import files.app.data.withEnding
@@ -92,6 +96,9 @@ fun Boxes(shell: Shell) {
                 shell.hideAway(ask.items)
             },
         )
+        is Ask.NewBackup -> NewBackupBox(shell, ask, close)
+        is Ask.BackupPassword -> BackupPasswordBox(shell, ask, close)
+        is Ask.NewBackupPassword -> NewBackupPasswordBox(shell, ask.place, close)
         is Ask.InstallParts -> Question(
             stringResource(R.string.install_title, ask.item.name), stringResource(if (ask.parts.hasData) R.string.install_data else R.string.install_note), stringResource(R.string.install), close,
             {
@@ -358,6 +365,102 @@ private fun EncryptBox(shell: Shell, items: List<Item>, onClose: () -> Unit) {
             NewSecret(password, { password = it }, again, { again = it }, stringResource(R.string.password), shown, done)
         }
         if (items.all { it.place.hasBin(it.path) }) CheckRow(stringResource(R.string.delete_original), delete) { delete = it }
+    }
+}
+
+// A password takes a second on purpose, so nobody can try many of them. The box waits for it.
+private class Slow(private val shell: Shell, private val scope: CoroutineScope) {
+    var isWorking by mutableStateOf(false)
+        private set
+    var problem by mutableStateOf<String?>(null)
+
+    fun <T> run(work: () -> T, onDone: (T) -> Unit) {
+        if (isWorking) return
+        isWorking = true
+        problem = null
+        scope.launch {
+            try {
+                onDone(withContext(Dispatchers.IO) { work() })
+            } catch (e: IOException) {
+                problem = shell.wordsFor(e)
+            } catch (e: SecurityException) {
+                problem = shell.wordsFor(e)
+            } finally {
+                isWorking = false
+            }
+        }
+    }
+}
+
+@Composable
+private fun slow(shell: Shell): Slow {
+    val scope = rememberCoroutineScope()
+    return remember { Slow(shell, scope) }
+}
+
+@Composable
+private fun NewBackupBox(shell: Shell, ask: Ask.NewBackup, onClose: () -> Unit) {
+    var isSealed by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
+    val slow = slow(shell)
+    val done = {
+        val wrong = if (isSealed) R.string.only_empty.takeIf { !ask.isEmpty } ?: passwordProblem(password, again) else null
+        when {
+            wrong != null -> slow.problem = shell.text(wrong)
+            !isSealed -> {
+                onClose()
+                shell.show(Page.Backup(ask.from, ask.to))
+            }
+            else -> slow.run({ shell.app.seals.make(ask.to.place, ask.to.path, password) }) {
+                onClose()
+                shell.show(Page.Backup(ask.from, Spot(it, ask.to.path)))
+            }
+        }
+    }
+    Question(stringResource(R.string.new_backup), null, stringResource(if (slow.isWorking) R.string.making else R.string.go_on), onClose, done) {
+        Tabs(listOf(false to stringResource(R.string.normal), true to stringResource(R.string.sealed)), isSealed, 0.dp) {
+            isSealed = it
+            slow.problem = null
+        }
+        val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+        Text(stringResource(if (isSealed) R.string.sealed_backup_note else R.string.normal_backup_note), color = quiet, style = MaterialTheme.typography.bodyMedium)
+        if (isSealed) {
+            Text(stringResource(R.string.sealed_backup_warning), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+            NewSecret(password, { password = it }, again, { again = it }, stringResource(R.string.password), slow.problem, done)
+        }
+    }
+}
+
+@Composable
+private fun BackupPasswordBox(shell: Shell, ask: Ask.BackupPassword, onClose: () -> Unit) {
+    var password by remember(ask) { mutableStateOf("") }
+    val slow = slow(shell)
+    val done = {
+        if (password.isNotEmpty()) slow.run({ shell.app.seals.open(ask.spot.place, ask.root, password) }) {
+            onClose()
+            ask.onOpen(Spot(it, ask.spot.path))
+        }
+    }
+    Question(stringResource(R.string.sealed_backup), stringResource(R.string.sealed_backup_open), stringResource(if (slow.isWorking) R.string.opening else R.string.open), onClose, done) {
+        SecretField(password, { password = it }, stringResource(R.string.password), slow.problem, done)
+    }
+}
+
+@Composable
+private fun NewBackupPasswordBox(shell: Shell, place: SealedPlace, onClose: () -> Unit) {
+    var password by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
+    val slow = slow(shell)
+    val done = {
+        val wrong = passwordProblem(password, again)
+        if (wrong != null) slow.problem = shell.text(wrong) else slow.run({ place.changePassword(password, shell.app.seals) }) {
+            onClose()
+            shell.app.tell(shell.text(R.string.password_changed))
+        }
+    }
+    Question(stringResource(R.string.change_password), stringResource(R.string.change_note), stringResource(if (slow.isWorking) R.string.changing else R.string.change), onClose, done) {
+        NewSecret(password, { password = it }, again, { again = it }, stringResource(R.string.new_password), slow.problem, done)
     }
 }
 

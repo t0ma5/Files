@@ -86,6 +86,8 @@ class TestDrawer : Drawer {
     override suspend fun find(page: Int, words: String): List<List<android.graphics.RectF>> =
         if (title.orEmpty().contains(words, ignoreCase = true)) List(if (page == 1) 2 else 1) { listOf(android.graphics.RectF(21f, 26f + it * 100, 80f, 38f + it * 100)) } else emptyList()
 
+    override suspend fun text(page: Int) = if (page == 0) title.orEmpty() + "\nWords of the first page" else ""
+
     override suspend fun picture(file: ParcelFileDescriptor, width: Int, height: Int): Bitmap = ParcelFileDescriptor.AutoCloseInputStream(file).use {
         android.graphics.BitmapFactory.decodeStream(it) ?: throw Trouble(R.string.cant_show)
     }
@@ -195,6 +197,22 @@ fun paper(file: File, xml: String, name: String = "word/document.xml") {
         }
     }
 }
+
+// The sheets come first, as some programs write them. The third one is hidden.
+val COSTS = arrayOf(
+    "xl/worksheets/sheet1.xml" to """<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c><c r="D1" t="s"><v>3</v></c></row>
+<row r="2"><c r="A2" t="s"><v>4</v></c><c r="B2" s="1"><v>48.5</v></c><c r="C2" s="2"><v>46217</v></c><c r="D2" t="b"><v>1</v></c></row>
+<row r="3"><c r="B3"><v>0.30000000000000004</v></c><c r="C3" s="2"/><c r="D3" s="3"><v>0.125</v></c></row>
+<row r="4"/><row r="5"><c r="A5" t="str"><f>"S"&amp;"um"</f><v>Sum</v></c><c r="B5"><f>SUM(B2:B3)</f><v>48.8</v></c><c r="E5" t="e"><v>#N/A</v></c></row>
+</sheetData></worksheet>""",
+    "xl/worksheets/sheet2.xml" to """<worksheet><sheetData><row><c t="inlineStr"><is><r><t>in </t></r><r><t>the cell</t></r><rPh><t>spoken</t></rPh></is></c></row></sheetData></worksheet>""",
+    "xl/worksheets/sheet3.xml" to """<worksheet><sheetData><row><c><v>1</v></c></row></sheetData></worksheet>""",
+    "xl/workbook.xml" to """<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><workbookPr/><sheets><sheet name="Trip" sheetId="1" r:id="rId1"/><sheet name="Lists" sheetId="3" state="hidden" r:id="rId3"/><sheet name="Second" sheetId="2" r:id="rId2"/></sheets></workbook>""",
+    "xl/_rels/workbook.xml.rels" to """<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/><Relationship Id="rId3" Target="worksheets/sheet3.xml"/></Relationships>""",
+    "xl/sharedStrings.xml" to """<sst><si><t>What</t></si><si><t>Euro</t></si><si><t>Day</t></si><si><t>Paid</t></si><si><r><t xml:space="preserve">Ferry </t></r><r><t>&amp; bus</t></r></si></sst>""",
+    "xl/styles.xml" to """<styleSheet><numFmts><numFmt numFmtId="164" formatCode="0.0%"/></numFmts><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="4"/><xf numFmtId="14"/><xf numFmtId="164"/></cellXfs></styleSheet>""",
+)
 
 const val LETTER = """<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><w:body>
 <w:p><w:pPr><w:pStyle w:val="Heading1"/><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr><w:r><w:t>Our trip</w:t></w:r></w:p>

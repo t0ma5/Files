@@ -1567,4 +1567,324 @@ class EngineTest {
         Transfer(bin, false, never).run(given.list(""), phone, inside.path)
         assertEquals(listOf("äö.txt=äö"), tree(inside))
     }
+
+    // Encrypted backups
+
+    private val seals by lazy { files.app.data.Seals(File(temporary.root, "seals")) }
+
+    // Nothing can get another name there, as in the folders of other apps
+    private inner class Simple : Place by phone {
+        override val usesParts get() = false
+        override fun hasBin(path: String) = false
+    }
+
+    private suspend fun backUp(place: Place, ask: suspend (Clashing) -> Answer = never) {
+        val work = Transfer(bin, false, ask, check = true)
+        val plan = planOf(compare(phone, inside.path, place, card.path))
+        for (one in plan.new + plan.changed) work.run(listOf(one.first!!), place, if (one.folder.isEmpty()) card.path else place.child(card.path, one.folder))
+        work.checkAll()
+        work.close()
+        assertEquals(emptyList<String>(), work.failed.map { it.item.name + it.why })
+    }
+
+    private suspend fun isBackedUp(place: Place) = planOf(compare(phone, inside.path, place, card.path)).isDone
+    private fun raw() = card.walkTopDown().filter { it.isFile && ".files-bin" !in it.path }.toList()
+
+    private fun someFiles(): Long {
+        val old = now / 1000 * 1000 - 5 * DAY
+        inside.with("list.txt", "milk")
+        inside.with("Trip/Day 1/empty.txt", "")
+        inside.with("Trip/x.age", "not really")
+        // One piece, a little more, and many
+        for (size in listOf(65_535, 65_536, 65_537, 131_072, 700_001)) File(inside, "Trip/$size.bin").writeBytes(ByteArray(size) { (it * 31 + size).toByte() })
+        inside.walkTopDown().filter { it.isFile }.forEach { it.setLastModified(old) }
+        return old
+    }
+
+    @Test
+    fun sealedBackup() = runBlocking {
+        val old = someFiles()
+        for (under in listOf(phone, Simple())) {
+            val place = seals.make(under, card.path, "correct horse")
+            assertEquals(3, planOf(compare(phone, inside.path, place, card.path)).new.size)
+            assertEquals(emptyList<Item>(), place.list(card.path))
+            backUp(place)
+            assertTrue(isBackedUp(place))
+            // Nothing that can be read, and nothing left over
+            assertTrue(raw().all { it.name.endsWith(".age") })
+            assertEquals(8 + 2, raw().size)
+            assertTrue(raw().none { "milk" in it.readText(Charsets.ISO_8859_1) })
+            assertEquals(File(inside, "Trip/65537.bin").length(), place.item(File(card, "Trip/65537.bin").path)!!.size)
+
+            // A file changes, also to one of another length
+            File(inside, "list.txt").run {
+                writeText("milk and bread")
+                setLastModified(old + DAY)
+            }
+            backUp(place, answer(Clash.REPLACE))
+            assertTrue(isBackedUp(place))
+            assertEquals(10, raw().size)
+            assertEquals("milk and bread", place.read(File(card, "list.txt").path).use { it.readBytes().decodeToString() })
+
+            // On another phone
+            val other = files.app.data.Seals(temporary.newFolder())
+            assertEquals(null, other.known(under, card.path))
+            assertEquals(card.path, other.rootOf(under, File(card, "Trip/Day 1").path))
+            assertEquals(null, other.rootOf(under, inside.path))
+            try {
+                other.open(under, card.path, "wrong horse")
+                fail("Opened")
+            } catch (e: Trouble) {
+                assertEquals(R.string.wrong_key, e.text)
+            }
+            val again = other.open(under, card.path, "correct horse")
+            val back = temporary.newFolder()
+            Transfer(bin, false, never).apply { run(again.list(card.path), phone, back.path) }.let { assertTrue(it.failed.isEmpty()) }
+            val files = inside.walkTopDown().filter { it.isFile }.map { it.relativeTo(inside).path }.toList()
+            assertEquals(8, files.size)
+            for (name in files) assertTrue(name, File(inside, name).readBytes().contentEquals(File(back, name).readBytes()))
+            assertTrue(isBackedUp(other.known(under, card.path)!!))
+
+            // And with age itself: the key file opens with the password, and the key in it opens the rest
+            val key = java.io.ByteArrayOutputStream().also { kage.Age.decryptStream(passwordIdentity("correct horse"), File(card, "files-backup-key.age").inputStream(), it) }.toByteArray().decodeToString()
+            val file = java.io.ByteArrayOutputStream().also { kage.Age.decryptStream(identitiesIn(key)!!, File(card, "list.txt.age").inputStream(), it) }
+            assertEquals("milk and bread", file.toByteArray().decodeToString())
+            card.listFiles()!!.forEach { it.deleteRecursively() }
+            File(inside, "list.txt").run {
+                writeText("milk")
+                setLastModified(old)
+            }
+        }
+    }
+
+    @Test
+    fun sealedKeyIsNeverLost() = runBlocking {
+        inside.with("a.txt", "abc")
+        val first = File(card, "files-backup-key.age")
+        val second = File(card, "files-backup-key-copy.age")
+        for (under in listOf(phone, Simple())) {
+            val place = seals.make(under, card.path, "correct horse")
+            val good = first.readBytes()
+            assertTrue(good.contentEquals(second.readBytes()))
+            // One damaged, one gone, both gone
+            first.writeText("x")
+            place.keepKey(now = true)
+            second.delete()
+            place.keepKey(now = true)
+            assertTrue(first.readBytes().contentEquals(good) && second.readBytes().contentEquals(good))
+            first.delete()
+            second.delete()
+            place.keepKey(now = true)
+            assertTrue(first.readBytes().contentEquals(good) && second.readBytes().contentEquals(good))
+
+            // Another password, for the same files
+            backUp(place)
+            place.changePassword("battery staple", seals)
+            assertFalse(first.readBytes().contentEquals(good))
+            assertTrue(first.readBytes().contentEquals(second.readBytes()))
+            assertTrue(isBackedUp(seals.known(under, card.path)!!))
+            val other = files.app.data.Seals(temporary.newFolder())
+            try {
+                other.open(under, card.path, "correct horse")
+                fail("Opened")
+            } catch (_: Trouble) {
+            }
+            assertTrue(isBackedUp(other.open(under, card.path, "battery staple")))
+
+            // The key of somebody else is not touched, and nothing is written beside it
+            val foreign = files.app.data.Seals(temporary.newFolder())
+            first.delete()
+            second.delete()
+            foreign.make(under, card.path, "somebody else")
+            val theirs = first.readBytes()
+            val before = raw().size
+            for (what in listOf<() -> Unit>({ place.keepKey(now = true) }, { files.app.data.SealedPlace(under, card.path, place.seal).write(File(card, "b.txt").path).close() })) try {
+                what()
+                fail("Written")
+            } catch (e: Trouble) {
+                assertEquals(R.string.backup_other_key, e.text)
+            }
+            assertTrue(first.readBytes().contentEquals(theirs) && second.readBytes().contentEquals(theirs))
+            assertEquals(before, raw().size)
+            assertEquals(null, seals.known(under, card.path))
+            card.listFiles()!!.forEach { it.deleteRecursively() }
+        }
+    }
+
+    // A file with the name of the key
+    @Test
+    fun sealedKeyIsNotReplaced() = runBlocking {
+        inside.with("files-backup-key", "mine")
+        inside.with("Sub/files-backup-key", "below")
+        val place = seals.make(phone, card.path, "correct horse")
+        val good = File(card, "files-backup-key.age").readBytes()
+        val work = Transfer(bin, false, answer(Clash.REPLACE), check = true)
+        work.run(phone.list(inside.path), place, card.path)
+        work.checkAll()
+        work.close()
+        assertEquals(listOf("files-backup-key"), work.failed.map { it.item.name })
+        assertTrue(File(card, "files-backup-key.age").readBytes().contentEquals(good))
+        assertEquals("below", place.read(File(card, "Sub/files-backup-key").path).use { it.readBytes().decodeToString() })
+        assertTrue(card.listFiles()!!.none { isPart(it.name) })
+        try {
+            place.remove(File(card, "files-backup-key").path)
+            fail("Removed")
+        } catch (_: IOException) {
+        }
+    }
+
+    @Test
+    fun sealedBackupIsDamaged() = runBlocking {
+        val old = someFiles()
+        val place = seals.make(phone, card.path, "correct horse")
+        backUp(place)
+        val book = HashMap<String, files.app.data.Sum>()
+        assertEquals(8, checkUp(book, place).new)
+        assertEquals(8, checkUp(book, place).good)
+        // One letter in the last piece, and one that was cut off between two pieces
+        fun change(name: String, how: (ByteArray) -> ByteArray) = File(card, name).run {
+            writeBytes(how(readBytes()))
+            setLastModified(old)
+        }
+        change("Trip/700001.bin.age") { bytes -> bytes.also { it[bytes.size - 100] = (it[bytes.size - 100] + 1).toByte() } }
+        change("Trip/131072.bin.age") { bytes -> bytes.copyOf(bytes.size - 65_552) }
+        val harmed = checkUp(book, place).harmed.associateBy { it.copy.name }
+        assertEquals(setOf("700001.bin", "131072.bin"), harmed.keys)
+        assertEquals(File(inside, "Trip/700001.bin").path, harmed.getValue("700001.bin").original?.path)
+        // It is not taken for a good one
+        assertEquals(listOf("131072.bin"), planOf(compare(phone, inside.path, place, card.path)).changed.map { it.first!!.name })
+        val back = temporary.newFolder()
+        val work = Transfer(bin, false, never).apply { run(place.list(File(card, "Trip").path), phone, back.path) }
+        assertEquals(setOf("700001.bin", "131072.bin"), work.failed.map { it.item.name }.toSet())
+        assertEquals(4, back.listFiles()!!.size)
+    }
+
+    // A check that Android stops after six hours
+    @Test
+    fun checkGoesOn() = runBlocking {
+        val old = now / 1000 * 1000 - 5 * DAY
+        for (i in 1..6) card.with("$i.txt", "abc").setLastModified(old)
+        var most = 3
+        val read = ArrayList<String>()
+        class Slow : Place by phone {
+            override fun list(path: String) = phone.list(path).map { it.copy(place = this) }.sortedBy { it.name }
+            override fun read(path: String): java.io.InputStream {
+                if (read.size == most) throw kotlinx.coroutines.CancellationException("Six hours")
+                read += path.takeLast(5)
+                return phone.read(path)
+            }
+        }
+        val book = HashMap<String, files.app.data.Sum>()
+        suspend fun check(round: Long, isFirst: Boolean) = files.app.data.checkUp(phone, inside.path, Slow(), card.path, book, round, isFirst)
+        suspend fun stopped(round: Long, isFirst: Boolean) = try {
+            check(round, isFirst)
+            fail("Went to the end")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+        }
+        stopped(7, true)
+        assertEquals(3, book.size)
+        most = 99
+        check(7, true).let { assertEquals(listOf(0, 6, 0), listOf(it.good, it.new, it.harmed.size)) }
+        assertEquals((1..6).map { "$it.txt" }, read)
+        // The next one reads all of them. What was damaged is told, also when the check was stopped after it.
+        File(card, "2.txt").run {
+            writeText("abX")
+            setLastModified(old)
+        }
+        read.clear()
+        most = 4
+        stopped(8, false)
+        read.clear()
+        most = 99
+        val end = check(8, false)
+        assertEquals(listOf("2.txt", "5.txt", "6.txt"), read)
+        assertEquals(5, end.good)
+        assertEquals("2.txt", end.harmed.single().copy.name)
+        // Changed in between: then it is read again
+        card.with("4.txt", "new text")
+        read.clear()
+        assertEquals(1, check(8, false).changed)
+        assertEquals(listOf("2.txt", "4.txt"), read)
+
+        // Lists from before still count
+        val file = File(inside, "sums")
+        val hash = "0".repeat(64)
+        file.writeText("$hash 3 4 old name.txt\n$hash:12 5 6 new name.txt\n")
+        val found = files.app.data.SumBook(file).read()
+        assertEquals(listOf(0L, 12L), found.values.map { it.round })
+        files.app.data.SumBook(file).write(found)
+        assertEquals(listOf(0L, 12L), files.app.data.SumBook(file).read().values.map { it.round })
+        val pair = BackupPair(Where("phone", "/a"), Where("phone", "/b"), 0, true, round = now, seal = "age1x")
+        assertEquals(listOf(pair), backupsIn(textOf(listOf(pair))))
+        assertEquals(listOf(now, 0L, 0L), listOf(now, now + 31 * DAY, now - DAY).map(pair::openRound))
+    }
+
+    @Test
+    fun sheets() {
+        val file = File(inside, "costs.xlsx")
+        ZipTools.make(file, *COSTS)
+        val found = files.app.data.sheetsIn { file.inputStream() }
+        assertTrue(found.isWhole)
+        assertEquals(listOf("Trip", "", "Second", ""), found.blocks.map { it.text })
+        assertEquals(
+            listOf(
+                listOf("What", "Euro", "Day", "Paid"),
+                listOf("Ferry & bus", "48.50", "14 Jul 2026", "TRUE"),
+                listOf("", "0.3", "", "12.5%"),
+                listOf("Sum", "48.8", "", "", "#N/A"),
+            ),
+            found.blocks[1].rows,
+        )
+        assertEquals(listOf(listOf("in the cell")), found.blocks[3].rows)
+
+        fun cell(value: String, code: String) = files.app.data.numberText(value, files.app.data.lookOf(code), false)
+        assertEquals("5 Mar 2026 · 14:05", cell("46086.586805555555", "dd/mm/yyyy hh:mm"))
+        assertEquals("5 Mar 2026", cell("46086", "[$-409]d\\ mmm\\ yyyy;@"))
+        assertEquals("18:30", cell("0.77083333333333337", "h:mm AM/PM"))
+        assertEquals("30:15", cell("1.2604166666666667", "[h]:mm"))
+        assertEquals("1 Jan 1900", cell("1", "yyyy"))
+        assertEquals("1234.50", cell("1234.5", "#,##0.00\\ \"kr dm\";[Red]-#,##0.00"))
+        assertEquals("1234567", cell("1234567", "#,##0,"))
+        assertEquals("0.1", cell("0.1", "General"))
+        assertEquals("1E+300", cell("1E+300", "General"))
+        assertEquals("-3", cell("-3", "yyyy"))
+        assertEquals("x", cell("x", "0"))
+    }
+
+    @Test
+    fun badSheets() {
+        val file = File(inside, "bad.xlsx")
+        fun read() = files.app.data.sheetsIn { file.inputStream() }
+        fun with(name: String, xml: String) = ZipTools.make(file, *COSTS.map { if (it.first == name) name to xml else it }.toTypedArray())
+        val sheet = "xl/worksheets/sheet1.xml"
+        val start = "<worksheet><sheetData>"
+        val bomb = "<!DOCTYPE x [<!ENTITY a \"" + "ha".repeat(1_000) + "\"><!ENTITY b \"" + "&a;".repeat(1_000) + "\"><!ENTITY c \"" + "&b;".repeat(1_000) + "\">]>"
+        for (xml in listOf("", "no xml", "$start<row><c r=\"A1\"><v>1", "$bomb$start<row><c t=\"str\"><v>&c;</v></c></row></sheetData></worksheet>", "$start</c></row></worksheet>")) {
+            with(sheet, xml)
+            try {
+                assertTrue(xml.take(40), read().blocks.sumOf { it.rows.orEmpty().sumOf { row -> row.sumOf(String::length) } } < 3_000_000)
+            } catch (_: IOException) {
+            }
+        }
+        // Texts and looks that are not there, a column far away, numbers that would become very long
+        with(sheet, "$start<row><c t=\"s\"><v>99</v></c><c s=\"99\"><v>5</v></c><c r=\"XFD1\"><v>6</v></c><c r=\"C1\"><v>1E999999999</v></c></row></sheetData></worksheet>")
+        read().let {
+            assertFalse(it.isWhole)
+            assertEquals(listOf("", "5", "1E999999999"), it.blocks[1].rows!!.single())
+        }
+        // Nearly nothing, a million times
+        with(sheet, start + "<row><c><v>1</v></c></row>".repeat(400_000) + "</sheetData></worksheet>")
+        assertFalse(read().isWhole)
+        with(sheet, start + "<row><c s=\"1\"/></row>".repeat(2_500_000) + "</sheetData></worksheet>")
+        assertFalse(read().isWhole)
+        with("xl/sharedStrings.xml", "<sst>" + "<si><t>${"word ".repeat(30)}</t></si>".repeat(100_000) + "</sst>")
+        assertFalse(read().isWhole)
+        file.writeText("not a zip")
+        try {
+            read()
+            fail("Read")
+        } catch (e: Trouble) {
+            assertEquals(R.string.cant_show, e.text)
+        }
+    }
 }

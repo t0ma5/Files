@@ -159,6 +159,11 @@ class ReadmeTest {
         tap("Back up this folder")
         tap("My backup")
         tap("Back up here")
+        tap("Encrypted")
+        waitForText("Write the password down.", part = true)
+        picture("readme-encrypted")
+        tap("Normal")
+        tap("Continue")
         waitForText("Packing list.txt")
         picture("readme-backup")
     }

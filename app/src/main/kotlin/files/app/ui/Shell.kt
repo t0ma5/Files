@@ -1,6 +1,8 @@
 // What the pages have in common: which folder is open, what is chosen, and what can be done with it
 package files.app.ui
 
+import files.app.data.SealedPlace
+import files.app.data.real
 import files.app.data.Grown
 import files.app.data.Change
 import files.app.data.Checkup
@@ -185,6 +187,13 @@ sealed interface Ask {
     class Decrypt(val item: Item, val problem: Int? = null) : Ask
     class ArchivePassword(val item: Item, val isWrong: Boolean, val onPassword: (String) -> Unit) : Ask
     class HideAway(val items: List<Item>) : Ask
+
+    // isEmpty: only an empty folder can become an encrypted backup
+    class NewBackup(val from: Spot, val to: Spot, val isEmpty: Boolean) : Ask
+
+    // root: where the key files are
+    class BackupPassword(val spot: Spot, val root: String, val onOpen: (Spot) -> Unit) : Ask
+    class NewBackupPassword(val place: SealedPlace) : Ask
     class Sorting(val spot: Spot) : Ask
     class InstallParts(val item: Item, val file: File, val parts: AppParts) : Ask
 }
@@ -220,8 +229,9 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
 
     // "Phone/Documents/Travel"
     fun wayText(spot: Spot): String {
-        val top = if (spot.place is SafPlace) spot.place.title else app.storages.find { spot.path == it.path || spot.path.startsWith(it.path + "/") }?.let { it.name ?: text(R.string.phone) }.orEmpty()
-        val below = if (spot.place is SafPlace) spot.path else spot.path.removePrefix(app.phone.storageOf(spot.path).orEmpty()).trim('/')
+        val place = spot.place.real
+        val top = if (place is SafPlace) place.title else app.storages.find { spot.path == it.path || spot.path.startsWith(it.path + "/") }?.let { it.name ?: text(R.string.phone) }.orEmpty()
+        val below = if (place is SafPlace) spot.path else spot.path.removePrefix(app.phone.storageOf(spot.path).orEmpty()).trim('/')
         return if (below.isEmpty()) top else "$top/$below"
     }
 
@@ -381,19 +391,45 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
 
     // Backups
 
-    fun openBackup(from: Spot, to: Spot) {
+    // Asks for the password if it is an encrypted one that this phone doesn't know. seal: what is remembered about it, empty for a normal one
+    private fun withKey(spot: Spot, seal: String, then: (Spot) -> Unit) = quickly {
+        val root = app.seals.rootOf(spot.place, spot.path)
+        val place = when {
+            root != null -> app.seals.known(spot.place, root)
+            seal.isEmpty() -> spot.place
+            // The folder was emptied. The key files are written again.
+            else -> SealedPlace(spot.place, spot.path, app.seals.find(seal) ?: throw Trouble(R.string.backup_key_gone))
+        }
+        val next: () -> Unit = { if (place != null) then(Spot(place, spot.path)) else ask = Ask.BackupPassword(spot, root!!, then) }
+        next
+    }
+
+    // Or the backup would back up itself
+    private fun isAround(one: Spot, other: Spot): Boolean {
+        val place = one.place.real
+        return place === other.place.real && (place.isInside(one.path, other.path) || place.isInside(other.path, one.path))
+    }
+
+    // isNew: asks how it should be made
+    fun openBackup(from: Spot, to: Spot, isNew: Boolean = false) {
         when {
             !canBackUp(from) || !canBackUp(to) -> app.tell(text(R.string.no_backup_there))
-            // Or the backup would back up itself
-            from.place === to.place && (from.place.isInside(from.path, to.path) || from.place.isInside(to.path, from.path)) -> app.tell(text(R.string.backup_inside))
-            else -> show(Page.Backup(from, to))
+            isAround(from, to) -> app.tell(text(R.string.backup_inside))
+            else -> quickly {
+                val known = app.settings.backups.find { it.from == whereOf(from) && it.to == whereOf(to) }
+                val asks = isNew && known == null && app.seals.rootOf(to.place, to.path) == null
+                val isEmpty = asks && to.place.list(to.path).isEmpty()
+                val next: () -> Unit = { if (asks) ask = Ask.NewBackup(from, to, isEmpty) else withKey(to, known?.seal.orEmpty()) { show(Page.Backup(from, it)) } }
+                next
+            }
         }
     }
 
     // onGood: what is remembered when nothing went wrong. isRepair: says nothing about how the user wants it the next time
     fun backUp(from: Spot, to: Spot, todo: List<Different>, check: Boolean, isRepair: Boolean = false, onGood: (BackupPair) -> BackupPair = { it }) {
         fun known() = app.settings.backups.find { it.from == whereOf(from) && it.to == whereOf(to) }
-        if (!isRepair) app.settings.saveBackup(known()?.copy(check = check) ?: BackupPair(whereOf(from), whereOf(to), 0, check))
+        val seal = sealOf(to)
+        if (!isRepair) app.settings.saveBackup(known()?.copy(check = check, seal = seal) ?: BackupPair(whereOf(from), whereOf(to), 0, check, seal = seal))
         val seen = todo.mapNotNull { it.second }.associateBy { it.path }
         val groups = todo.mapNotNull { one -> one.first?.let { (if (one.folder.isEmpty()) to.path else to.place.child(to.path, one.folder)) to it } }.groupBy({ it.first }, { it.second })
         // Only what was shown is replaced. If it changed since, it stays, and the page shows it again.
@@ -406,24 +442,28 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
 
     // Reads the whole backup and compares it with what it was the last time. Changes nothing in it.
     fun checkForDamage(from: Spot, to: Spot, known: BackupPair) {
-        val pair = if (known.book.isEmpty()) known.copy(book = UUID.randomUUID().toString()).also(app.settings::saveBackup) else known
+        val began = System.currentTimeMillis()
+        val pair = known.copy(book = known.book.ifEmpty { UUID.randomUUID().toString() }, round = known.openRound(began).takeIf { it > 0 } ?: began)
+        app.settings.saveBackup(pair)
         var found: Checkup? = null
         app.jobs.start(R.string.checking_backup, { running ->
             val file = app.bookOf(pair)
             val book = file.read().toMutableMap()
             try {
-                found = checkUp(from.place, from.path, to.place, to.path, book) { done, all, part -> running.tell(part, text(R.string.checking_of, done, all)) }
+                // The key files can be damaged like any other file
+                (to.place as? SealedPlace)?.keepKey(now = true)
+                found = checkUp(from.place, from.path, to.place, to.path, book, pair.round, pair.checked == 0L, { file.write(book) }) { done, all, part -> running.tell(part, text(R.string.checking_of, done, all)) }
             } finally {
                 withContext(NonCancellable) { file.write(book) }
             }
         }) { error ->
             val result = found
             if (error != null || result == null) {
-                app.tell(if (error is CancellationException) text(R.string.stopped) else wordsFor(error ?: IOException()))
+                app.tell(if (error is CancellationException) text(R.string.check_stopped) else wordsFor(error ?: IOException()))
             } else {
                 // The folder may have a new name by now
                 app.settings.backups.find { it.book == pair.book }?.let {
-                    app.settings.saveBackup(it.copy(checked = result.time))
+                    app.settings.saveBackup(it.copy(checked = result.time, round = 0))
                     app.checkups += it.key to result
                 }
                 val since = if (result.changed > 0) " " + count(R.plurals.changed_since, result.changed) else ""
@@ -442,14 +482,15 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     fun openBackupOf(pair: BackupPair) = quickly {
         val from = spotOf(app, pair.from)
         val to = spotOf(app, pair.to);
-        { show(if (from != null && to != null) Page.Backup(from, to) else Page.Backups) }
+        { if (from != null && to != null) withKey(to, pair.seal) { show(Page.Backup(from, it)) } else show(Page.Backups) }
     }
 
-    fun openBringBack(backup: Spot, to: Spot) {
+    fun openBringBack(backup: Spot, to: Spot, seal: String = "") {
         when {
             !canBackUp(backup) || !canBackUp(to) -> app.tell(text(R.string.no_backup_there))
-            backup.place === to.place && (backup.place.isInside(backup.path, to.path) || backup.place.isInside(to.path, backup.path)) -> app.tell(text(R.string.backup_inside))
-            else -> show(Page.BringBack(backup, to))
+            isAround(backup, to) -> app.tell(text(R.string.backup_inside))
+            backup.place is SealedPlace -> show(Page.BringBack(backup, to))
+            else -> withKey(backup, seal) { show(Page.BringBack(it, to)) }
         }
     }
 

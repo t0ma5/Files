@@ -1,6 +1,8 @@
-// The text of a Word or LibreOffice file. Not its look: that is for an office app.
+// The text of a Word or LibreOffice file, and the values of an Excel file. Not its look: that is for an office app.
 package files.app.ui
 
+import files.app.data.isSheets
+import files.app.data.sheetsIn
 import files.app.data.Trouble
 import android.view.inputmethod.EditorInfo
 import androidx.activity.compose.BackHandler
@@ -46,7 +48,7 @@ fun WordsPage(shell: Shell, item: Item, onClose: () -> Unit) {
         try {
             val (found, whole) = withContext(Dispatchers.IO) {
                 try {
-                    wordsIn(item.place.read(item.path)).let { partsOf(it.blocks) to it.isWhole }
+                    (if (isSheets(item.name)) sheetsIn { item.place.read(item.path) } else wordsIn(item.place.read(item.path))).let { partsOf(it.blocks) to it.isWhole }
                 } catch (e: OutOfMemoryError) {
                     throw Trouble(R.string.no_memory, e)
                 }
@@ -81,7 +83,7 @@ fun WordsPage(shell: Shell, item: Item, onClose: () -> Unit) {
             now.isEmpty() -> Empty(stringResource(R.string.no_text))
             else -> {
                 Text(
-                    stringResource(if (isWhole) R.string.only_words else R.string.only_beginning), Modifier.page().padding(horizontal = SidePadding).padding(bottom = 8.dp),
+                    stringResource(if (isWhole) if (isSheets(item.name)) R.string.only_values else R.string.only_words else R.string.only_beginning), Modifier.page().padding(horizontal = SidePadding).padding(bottom = 8.dp),
                     MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
                 )
                 Formatted(now)

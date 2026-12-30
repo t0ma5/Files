@@ -232,10 +232,13 @@ fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteAr
                 Text(name, Modifier.weight(1f).padding(start = 6.dp, end = 12.dp).semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                 if (isChanged) IconAction(R.drawable.ic_check, stringResource(R.string.save), { doSave {} })
                 if (open != null) IconAction(R.drawable.ic_search, stringResource(R.string.search), { words = "" })
-                if (onOpenWith != null || canFormat) {
+                val isCode = endingOf(name) !in setOf("txt", "md", "markdown", "")
+                val print = Choice(R.string.print) { shell.printText(name, text, isCode) }.takeIf { open != null && canPrint(item) && text.isNotEmpty() && text.length <= MOST_TO_EDIT }
+                if (onOpenWith != null || canFormat || print != null) {
                     MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) {
                         listOfNotNull(
                             if (canFormat) Choice(R.string.formatted, settings.formatted) { settings.formatted = !settings.formatted } else null,
+                            print,
                             onOpenWith?.let { Choice(R.string.open_with, action = it) },
                         )
                     }

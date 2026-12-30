@@ -1,6 +1,9 @@
 // Folders and their backups: the list of them, and one of them with what is new and changed
 package files.app.ui
 
+import files.app.data.SealedPlace
+import files.app.data.real
+import java.io.IOException
 import files.app.data.Difference
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,7 +40,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 fun whereOf(spot: Spot) = Where(spot.place.id, spot.path)
-fun canBackUp(spot: Spot) = spot.place is PhonePlace || spot.place is SafPlace
+fun canBackUp(spot: Spot) = spot.place.real.let { it is PhonePlace || it is SafPlace }
+fun sealOf(spot: Spot) = (spot.place as? SealedPlace)?.seal?.id.orEmpty()
 
 // null: the drive or the card is not there
 fun spotOf(app: FilesApp, where: Where): Spot? =
@@ -54,7 +58,7 @@ fun BackupsPage(shell: Shell) {
             shell.closePage()
             shell.show(Page.Choose(R.string.back_up_to, R.string.back_up_here, null) { to ->
                 shell.closePage()
-                shell.openBackup(from, to)
+                shell.openBackup(from, to, isNew = true)
             })
         })
     }
@@ -89,7 +93,7 @@ fun BackupsPage(shell: Shell) {
                         else -> stringResource(R.string.backup_not_whole)
                     }
                     Shown.Way(pair.key, name, R.drawable.ic_copy, note) {
-                        if (isLost && to != null) shell.openBringBack(to, Spot(app.phone, pair.from.path)) else if (from == null || to == null) app.tell(shell.text(R.string.not_connected_note)) else shell.show(Page.Backup(from, to))
+                        if (isLost && to != null) shell.openBringBack(to, Spot(app.phone, pair.from.path), pair.seal) else if (from == null || to == null) app.tell(shell.text(R.string.not_connected_note)) else shell.openBackupOf(pair)
                     }
                 }
                 FileList(app, rows, rememberLazyListState(), null, {}) { }
@@ -114,13 +118,26 @@ fun BackupPage(shell: Shell, from: Spot, to: Spot) {
     var asks by remember { mutableStateOf<List<Different>?>(null) }
     var isApart by remember { mutableStateOf(false) }
     var tries by remember { mutableIntStateOf(0) }
+    var problem by remember { mutableStateOf<Exception?>(null) }
+    val seal = sealOf(to)
     LaunchedEffect(from, to, tries) {
         snapshotFlow { app.edits }.collect {
             snapshotFlow { app.jobs.running.isEmpty() }.first { it }
             count = 0
             isLooking = true
             // These places give a copy the date of today, so a newer one of the same size is the same
-            val found = withContext(Dispatchers.IO) { planOf(compare(from.place, from.path, to.place, to.path, trustsNewer = to.place is SafPlace) { count = it }) }
+            val found = try {
+                withContext(Dispatchers.IO) {
+                    (to.place as? SealedPlace)?.keepKey(now = true)
+                    planOf(compare(from.place, from.path, to.place, to.path, trustsNewer = to.place.real is SafPlace) { count = it })
+                }
+            } catch (e: IOException) {
+                problem = e
+                return@collect
+            } catch (e: SecurityException) {
+                problem = e
+                return@collect
+            }
             // One of the two folders itself can't be read. That says nothing about the backup, so nothing is remembered.
             isApart = found.left.any { it.kind == Difference.UNREAD && it.folder.isEmpty() && (it.first == null || it.second == null) }
             plan = found
@@ -140,11 +157,16 @@ fun BackupPage(shell: Shell, from: Spot, to: Spot) {
     ToolScreen(stringResource(R.string.backup), shell::closePage, {
         if (known != null) {
             MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) {
-                listOf(Choice(R.string.check_for_damage) { if (app.jobs.running.isEmpty()) shell.checkForDamage(from, to, known) }, Choice(R.string.bring_back) { shell.openBringBack(to, from) }, Choice(R.string.forget_backup, divider = true) {
-                    app.settings.forgetBackup(known)
-                    shell.closePage()
-                    app.tell(shell.text(R.string.backup_forgotten)) { app.settings.saveBackup(known) }
-                })
+                listOfNotNull(
+                    Choice(if (known.openRound(System.currentTimeMillis()) > 0) R.string.go_on_checking else R.string.check_for_damage) { if (app.jobs.running.isEmpty()) shell.checkForDamage(from, to, known) },
+                    Choice(R.string.bring_back) { shell.openBringBack(to, from) },
+                    (to.place as? SealedPlace)?.let { place -> Choice(R.string.new_password) { if (app.jobs.running.isEmpty()) shell.ask = Ask.NewBackupPassword(place) } },
+                    Choice(R.string.forget_backup, divider = true) {
+                        app.settings.forgetBackup(known)
+                        shell.closePage()
+                        app.tell(shell.text(R.string.backup_forgotten)) { app.settings.saveBackup(known) }
+                    },
+                )
             }
         }
     }) {
@@ -152,10 +174,16 @@ fun BackupPage(shell: Shell, from: Spot, to: Spot) {
         Column(Modifier.page().padding(horizontal = SidePadding, vertical = 8.dp), Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.from_place, shell.wayText(from)), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
             Text(stringResource(R.string.to_place, shell.wayText(to)), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+            if (seal.isNotEmpty()) Text(stringResource(R.string.backup_encrypted), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             if (known != null && known.checked > 0) Text(stringResource(R.string.checked_at, exactTime(known.checked)), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
         if (harmed.isNotEmpty()) Notice(pluralStringResource(R.plurals.harmed, harmed.size, harmed.size), Action(stringResource(R.string.show)) { shell.show(Page.Harmed(from, to, key)) })
+        val wrong = problem
         when {
+            wrong != null -> FailedPage(shell.wordsFor(wrong), Action(stringResource(R.string.try_again)) {
+                problem = null
+                tries++
+            })
             now == null -> Waiting(stringResource(R.string.comparing, count))
             isApart -> FailedPage(stringResource(R.string.not_connected_note), Action(stringResource(R.string.try_again)) { tries++ })
             now.isDone && !isLooking -> Empty(stringResource(R.string.all_backed_up))

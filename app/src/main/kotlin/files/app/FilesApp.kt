@@ -1,5 +1,7 @@
 package files.app
 
+import files.app.data.SEALED_ENDING
+import files.app.data.Seals
 import files.app.data.Item
 import java.io.IOException
 import kotlinx.coroutines.withContext
@@ -73,6 +75,8 @@ open class FilesApp : Application() {
     // What was found when backups were checked, by the key of each. Until the app ends.
     var checkups by mutableStateOf<Map<String, Checkup>>(emptyMap())
     private val books get() = File(filesDir, "sums")
+    lateinit var seals: Seals
+        private set
     fun bookOf(pair: BackupPair) = SumBook(File(books, pair.book))
 
     // The first one is the phone, the others are SD cards
@@ -95,7 +99,9 @@ open class FilesApp : Application() {
             val own = path.removePrefix(pair.to.path + "/")
             val book = File(books, pair.book)
             val known = SumBook(book).read()
-            val left = known.filterKeys { it != own && !it.startsWith("$own/") }
+            // An encrypted backup has another name for a file than the storage
+            val inside = if (pair.seal.isEmpty()) own else own.removeSuffix(SEALED_ENDING)
+            val left = known.filterKeys { it != own && it != inside && !it.startsWith("$own/") }
             if (left.size < known.size) try {
                 SumBook(book).write(left)
             } catch (_: IOException) {
@@ -210,10 +216,13 @@ open class FilesApp : Application() {
         thumbs = Thumbs(this)
         changes = Changes(File(filesDir, "changes.json"), scope)
         space = SpaceBook(File(filesDir, "space.json"))
+        seals = Seals(File(filesDir, "seals"))
         hasAccess = mayAll()
         registerActivityLifecycleCallbacks(Leaving())
         scope.launch(Dispatchers.IO) { quietly { offerShortcuts(this@FilesApp) } }
-        // Lists of backups that were forgotten. Not at once, as that can be undone.
+        // Lists and keys of backups that were forgotten. Not at once, as that can be undone.
+        val sealed = settings.backups.mapTo(HashSet()) { it.seal }
+        scope.launch(Dispatchers.IO) { quietly { seals.clean(sealed) } }
         val wanted = settings.backups.mapTo(HashSet()) { it.book }
         scope.launch(Dispatchers.IO) { books.listFiles()?.forEach { if (it.name !in wanted && it.lastModified() < System.currentTimeMillis() - 24 * 3600_000L) it.delete() } }
         // Copies of files from archives that were opened with another app

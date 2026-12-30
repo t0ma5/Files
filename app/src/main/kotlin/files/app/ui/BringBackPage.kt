@@ -1,6 +1,7 @@
 // The other way round: what is only in the backup comes back. And what a check of the backup has found.
 package files.app.ui
 
+import files.app.data.real
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,7 +57,7 @@ fun BringBackPage(shell: Shell, backup: Spot, to: Spot) {
                     if (isGone(to)) {
                         Compared(backup.place.list(backup.path).filter { !it.isLink }.map { Different(Difference.ONLY_SECOND, "", null, it) }, 0)
                     } else {
-                        compare(to.place, to.path, backup.place, backup.path, trustsNewer = backup.place is SafPlace) { count = it }.also { all ->
+                        compare(to.place, to.path, backup.place, backup.path, trustsNewer = backup.place.real is SafPlace) { count = it }.also { all ->
                             // One of the two folders itself
                             if (all.found.singleOrNull()?.let { it.kind == Difference.UNREAD && it.folder.isEmpty() && (it.first == null || it.second == null) } == true) throw Trouble(R.string.not_connected_note)
                         }

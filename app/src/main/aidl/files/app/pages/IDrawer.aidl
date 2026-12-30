@@ -14,6 +14,8 @@ interface IDrawer {
     Bitmap picture(in ParcelFileDescriptor file, int width, int height) = 4;
     // Where the words are on a page. Five numbers for each line: which one it is, left, top, right, bottom. In the measures of sizes.
     float[] find(int page, String words) = 6;
+    // All words of a page
+    String text(int page) = 7;
     // Ends the process, also when it hangs
     oneway void leave() = 5;
 }

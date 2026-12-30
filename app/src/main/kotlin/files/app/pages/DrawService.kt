@@ -26,6 +26,9 @@ const val MOST_DOTS = 12_000_000
 
 const val MOST_AREAS = 2_000
 
+// What fits between two processes
+const val MOST_ON_PAGE = 200_000
+
 // Built into Android 15. Android 12 to 14 may have got it with the updates of Google Play.
 fun canFind() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 13
 
@@ -34,6 +37,7 @@ fun canFind() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM |
 private class Older(file: ParcelFileDescriptor) : AutoCloseable {
     private val document = PdfRendererPreV(file)
     fun find(page: Int, words: String): List<List<RectF>> = document.openPage(page).use { one -> one.searchText(words).map { it.bounds } }
+    fun text(page: Int): String = document.openPage(page).use { one -> one.textContents.joinToString("\n") { it.text } }
     override fun close() = document.close()
 }
 
@@ -93,16 +97,26 @@ class DrawService : Service() {
         override fun find(page: Int, words: String): FloatArray = plainly {
             val found = when {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM -> open().openPage(page).use { one -> one.searchText(words).map { it.bounds } }
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 13 -> {
-                    val now = older as? Older ?: Older(spare ?: throw IllegalStateException("No document")).also {
-                        older = it
-                        spare = null
-                    }
-                    now.find(page, words)
-                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 13 -> second().find(page, words)
                 else -> emptyList()
             }
             found.flatMapIndexed { i, areas -> areas.flatMap { listOf(i.toFloat(), it.left, it.top, it.right, it.bottom) } }.take(5 * MOST_AREAS).toFloatArray()
+        }
+
+        @RequiresExtension(Build.VERSION_CODES.S, 13)
+        private fun second() = older as? Older ?: Older(spare ?: throw IllegalStateException("No document")).also {
+            older = it
+            spare = null
+        }
+
+        @Synchronized
+        override fun text(page: Int): String = plainly {
+            val found = when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM -> open().openPage(page).use { one -> one.textContents.joinToString("\n") { it.text } }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 13 -> second().text(page)
+                else -> ""
+            }
+            found.take(MOST_ON_PAGE)
         }
 
         @Synchronized

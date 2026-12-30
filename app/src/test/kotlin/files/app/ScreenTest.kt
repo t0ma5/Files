@@ -146,7 +146,7 @@ class ScreenTest : Screens() {
 
     // What was chosen far below doesn't run away when the list gets longer
     @Test
-    fun chosenFolderStaysOnTheScreen() = with(hands) {
+    fun chosenFolderStaysOnTheScreen(): Unit = with(hands) {
         for (i in 10..69) File(main, "Many/Folder $i").mkdirs()
         rule.runOnUiThread {
             app.settings.twoColumns = true
@@ -162,6 +162,7 @@ class ScreenTest : Screens() {
         press("Cancel")
         waitFor("nothing selected") { rule.onAllNodes(hasContentDescription("1 selected")).fetchSemanticsNodes().isEmpty() }
         rule.onNode(hasText("Folder 27") and hasClickAction()).assertIsDisplayed()
+        Unit
     }
 
     @Test
@@ -566,6 +567,15 @@ class ToolScreenTest : Screens() {
         waitForText("Back up to")
         tap("Keep")
         tap("Back up here")
+        waitForText("Any computer can open them.", part = true)
+        picture("new-backup")
+        tap("Encrypted")
+        type("Password", "correct horse")
+        type("Password again", "correct horse")
+        tap("Continue")
+        waitForText("An encrypted backup needs an empty folder. Go back and make a new one.")
+        tap("Normal")
+        tap("Continue")
         waitForText("1 new, 1 changed. Nothing is deleted there.")
         picture("backup")
         tap("Back up")
@@ -760,6 +770,62 @@ class ToolScreenTest : Screens() {
     }
 
     @Test
+    fun encryptedBackup() = with(hands) {
+        File(main, "Safe").mkdirs()
+        rule.runOnUiThread { app.lookAgain() }
+        menu("Backup")
+        tap("New backup")
+        tap("Documents")
+        tap("Back up this folder")
+        tap("Safe")
+        tap("Back up here")
+        tap("Encrypted")
+        type("Password", "correct horse")
+        type("Password again", "correct hose")
+        tap("Continue")
+        waitForText("The two passwords are not the same")
+        picture("new-backup-encrypted")
+        type("Password again", "correct horse", 1)
+        tap("Continue")
+        waitForText("Encrypted. The names can be read.")
+        tap("Back up")
+        waitForText("Everything is backed up")
+        assertTrue(File(main, "Safe/list.md.age").exists())
+        assertFalse(File(main, "Safe/list.md").exists())
+        picture("encrypted-backup")
+        menu("New password")
+        type("New password", "battery staple")
+        type("Password again", "battery staple")
+        picture("encrypted-backup-password")
+        tap("Change")
+        waitForText("Password changed")
+        menu("Check for damage")
+        waitForText("remembered", part = true)
+        back()
+        // This phone knows it, so it asks for nothing
+        tap("Documents to Safe")
+        waitForText("Everything is backed up")
+        back()
+        // As on another phone
+        File(app.filesDir, "seals").deleteRecursively()
+        tap("Documents to Safe")
+        waitForText("This phone doesn’t know this backup yet. Type its password.")
+        type("Password", "correct horse")
+        tap("Open")
+        waitForText("This password or key doesn’t fit")
+        picture("encrypted-backup-open")
+        type("Password", "battery staple", 0)
+        tap("Open")
+        waitForText("Everything is backed up")
+        File(main, "Documents/list.md").delete()
+        menu("Bring back")
+        waitForText("list.md")
+        tap("Bring back all")
+        waitFor("back") { File(main, "Documents/list.md").exists() }
+        assertEquals("milk", File(main, "Documents/list.md").readText())
+    }
+
+    @Test
     fun tablesAndWords() = with(hands) {
         main.with("Documents/costs.csv", "What;Price\nFerry;12,50\nBread;3,20\n")
         paper(File(main, "Documents/trip.docx"), LETTER)
@@ -778,6 +844,14 @@ class ToolScreenTest : Screens() {
         waitForText("Harbor\nIsland")
         assertTrue(sees("We leave on Friday    early & dry"))
         picture("words")
+        press("Back")
+        ZipTools.make(File(main, "Documents/costs.xlsx"), *COSTS)
+        rule.runOnUiThread { app.lookAgain() }
+        select("costs.xlsx")
+        menu("Open as text")
+        waitForText("14 Jul 2026")
+        assertTrue(sees("Only the values. An office app shows it as it was made."))
+        picture("sheets")
     }
 
     @Test
@@ -862,7 +936,17 @@ class ToolScreenTest : Screens() {
         waitForLabel("Page 1 of 12")
         waitForText("1 of 12")
         picture("pdf")
-        menu("Go to page")
+        menu("Text of this page")
+        waitForText("Contract\nWords of the first page")
+        picture("pdf-text")
+        tap("Copy all")
+        assertEquals("Contract\nWords of the first page", app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text)
+        back()
+        waitForLabel("Page 1 of 12")
+        press("Menu")
+        waitForText("Print")
+        picture("pdf-menu")
+        tap("Go to page")
         type("Page, 1 to 12", "13")
         waitForText("There is no such page")
         type("Page, 1 to 12", "7", 0)

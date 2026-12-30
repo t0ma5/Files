@@ -1,6 +1,12 @@
 // Reading a PDF. The pages are drawn in another process, see DrawService.
 package files.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.LocalContext
 import android.graphics.RectF
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -126,6 +132,8 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
     var hits by remember(item) { mutableStateOf<List<Hit>>(emptyList()) }
     var hitAt by remember(item) { mutableIntStateOf(0) }
     var isLooking by remember(item) { mutableStateOf(false) }
+    // The page whose text is shown, and the text
+    var shown by remember(item) { mutableStateOf<Pair<Int, String>?>(null) }
     LaunchedEffect(item, tries) {
         try {
             suspend fun measure(from: Int, many: Int) {
@@ -163,6 +171,7 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
     }
     WhenLocked(shell.app, item) {
         drawer.close()
+        shown = null
         words = null
         hits = emptyList()
     }
@@ -202,7 +211,23 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
             view.list.scrollToItem(hit.page, high.toInt().coerceAtLeast(0))
         }
     }
+    val showText = {
+        val page = minOf(current, count - 1)
+        scope.launch {
+            try {
+                val text = drawer.text(page)
+                if (!isGone(app, item)) if (text.isEmpty()) app.tell(shell.text(R.string.page_no_text)) else shown = page to text
+            } catch (e: IOException) {
+                app.tell(shell.wordsFor(e))
+            }
+        }
+        Unit
+    }
     BackHandler { if (words != null) words = null else onClose() }
+    shown?.let { (page, text) ->
+        PageText(stringResource(R.string.page_of, page + 1, count), text) { shown = null }
+        return
+    }
     Column(Modifier.fillMaxSize().statusBarsPadding().besideCutout()) {
         if (words != null) TopRow {
             SearchField(words.orEmpty(), { words = it }, Modifier.weight(1f))
@@ -219,7 +244,11 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
             Text(item.name, Modifier.weight(1f).padding(start = 6.dp, end = 12.dp).semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
             if (count > 0) Caps(stringResource(R.string.found_of, minOf(current, count - 1) + 1, count), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (count > 0 && drawer.canFind) IconAction(R.drawable.ic_search, stringResource(R.string.search), { words = "" })
-            val choices = listOfNotNull(if (count > 1) Choice(R.string.go_to_page) { asksForPage = true } else null) + waysOut(shell, item)
+            val choices = listOfNotNull(
+                if (count > 1) Choice(R.string.go_to_page) { asksForPage = true } else null,
+                if (count > 0 && drawer.canFind) Choice(R.string.page_text, action = showText) else null,
+                if (count > 0 && canPrint(item)) Choice(R.string.print) { shell.printPdf(item, count) } else null,
+            ) + waysOut(shell, item)
             if (choices.isNotEmpty()) MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) { choices }
         }
         JobRows(app)
@@ -247,6 +276,17 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
                 number, { number = it }, stringResource(R.string.page_between, count), problem = if (number.isEmpty() || wanted != null) null else stringResource(R.string.no_such_page),
                 keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go), onDone = { go() },
             )
+        }
+    }
+}
+
+// To select and copy from. The page itself is only a picture.
+@Composable
+private fun PageText(title: String, text: String, onClose: () -> Unit) {
+    val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
+    ToolScreen(title, onClose, { LineButton(stringResource(R.string.copy_all), { clipboard.setPrimaryClip(ClipData.newPlainText(title, text)) }, Modifier.padding(end = 12.dp)) }) {
+        SelectionContainer {
+            Text(text, Modifier.page().verticalScroll(rememberScrollState()).padding(SidePadding), MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }

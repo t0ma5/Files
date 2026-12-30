@@ -10,9 +10,10 @@ import kotlin.math.roundToLong
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-class Sum(val size: Long, val changed: Long, val hash: String)
+// round: the check that read it last. 0: not known
+class Sum(val size: Long, val changed: Long, val hash: String, val round: Long = 0)
 
-// One file for each backup, a line for each file in it: checksum, size, date, path below the folder
+// One file for each backup, a line for each file in it: checksum and round, size, date, path below the folder
 class SumBook(private val file: File) {
     fun read(): Map<String, Sum> {
         val found = LinkedHashMap<String, Sum>()
@@ -21,7 +22,9 @@ class SumBook(private val file: File) {
                 val parts = line.split(' ', limit = 4)
                 val size = parts.getOrNull(1)?.toLongOrNull()
                 val changed = parts.getOrNull(2)?.toLongOrNull()
-                if (parts.size == 4 && parts[0].length == 64 && size != null && changed != null) found[unpacked(parts[3])] = Sum(size, changed, parts[0])
+                // Up to 0.1.42 there was no round
+                val hash = parts[0].substringBefore(':')
+                if (parts.size == 4 && hash.length == 64 && size != null && changed != null) found[unpacked(parts[3])] = Sum(size, changed, hash, parts[0].substringAfter(':', "").toLongOrNull() ?: 0)
             }
         } catch (_: IOException) {
             // The first time there is none
@@ -32,7 +35,7 @@ class SumBook(private val file: File) {
     fun write(all: Map<String, Sum>) {
         file.parentFile?.mkdirs()
         val between = File(file.path + ".new")
-        between.bufferedWriter().use { out -> for ((path, sum) in all) out.write("${sum.hash} ${sum.size} ${sum.changed} ${packed(path)}\n") }
+        between.bufferedWriter().use { out -> for ((path, sum) in all) out.write("${sum.hash}:${sum.round} ${sum.size} ${sum.changed} ${packed(path)}\n") }
         if (!between.renameTo(file)) throw IOException("Can't write")
     }
 
@@ -75,8 +78,13 @@ private fun shiftOf(old: Long, new: Long): Long? {
     return whole.takeIf { abs(it) <= 26 * 4 && abs(apart - it * QUARTER) <= NEAR }
 }
 
-// book: from the last time. It is changed on the way, so it can be kept when the user stops in the middle.
-suspend fun checkUp(from: Place, fromPath: String, to: Place, toPath: String, book: MutableMap<String, Sum>, onProgress: (done: Int, all: Int, part: Float) -> Unit = { _, _, _ -> }): Checkup {
+// book: from the last time. It is changed on the way, so it can be kept when the user stops in the middle. keep: does that now and then
+// round: a number for this check. What was read with the same number is not read again, so a check of many hours can be done in parts.
+// Only what was good counts as read. What was damaged is looked at again, or nobody would hear of it. isFirst: there was no whole check yet
+suspend fun checkUp(
+    from: Place, fromPath: String, to: Place, toPath: String, book: MutableMap<String, Sum>, round: Long = 0, isFirst: Boolean = false, keep: () -> Unit = {},
+    onProgress: (done: Int, all: Int, part: Float) -> Unit = { _, _, _ -> },
+): Checkup {
     val files = LinkedHashMap<String, Item>()
     val closed = ArrayList<String>()
     val harmed = ArrayList<Harmed>()
@@ -138,10 +146,23 @@ suspend fun checkUp(from: Place, fromPath: String, to: Place, toPath: String, bo
     var good = 0
     var new = 0
     var changed = 0
+    var kept = System.nanoTime()
     for ((path, item) in files) {
         currentCoroutineContext().ensureActive()
         onProgress(done, files.size, bytes.toFloat() / allBytes)
+        // Android can end the app at any time
+        if (System.nanoTime() - kept > 60_000_000_000) {
+            keep()
+            kept = System.nanoTime()
+        }
         val old = book[path]
+        val isSame = old != null && old.size == item.size && shiftOf(old.changed, item.changed).let { it == 0L || it == shift }
+        if (isSame && round != 0L && old.round == round) {
+            if (isFirst) new++ else good++
+            done++
+            bytes += item.size.coerceAtLeast(0)
+            continue
+        }
         val hash = try {
             hashOf(item, "SHA-256")
         } catch (e: IOException) {
@@ -152,22 +173,21 @@ suspend fun checkUp(from: Place, fromPath: String, to: Place, toPath: String, bo
             if (!isThere()) throw e
             null
         }
-        val isSame = old != null && old.size == item.size && shiftOf(old.changed, item.changed).let { it == 0L || it == shift }
         when {
             hash == null -> harmed += Harmed(Harm.UNREAD, folderOf(path), item, originalOf(path, old.takeIf { isSame }, item))
             old == null -> {
                 new++
-                book[path] = Sum(item.size, item.changed, hash)
+                book[path] = Sum(item.size, item.changed, hash, round)
             }
             hash == old.hash -> {
                 good++
-                book[path] = Sum(item.size, item.changed, hash)
+                book[path] = Sum(item.size, item.changed, hash, round)
             }
             // The old checksum stays, or the next check would call it good
             isSame -> harmed += Harmed(Harm.OTHER, folderOf(path), item, originalOf(path, old, item))
             else -> {
                 changed++
-                book[path] = Sum(item.size, item.changed, hash)
+                book[path] = Sum(item.size, item.changed, hash, round)
             }
         }
         done++
