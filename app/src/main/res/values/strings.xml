@@ -48,6 +48,9 @@
 
     <string name="folders">Folders</string>
     <string name="recent">Recent</string>
+    <string name="scroll_fast">Scroll fast</string>
+    <string name="to_top">go to the top</string>
+    <string name="back_down">go back to where you were</string>
     <string name="new_thing">New</string>
     <string name="new_folder">New folder</string>
     <string name="new_file">New file</string>

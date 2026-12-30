@@ -1,6 +1,7 @@
 // Lists of text: rows, check boxes, search, selecting, swiping away. Moving is in Reorder.kt, a filter by tags is Tabs in Parts.kt.
 package files.app.ui
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.TextRange
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -55,10 +56,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.style.TextAlign
 
-// The top row of the first page. status: a word or two such as "Offline", null when all is well.
+// The top row of the first page. onTitle: what a press on the title does. status: a word or two such as "Offline", null when all is well.
 @Composable
-fun TitleRow(title: String, status: String? = null, icons: @Composable RowScope.() -> Unit) = TopRow {
-    Caps(title, Modifier.padding(start = SidePadding, end = 12.dp).semantics { heading() }, MaterialTheme.typography.labelLarge)
+fun TitleRow(title: String, status: String? = null, onTitle: Modifier = Modifier, icons: @Composable RowScope.() -> Unit) = TopRow {
+    Box(onTitle.heightIn(min = 48.dp), Alignment.CenterStart) { Caps(title, Modifier.padding(start = SidePadding, end = 12.dp).semantics { heading() }, MaterialTheme.typography.labelLarge) }
     Caps(status.orEmpty(), Modifier.weight(1f), MaterialTheme.typography.labelSmall, MaterialTheme.colorScheme.onSurfaceVariant)
     icons()
 }

@@ -28,12 +28,16 @@ fun sizeText(size: Long): String {
 private fun written(pattern: String) = DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH)
 private val near = written("EEEE, d MMMM")
 private val far = written("d MMMM yyyy")
+private val month = written("MMMM yyyy")
 private val short = written("d MMM")
 private val shortYear = written("d MMM yyyy")
 private val clock = written("HH:mm")
 private val exact = written("d MMM yyyy · HH:mm")
 
 fun dayOf(time: Long): LocalDate = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
+
+// "March 2025"
+fun monthText(time: Long): String = month.format(dayOf(time))
 
 // "Today", "Yesterday", "Friday, 21 November", "21 November 2025"
 fun dayText(resources: Resources, day: LocalDate, today: LocalDate = LocalDate.now()): String = when {

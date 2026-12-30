@@ -1,6 +1,8 @@
 // The list of files that all pages use
 package files.app.ui
 
+import files.app.data.Sort
+import files.app.data.markOf
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -143,7 +145,19 @@ private val NOTHING = Shown.Head("")
 
 private class Before(var first: String?, var lines: List<RowLine>, var isPaired: Boolean)
 
-// chosen: null when nothing can be chosen here. words: what was searched for
+// What the line for fast scrolling says about a row
+typealias Mark = (rows: List<Shown>, at: Int) -> String?
+
+@Composable
+fun markBy(sort: Sort): Mark {
+    val folders = stringResource(R.string.folders)
+    return { rows, at -> (rows[at] as? Shown.One)?.let { markOf(it.item, sort, folders) } }
+}
+
+// The title above it, such as the day
+val markByHead: Mark = { rows, at -> (at downTo 0).firstNotNullOfOrNull { rows[it] as? Shown.Head }?.text }
+
+// chosen: null when nothing can be chosen here. words: what was searched for. mark: null when the order says nothing
 @Composable
 fun FileList(
     app: FilesApp,
@@ -155,6 +169,7 @@ fun FileList(
     bottom: Int = 32,
     isSelecting: Boolean = !chosen.isNullOrEmpty(),
     canPair: Boolean = false,
+    mark: Mark? = null,
     onOpen: (Item) -> Unit,
 ) {
     val press = remember { LongPress() }
@@ -176,39 +191,42 @@ fun FileList(
         before.lines = lines
         before.isPaired = isPaired
     }
-    LazyColumn(
-        Modifier.fillMaxSize().then(selecting),
-        state,
-        PaddingValues(bottom = bottom.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
-        // The finger chooses files then
-        userScrollEnabled = !press.isHeld,
-    ) {
-        items(lines, { it.key }, { if (it.all.size > 1) "pair" else it.all[0]::class }) { line ->
-            fun toggleOf(key: String) = { if (chosen != null) onChoose(if (key in chosen) chosen - key else chosen + key) }
-            if (line.all.size > 1) {
-                FolderPair(app, line.all.filterIsInstance<Shown.One>(), { if (isSelecting && chosen != null) it in chosen else null }, { key -> toggleOf(key).takeIf { chosen != null } }) { item ->
-                    if (!press.isHeld) {
-                        if (isSelecting && chosen != null) toggleOf(item.key)() else onOpen(item)
-                    }
-                }
-            } else when (val row = line.all[0]) {
-                is Shown.Head -> Caps(
-                    row.text, Modifier.padding(horizontal = SidePadding).padding(top = 24.dp, bottom = 8.dp).semantics { heading() },
-                    MaterialTheme.typography.labelSmall, MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                is Shown.Way -> WayRow(row)
-                is Shown.One -> {
-                    val key = row.item.key
-                    val toggle = toggleOf(key)
-                    FileRow(app, row, if (isSelecting && chosen != null) key in chosen else null, words, toggle.takeIf { chosen != null }) {
-                        // The finger that pressed long goes up now; that is no tap
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize().then(selecting),
+            state,
+            PaddingValues(bottom = bottom.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+            // The finger chooses files then
+            userScrollEnabled = !press.isHeld,
+        ) {
+            items(lines, { it.key }, { if (it.all.size > 1) "pair" else it.all[0]::class }) { line ->
+                fun toggleOf(key: String) = { if (chosen != null) onChoose(if (key in chosen) chosen - key else chosen + key) }
+                if (line.all.size > 1) {
+                    FolderPair(app, line.all.filterIsInstance<Shown.One>(), { if (isSelecting && chosen != null) it in chosen else null }, { key -> toggleOf(key).takeIf { chosen != null } }) { item ->
                         if (!press.isHeld) {
-                            if (isSelecting && chosen != null) toggle() else onOpen(row.item)
+                            if (isSelecting && chosen != null) toggleOf(item.key)() else onOpen(item)
+                        }
+                    }
+                } else when (val row = line.all[0]) {
+                    is Shown.Head -> Caps(
+                        row.text, Modifier.padding(horizontal = SidePadding).padding(top = 24.dp, bottom = 8.dp).semantics { heading() },
+                        MaterialTheme.typography.labelSmall, MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    is Shown.Way -> WayRow(row)
+                    is Shown.One -> {
+                        val key = row.item.key
+                        val toggle = toggleOf(key)
+                        FileRow(app, row, if (isSelecting && chosen != null) key in chosen else null, words, toggle.takeIf { chosen != null }) {
+                            // The finger that pressed long goes up now; that is no tap
+                            if (!press.isHeld) {
+                                if (isSelecting && chosen != null) toggle() else onOpen(row.item)
+                            }
                         }
                     }
                 }
             }
         }
+        FastScroll(state, Modifier.align(Alignment.TopEnd)) { at -> lines.getOrNull(at)?.let { mark?.invoke(rows, it.start) } }
     }
 }
 

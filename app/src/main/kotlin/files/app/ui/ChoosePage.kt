@@ -83,7 +83,7 @@ fun ChoosePage(shell: Shell, title: String, action: String, start: Spot?, onClos
                     listing.error != null -> FailedPage(shell.wordsFor(listing.error), Action(stringResource(R.string.try_again)) { app.lookAgain() })
                     listing.items == null -> Waiting()
                     rows.isEmpty() -> Empty(stringResource(if (onFiles == null) R.string.no_folders else R.string.folder_empty))
-                    else -> FileList(app, rows, pane.scrollOf(pane.here), pane.chosen.takeIf { onFiles != null }, { pane.chosen = it }, canPair = true) {
+                    else -> FileList(app, rows, pane.scrollOf(pane.here), pane.chosen.takeIf { onFiles != null }, { pane.chosen = it }, canPair = true, mark = markBy(app.settings.sortingOf(spot.key))) {
                         if (it.isFolder) pane.open(Spot(it.place, it.path)) else pane.chosen = setOf(it.key)
                     }
                 }

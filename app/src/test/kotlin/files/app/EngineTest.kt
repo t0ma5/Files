@@ -746,6 +746,22 @@ class EngineTest {
     }
 
     @Test
+    fun marksOfAList() {
+        fun mark(name: String, sort: files.app.data.Sort, isFolder: Boolean = false, size: Long = 5, changed: Long = 1_741_000_000_000) =
+            files.app.data.markOf(Item(phone, "/x/$name", name, isFolder, size, changed), sort, "Folders")
+        assertEquals(listOf("L", "E", "7", "."), listOf("lapland.png", "\u00c9t\u00e9.png", "7 days.txt", ".hidden").map { mark(it, files.app.data.Sort.NAME) })
+        // Of two halves
+        assertEquals("\ud83c\udf32", mark("\ud83c\udf32 trees.txt", files.app.data.Sort.NAME))
+        assertEquals("March 2025", mark("a.txt", files.app.data.Sort.NEWEST))
+        assertNull(mark("a.txt", files.app.data.Sort.NEWEST, changed = -1))
+        assertEquals("1.2 GB", mark("a.txt", files.app.data.Sort.LARGEST, size = 1_200_000_000))
+        assertEquals("Folders", mark("a", files.app.data.Sort.LARGEST, isFolder = true, size = -1))
+        assertEquals("PDF", mark("a.pdf", files.app.data.Sort.KIND))
+        assertEquals("Folders", mark("a.b", files.app.data.Sort.KIND, isFolder = true))
+        assertNull(mark("a", files.app.data.Sort.KIND))
+    }
+
+    @Test
     fun duplicates() = runBlocking {
         val same = "x".repeat(200_000)
         inside.with("a.bin", same, age = 2 * DAY)

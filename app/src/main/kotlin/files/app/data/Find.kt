@@ -41,6 +41,15 @@ fun compareNames(a: String, b: String): Int {
     return (a.length - i) - (b.length - j)
 }
 
+// Where somebody is in a sorted list: "L", "March 2025", "1.2 GB", "PDF". null: nothing is known
+fun markOf(item: Item, sort: Sort, folders: String): String? = when (sort) {
+    // As it is sorted: é is with e
+    Sort.NAME -> simple(item.name).ifEmpty { null }?.let { String(Character.toChars(it.codePointAt(0))).uppercase() }
+    Sort.NEWEST -> if (item.changed > 0) monthText(item.changed) else null
+    Sort.LARGEST -> if (item.isFolder) folders else if (item.size >= 0) sizeText(item.size) else null
+    Sort.KIND -> if (item.isFolder) folders else endingOf(item.name).uppercase().ifEmpty { null }
+}
+
 fun sorted(items: List<Item>, sort: Sort, foldersFirst: Boolean): List<Item> {
     val order: Comparator<Item> = when (sort) {
         Sort.NAME -> byName

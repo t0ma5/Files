@@ -461,12 +461,16 @@ private fun Top(shell: Shell, tabs: OpenTabs, onSearch: () -> Unit, onSelect: ()
             )
         }
     }
+    // Only where there is something to jump to
+    val jump = if (pane.canJump) Modifier.clickable(onClickLabel = stringResource(if (pane.isAtTop) R.string.back_down else R.string.to_top), onClick = pane::jump) else Modifier
     if (isHome) {
-        TitleRow(stringResource(R.string.app_name), icons = icons)
+        TitleRow(stringResource(R.string.app_name), onTitle = jump, icons = icons)
     } else {
         TopRow {
             IconAction(R.drawable.ic_back, stringResource(R.string.back), { pane.back() }, Modifier.padding(start = 6.dp))
-            Text(titleOf(app, here), Modifier.weight(1f).padding(start = 6.dp, end = 12.dp).semantics { heading() }, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            Box(Modifier.weight(1f).then(jump).heightIn(min = 48.dp), Alignment.CenterStart) {
+                Text(titleOf(app, here), Modifier.padding(start = 6.dp, end = 12.dp).semantics { heading() }, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            }
             icons()
         }
     }
@@ -592,12 +596,16 @@ private fun ColumnScope.RecentBody(shell: Shell, pane: Pane, onRows: (List<Item>
     }
     LaunchedEffect(fitting) { onRows(fitting) }
     val state = remember(wanted) { LazyListState() }
+    DisposableEffect(state) {
+        pane.recent = state
+        onDispose { if (pane.recent === state) pane.recent = null }
+    }
     if (kinds.size > 1 && pane.chosen.isEmpty()) Tabs(listOf<Pair<Kind?, String>>(null to stringResource(R.string.all)) + kinds.map { it to stringResource(it.text) }, wanted) { kind = it }
     Box(Modifier.weight(1f)) {
         when {
             files == null -> Waiting()
             rows.isEmpty() -> Empty(stringResource(R.string.nothing_recent))
-            else -> FileList(app, rows, state, pane.chosen, { pane.chosen = it }) { shell.open(it, pane) }
+            else -> FileList(app, rows, state, pane.chosen, { pane.chosen = it }, mark = markByHead) { shell.open(it, pane) }
         }
     }
 }

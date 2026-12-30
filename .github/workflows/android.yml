@@ -12,6 +12,10 @@ on:
         description: "Build an APK too, not only the tests"
         type: boolean
         default: false
+      emulator:
+        description: "Test on the emulator too"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -88,6 +92,7 @@ jobs:
   # A real Android in a virtual phone, for what the other tests only imitate: the native library for archives, the service,
   # the access to all files. With memory pages of 16 kB, as new phones have.
   emulator:
+    if: inputs.emulator
     name: emulator-${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -211,7 +216,10 @@ jobs:
 
   # Only runs when started by hand with "release"
   release:
-    if: inputs.release
+    # All that ran must be good. Only the emulator may be left out, and only on purpose.
+    if: >-
+      ${{ !cancelled() && inputs.release && needs.tests.result == 'success' && needs.lint.result == 'success' && needs.build.result == 'success'
+      && (needs.emulator.result == 'success' || (!inputs.emulator && needs.emulator.result == 'skipped')) }}
     needs: [tests, lint, emulator, build]
     runs-on: ubuntu-latest
     timeout-minutes: 5

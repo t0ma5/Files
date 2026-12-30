@@ -1,5 +1,6 @@
 package files.app
 
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.hasText
 import android.graphics.Bitmap
@@ -142,6 +143,27 @@ class ReadmeTest {
         tap("Summer.zip")
         press("New")
         picture("readme-zip")
+    }
+
+    @Test
+    fun fastScroll() = with(hands) {
+        val main = Environment.getExternalStorageDirectory()
+        val names = listOf("Invoice", "Ferry ticket", "Receipt", "Contract", "Letter", "Hotel", "Insurance", "Bill")
+        for (i in 0 until 160) main.with("Scans/${names[i * 5 % 8]} ${1200 - i * 3}.pdf", "x".repeat(40_000 + i * 7_919 % 900_000), age = i * 3 * 86_400_000L + 3_600_000L)
+        rule.runOnUiThread {
+            app.settings.sort = files.app.data.Sort.NEWEST.name
+            app.lookAgain()
+        }
+        tap("Scans")
+        waitForLabel("Scroll fast")
+        val line = rule.onNode(androidx.compose.ui.test.hasContentDescription("Scroll fast"))
+        line.performTouchInput {
+            down(center)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, 40f))
+            moveBy(androidx.compose.ui.geometry.Offset(0f, 480f))
+        }
+        picture("readme-scroll")
+        line.performTouchInput { up() }
     }
 
     @Test

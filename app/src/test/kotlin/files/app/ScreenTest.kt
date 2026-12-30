@@ -1,5 +1,6 @@
 package files.app
 
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -142,6 +143,54 @@ class ScreenTest : Screens() {
         assertEquals(place("Alpha").top, place("Beta").top, 1f)
         tap("Beta")
         waitForText("x.txt")
+    }
+
+    @Test
+    fun scrollFast() = with(hands) {
+        for (i in 0 until 26) for (j in 0 until 6) main.with("Many/${'a' + i} $j.txt", age = (i * 6 + j) * 5L * 86_400_000)
+        for (i in 0 until 14) main.with("Few/$i.txt")
+        rule.runOnUiThread { app.lookAgain() }
+        fun line() = rule.onAllNodes(hasContentDescription("Scroll fast"))
+        fun drag(by: Float) = line()[0].performTouchInput {
+            down(center)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, 40f))
+            moveBy(androidx.compose.ui.geometry.Offset(0f, by))
+        }
+        fun leave() = line()[0].performTouchInput { up() }
+        fun waitForMark(mark: String) = waitFor(mark) { rule.onAllNodes(hasStateDescription(mark)).fetchSemanticsNodes().isNotEmpty() }
+        // About one screen: a swipe is enough
+        tap("Few")
+        waitForText("3.txt")
+        assertEquals(0, line().fetchSemanticsNodes().size)
+        back()
+        tap("Many")
+        waitForText("a 0.txt")
+        waitForLabel("Scroll fast")
+        drag(5_000f)
+        waitForMark("Z")
+        rule.onNode(hasText("z 5.txt")).assertIsDisplayed()
+        leave()
+        drag(-5_000f)
+        waitForMark("A")
+        rule.onNode(hasText("a 0.txt")).assertIsDisplayed()
+        leave()
+        drag(500f)
+        picture("fast-name")
+        leave()
+        // The title: to the top, and back
+        val there = "abcdefghijklmnopqrstuvwxyz".map { "$it 3.txt" }.first { name -> rule.onAllNodes(hasText(name)).fetchSemanticsNodes().isNotEmpty() }
+        assertFalse(sees("a 0.txt"))
+        tap("Many")
+        waitForText("a 0.txt")
+        tap("Many")
+        waitForText(there)
+        rule.runOnUiThread { app.settings.sort = files.app.data.Sort.NEWEST.name }
+        rule.waitForIdle()
+        drag(300f)
+        picture("fast-newest")
+        val mark = line()[0].fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+        assertTrue(mark, Regex("[A-Z][a-z]+ 20[0-9][0-9]").matches(mark))
+        leave()
     }
 
     // What was chosen far below doesn't run away when the list gets longer

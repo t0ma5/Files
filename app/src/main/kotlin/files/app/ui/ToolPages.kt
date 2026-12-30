@@ -1,6 +1,7 @@
 // Details, many names at once, used space, duplicates, the bin
 package files.app.ui
 
+import files.app.data.Sort
 import androidx.compose.ui.platform.LocalResources
 import files.app.data.Did
 import files.app.data.Thing
@@ -263,7 +264,7 @@ fun SpacePage(shell: Shell) {
             found == null -> Waiting(stringResource(R.string.looking))
             tab == 1 -> {
                 val rows = remember(found) { found.largest().map { Shown.One(it, shell.placeOf(it), sizeText(it.size)) } }
-                if (rows.isEmpty()) Empty(stringResource(R.string.folder_empty)) else FileList(app, rows, rememberLazyListState(), chosen, { chosen = it }) { shell.open(it, null) }
+                if (rows.isEmpty()) Empty(stringResource(R.string.folder_empty)) else FileList(app, rows, rememberLazyListState(), chosen, { chosen = it }, mark = markBy(Sort.LARGEST)) { shell.open(it, null) }
             }
             tab == 3 -> {
                 val grown = shell.grown

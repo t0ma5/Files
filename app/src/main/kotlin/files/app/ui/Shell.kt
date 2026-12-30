@@ -132,6 +132,26 @@ class Pane(way: List<Spot>) {
     private val lists = HashMap<Spot, LazyListState>()
     fun scrollOf(spot: Spot) = lists.getOrPut(spot) { LazyListState() }
 
+    // Of "Recent", while it is shown
+    var recent by mutableStateOf<LazyListState?>(null)
+    private val list get() = if (isHome && isRecent) recent else scrollOf(here)
+
+    // A tap on the title goes to the top, and the next one back to where the list was
+    private var before by mutableStateOf<Triple<LazyListState, Int, Int>?>(null)
+    val isAtTop get() = list?.canScrollBackward != true
+    val canJump get() = !isAtTop || before?.first.let { it != null && it === list }
+    fun jump() {
+        val now = list ?: return
+        val old = before
+        if (!isAtTop) {
+            before = Triple(now, now.firstVisibleItemIndex, now.firstVisibleItemScrollOffset)
+            now.requestScrollToItem(0)
+        } else if (old != null && old.first === now) {
+            before = null
+            now.requestScrollToItem(old.second, old.third)
+        }
+    }
+
     fun open(spot: Spot) {
         chosen = emptySet()
         missing = null
