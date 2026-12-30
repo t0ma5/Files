@@ -70,12 +70,12 @@ class SealedPlace(val under: Place, val root: String, seal: Seal) : Place {
     // What is replaced would be in the bin of the phone or of the drive under a name that the bin can't bring back here
     override fun hasBin(path: String) = false
 
-    // What somebody else put there is not shown: it is not a part of the backup
+    // What somebody else put there is not shown: it is not a part of the backup. What an ended copy left behind neither, as it can't be opened.
     override fun list(path: String): List<Item> {
         val all = under.list(path).filter { !it.isLink }
         val folders = all.filter { it.isFolder }
         val names = folders.mapTo(HashSet()) { it.name }
-        val files = all.filter { !it.isFolder && it.name.length > SEALED_ENDING.length && it.name.endsWith(SEALED_ENDING) && !isKey(it.path) }.map(::opened).filter { it.name !in names }
+        val files = all.filter { !it.isFolder && it.name.length > SEALED_ENDING.length && it.name.endsWith(SEALED_ENDING) && !isPart(it.name) && !isKey(it.path) }.map(::opened).filter { it.name !in names }
         return folders.map { it.copy(place = this) } + files
     }
 
@@ -98,7 +98,7 @@ class SealedPlace(val under: Place, val root: String, seal: Seal) : Place {
         if (isKey(file)) throw Trouble(R.string.name_taken)
         val output = under.write(file, sync)
         try {
-            return plainly { Age.encryptStream(listOf(seal.key.recipient()), output) }
+            return Sealing(plainly { Age.encryptStream(listOf(seal.key.recipient()), output) }, output)
         } catch (e: IOException) {
             // Nobody else knows that it was made
             quietly { output.close() }
@@ -147,7 +147,8 @@ class SealedPlace(val under: Place, val root: String, seal: Seal) : Place {
         val found = sealFiles.map { under.keyIn(under.child(root, it)) }
         val isMine = found.map { it != null && it.contentEquals(seal.file) }
         // The key of another backup, or another phone gave this one a new password. Writing over it could be the end of that backup.
-        if (isMine.none { it } && found.any { it != null }) throw Trouble(R.string.backup_other_key)
+        // The same if it can't be read right now. Only what surely is no key may go.
+        if (isMine.none { it } && found.any { it != null && mayBeKey(it) }) throw Trouble(R.string.backup_other_key)
         // One of them is damaged or gone, or both in a folder that was emptied
         for ((i, name) in sealFiles.withIndex()) if (!isMine[i]) put(name, seal.file)
         lookedAt = System.nanoTime()
@@ -180,16 +181,23 @@ class SealedPlace(val under: Place, val root: String, seal: Seal) : Place {
     fun changePassword(password: String, seals: Seals) {
         keepKey(now = true)
         val new = Seal(seal.key, sealedKey(seal.key, password))
-        for (name in sealFiles) put(name, new.file)
+        put(SEAL_FILE, new.file)
+        // From here on the new one counts. If the other file can't be written now, it is repaired the next time.
         seals.keep(new)
         seal = new
+        lookedAt = 0
+        quietly { put(SEAL_COPY, new.file) }
     }
 }
 
-// null: there is none. Empty: it can't be read, or is no key
+// It is there, but nobody knows what is in it
+private val UNREAD = ByteArray(0)
+private fun mayBeKey(file: ByteArray) = file === UNREAD || lockOf(ByteArrayInputStream(file)) == Lock.PASSWORD
+
+// null: there is none
 private fun Place.keyIn(path: String): ByteArray? {
     val item = item(path) ?: return null
-    if (item.isFolder || item.size > MOST_IN_KEY) return ByteArray(0)
+    if (item.isFolder || item.size > MOST_IN_KEY) return UNREAD
     return try {
         read(path).use { input ->
             val bytes = ByteArrayOutputStream()
@@ -202,7 +210,7 @@ private fun Place.keyIn(path: String): ByteArray? {
             bytes.toByteArray()
         }
     } catch (_: IOException) {
-        ByteArray(0)
+        UNREAD
     }
 }
 
@@ -221,7 +229,8 @@ private fun keyOf(file: ByteArray, password: String): X25519Identity {
     return identitiesIn(key.toByteArray().decodeToString())?.firstOrNull() as? X25519Identity ?: throw Trouble(R.string.sealed_broken)
 }
 
-// The keys that this phone knows. Only this app can read this folder.
+// The keys that this phone knows. Only this app can read this folder. They are never deleted, also when a backup is forgotten:
+// one is a kilobyte, and it may be the last way into a backup whose password nobody knows any more.
 class Seals(private val folder: File) {
     fun find(id: String): Seal? = try {
         val all = JSONObject(File(folder, id).readText())
@@ -241,14 +250,9 @@ class Seals(private val folder: File) {
         if (!between.renameTo(File(folder, seal.id))) throw IOException("Can't write")
     }
 
-    // Those of backups that were forgotten. Not at once, as that can be undone.
-    fun clean(wanted: Set<String>) {
-        folder.listFiles()?.forEach { if (it.name !in wanted && it.lastModified() < System.currentTimeMillis() - 24 * 3600_000L) it.delete() }
-    }
-
     // The folder with the key files: this one or one above it. null: it is not in an encrypted backup
     fun rootOf(place: Place, path: String): String? {
-        fun isRoot(at: String) = sealFiles.any { place.item(place.child(at, it))?.isFolder == false }
+        fun isRoot(at: String) = sealFiles.any { name -> place.keyIn(place.child(at, name))?.let(::mayBeKey) == true }
         if (isRoot(path)) return path
         var at = place.parent(path)
         while (at != null) {
@@ -285,6 +289,14 @@ class Seals(private val folder: File) {
         keep(seal)
         return SealedPlace(place, root, seal).also { it.keepKey(now = true) }
     }
+}
+
+// The library doesn't close the file if the last part can't be written, for example on a full drive
+private class Sealing(private val sealed: OutputStream, private val file: OutputStream) : OutputStream() {
+    override fun write(b: Int) = sealed.write(b)
+    override fun write(b: ByteArray, off: Int, len: Int) = sealed.write(b, off, len)
+    override fun flush() = sealed.flush()
+    override fun close() = file.use { sealed.close() }
 }
 
 // Opens a file while it is read. The library only knows how to push everything into a stream, so that happens beside, two parts ahead.

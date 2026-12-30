@@ -191,6 +191,16 @@ Known and left: where another app gives no dates for its files, one that was cha
   - Only in an empty folder, so nobody believes that old open files in it are encrypted.
   - Not built: encrypting an existing backup. A new one in another folder does the same and has no moment where something is half done.
 
+**Eighth audit, 30 December 2026,** of this round and of all code since the seventh one. No way to lose or damage a file. Fixed:
+
+- The phone deleted its key of an encrypted backup a day after the backup was forgotten or its folder locked away. Then only the password was left. Keys now stay for good.
+- A normal backup that holds a copy of an encrypted one was taken for encrypted. What is remembered about a backup counts now, not what lies in its folder.
+- A password change that broke off between the two key files said it had failed although the new password was the right one.
+- After the change to summer time, a check that was stopped and went on could call a damaged file "changed".
+- Six small ones: what an ended copy leaves in an encrypted backup is not called damaged, two broken key files are written again, a full drive doesn't keep files open, Excel files made to fill the memory, what is copied from a locked PDF is marked as secret, and three sentences in the README.
+
+Known and left: when a check goes on, files that changed before it was stopped are counted as good at the end. All of them were read. PDFs and texts from other apps can be printed, as the user asks for it.
+
 ## Steps
 
 Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.

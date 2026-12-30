@@ -100,13 +100,14 @@ It has been in use on a real phone since its first release. Programs test every 
 
 ### Encrypted backups
 
-When you make a new backup, choose "Encrypted" and a password. It needs an empty folder. After that it works like any other backup.
+When you make a new backup, choose "Encrypted" and a password. It needs an empty folder. After that it works like any other backup, with one difference: the old version of a changed file never goes to a bin. The app asks before it replaces something.
 
 - **If you lose the phone and the password, the backup is lost.** Nobody can bring it back. Write the password down, somewhere else than on the phone.
 - **The names of files and folders can still be read**, also how large the files are and how many there are. What is in them can't.
-- The phone keeps the key, in the private folder of the app, so only a new phone asks for the password. "New password" in the menu of the backup gives it another one, also if you forgot the old one. Copies of the drive from before still open with the old password. If somebody else could know the old one, make a new backup instead.
-- The key also lies in the backup, locked with your password, in two files: `files-backup-key.age` and `files-backup-key-copy.age`. Don't delete them. If one is damaged, the app writes it again. It never writes over the key of another backup.
-- Files that you put there yourself are not a part of the backup, and the app doesn't show them.
+- The phone keeps the key, in the private folder of the app, also when you forget the backup there. So only a new phone, or this one after the app was removed, asks for the password. "New password" in the menu of the backup gives it another one, also if you forgot the old one. Copies of the drive from before still open with the old password. If somebody else could know the old one, make a new backup instead.
+- The key also lies in the backup, locked with your password, in two files: `files-backup-key.age` and `files-backup-key-copy.age`. Don't delete them. If one is damaged, the app writes it again. If both are the key of another backup, the app writes nothing there and asks for the password.
+- Files that you put there yourself are not a part of the backup, and the app doesn't show them. Only don't put other `.age` files there: the app would take them for its own.
+- Two things can't be in it, and are listed as not copied: a file `letter` beside a folder `letter.age`, and a file or folder at the top with the name of the key files.
 - On a new phone: "Backup", then "Bring back", and choose the folder. It asks for the password.
 
 You can open it without this app. On a computer with [age](https://github.com/FiloSottile/age), in the folder of the backup:

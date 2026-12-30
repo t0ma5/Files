@@ -391,12 +391,13 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
 
     // Backups
 
-    // Asks for the password if it is an encrypted one that this phone doesn't know. seal: what is remembered about it, empty for a normal one
-    private fun withKey(spot: Spot, seal: String, then: (Spot) -> Unit) = quickly {
-        val root = app.seals.rootOf(spot.place, spot.path)
+    // Asks for the password if it is an encrypted one that this phone doesn't know. seal: what is remembered about it, empty for a normal one.
+    // null: nothing. Only then the key files decide. A normal backup can hold a copy of an encrypted one, with its key files, and stays normal.
+    private fun withKey(spot: Spot, seal: String?, then: (Spot) -> Unit) = quickly {
+        val root = if (seal?.isEmpty() == true) null else app.seals.rootOf(spot.place, spot.path)
         val place = when {
             root != null -> app.seals.known(spot.place, root)
-            seal.isEmpty() -> spot.place
+            seal.isNullOrEmpty() -> spot.place
             // The folder was emptied. The key files are written again.
             else -> SealedPlace(spot.place, spot.path, app.seals.find(seal) ?: throw Trouble(R.string.backup_key_gone))
         }
@@ -419,7 +420,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                 val known = app.settings.backups.find { it.from == whereOf(from) && it.to == whereOf(to) }
                 val asks = isNew && known == null && app.seals.rootOf(to.place, to.path) == null
                 val isEmpty = asks && to.place.list(to.path).isEmpty()
-                val next: () -> Unit = { if (asks) ask = Ask.NewBackup(from, to, isEmpty) else withKey(to, known?.seal.orEmpty()) { show(Page.Backup(from, it)) } }
+                val next: () -> Unit = { if (asks) ask = Ask.NewBackup(from, to, isEmpty) else withKey(to, known?.seal) { show(Page.Backup(from, it)) } }
                 next
             }
         }
@@ -485,7 +486,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         { if (from != null && to != null) withKey(to, pair.seal) { show(Page.Backup(from, it)) } else show(Page.Backups) }
     }
 
-    fun openBringBack(backup: Spot, to: Spot, seal: String = "") {
+    fun openBringBack(backup: Spot, to: Spot, seal: String? = null) {
         when {
             !canBackUp(backup) || !canBackUp(to) -> app.tell(text(R.string.no_backup_there))
             isAround(backup, to) -> app.tell(text(R.string.backup_inside))

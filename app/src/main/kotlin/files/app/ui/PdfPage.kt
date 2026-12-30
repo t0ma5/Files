@@ -1,6 +1,7 @@
 // Reading a PDF. The pages are drawn in another process, see DrawService.
 package files.app.ui
 
+import android.os.PersistableBundle
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.rememberScrollState
@@ -225,7 +226,7 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
     }
     BackHandler { if (words != null) words = null else onClose() }
     shown?.let { (page, text) ->
-        PageText(stringResource(R.string.page_of, page + 1, count), text) { shown = null }
+        PageText(stringResource(R.string.page_of, page + 1, count), text, item.place is LockedPlace) { shown = null }
         return
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().besideCutout()) {
@@ -280,11 +281,16 @@ fun PdfPage(shell: Shell, item: Item, onClose: () -> Unit) {
     }
 }
 
-// To select and copy from. The page itself is only a picture.
+// To select and copy from. The page itself is only a picture. isSecret: Android and the keyboard are asked not to show what was copied
 @Composable
-private fun PageText(title: String, text: String, onClose: () -> Unit) {
+private fun PageText(title: String, text: String, isSecret: Boolean, onClose: () -> Unit) {
     val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
-    ToolScreen(title, onClose, { LineButton(stringResource(R.string.copy_all), { clipboard.setPrimaryClip(ClipData.newPlainText(title, text)) }, Modifier.padding(end = 12.dp)) }) {
+    ToolScreen(title, onClose, { LineButton(stringResource(R.string.copy_all), {
+        val clip = ClipData.newPlainText(title, text)
+        // Older ones don't know it, and don't mind
+        if (isSecret) clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+        clipboard.setPrimaryClip(clip)
+    }, Modifier.padding(end = 12.dp)) }) {
         SelectionContainer {
             Text(text, Modifier.page().verticalScroll(rememberScrollState()).padding(SidePadding), MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
         }

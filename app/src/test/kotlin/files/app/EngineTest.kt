@@ -1267,7 +1267,7 @@ class EngineTest {
         assertEquals("310" to true, again.all[0].let { it.things[0].name to it.isUndone })
         again.forget(Where("phone", "/b/310"))
         // JSON writes "/" as "\\/". The number alone can also be in a time.
-        assertFalse("b\\\\/310" in file.readText() || "b/310" in file.readText())
+        assertFalse("b\\/310" in file.readText() || "b/310" in file.readText())
         file.writeText("broken")
         files.app.data.Changes(file, scope).let {
             it.undone(emptyList()).join()
@@ -1678,6 +1678,12 @@ class EngineTest {
             place.keepKey(now = true)
             assertTrue(first.readBytes().contentEquals(good) && second.readBytes().contentEquals(good))
 
+            // Two files that are no keys at all, as after a crash
+            first.writeText("")
+            second.writeText("no key")
+            place.keepKey(now = true)
+            assertTrue(first.readBytes().contentEquals(good) && second.readBytes().contentEquals(good))
+
             // Another password, for the same files
             backUp(place)
             place.changePassword("battery staple", seals)
@@ -1710,6 +1716,49 @@ class EngineTest {
             assertEquals(null, seals.known(under, card.path))
             card.listFiles()!!.forEach { it.deleteRecursively() }
         }
+    }
+
+    // The drive is pulled out between the two files
+    @Test
+    fun passwordChangeBreaksOff() = runBlocking {
+        inside.with("a.txt", "abc")
+        var isBroken = false
+        class Loose : Place by Simple() {
+            override fun write(path: String, sync: Boolean) = if (isBroken && path.endsWith("copy.age")) throw IOException("gone") else phone.write(path, sync)
+        }
+        val place = seals.make(Loose(), card.path, "correct horse")
+        backUp(place)
+        isBroken = true
+        place.changePassword("battery staple", seals)
+        isBroken = false
+        assertFalse(File(card, "files-backup-key-copy.age").exists())
+        assertTrue(isBackedUp(seals.known(phone, card.path)!!))
+        place.keepKey(now = true)
+        assertTrue(File(card, "files-backup-key.age").readBytes().contentEquals(File(card, "files-backup-key-copy.age").readBytes()))
+        assertTrue(isBackedUp(files.app.data.Seals(temporary.newFolder()).open(phone, card.path, "battery staple")))
+        // What an ended copy left behind three days ago
+        card.with(".files-part-${now - 3 * DAY}-5.age", "half")
+        assertEquals(listOf("a.txt"), place.list(card.path).map { it.name })
+        // Files in a folder that only looks like one are no keys
+        inside.with("files-backup-key.age", "my own")
+        assertEquals(null, seals.rootOf(phone, inside.path))
+    }
+
+    // Stopped after more than half, on a drive whose dates are all an hour off since the last check
+    @Test
+    fun checkGoesOnInSummer() = runBlocking {
+        val old = now / 1000 * 1000 - 5 * DAY
+        for (i in 1..5) card.with("$i.txt", "abc").setLastModified(old)
+        val book = HashMap<String, files.app.data.Sum>()
+        checkUp(book)
+        for (i in 1..5) File(card, "$i.txt").run {
+            if (i == 5) writeText("abX")
+            setLastModified(old + 3600_000)
+        }
+        for (i in 1..4) book["$i.txt"] = book.getValue("$i.txt").let { files.app.data.Sum(it.size, old + 3600_000, it.hash, 9) }
+        val end = files.app.data.checkUp(phone, inside.path, phone, card.path, book, 9)
+        assertEquals("5.txt", end.harmed.single().copy.name)
+        assertEquals(4 to 0, end.good to end.changed)
     }
 
     // A file with the name of the key

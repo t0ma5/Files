@@ -220,9 +220,7 @@ open class FilesApp : Application() {
         hasAccess = mayAll()
         registerActivityLifecycleCallbacks(Leaving())
         scope.launch(Dispatchers.IO) { quietly { offerShortcuts(this@FilesApp) } }
-        // Lists and keys of backups that were forgotten. Not at once, as that can be undone.
-        val sealed = settings.backups.mapTo(HashSet()) { it.seal }
-        scope.launch(Dispatchers.IO) { quietly { seals.clean(sealed) } }
+        // Lists of backups that were forgotten. Not at once, as that can be undone.
         val wanted = settings.backups.mapTo(HashSet()) { it.book }
         scope.launch(Dispatchers.IO) { books.listFiles()?.forEach { if (it.name !in wanted && it.lastModified() < System.currentTimeMillis() - 24 * 3600_000L) it.delete() } }
         // Copies of files from archives that were opened with another app

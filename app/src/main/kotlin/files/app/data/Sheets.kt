@@ -147,6 +147,7 @@ private class Book {
     private val sheets = ArrayList<Sheet>()
     private val paths = HashMap<String, String>()
     private val shared = ArrayList<String>()
+    private var sharedLetters = 0
     private var looks = emptyList<Look>()
     private var is1904 = false
     private var isWhole = true
@@ -186,7 +187,6 @@ private class Book {
         val file = parserOf(input)
         val text = StringBuilder()
         var isText = false
-        var all = 0
         while (true) when (file.next()) {
             XmlPullParser.END_DOCUMENT -> return
             XmlPullParser.START_TAG -> when (file.name) {
@@ -195,13 +195,13 @@ private class Book {
                 // How Japanese names are spoken
                 "rPh" -> file.skip()
             }
-            XmlPullParser.TEXT -> if (isText && text.length <= LONGEST_IN_TABLE) text.append(file.text.orEmpty())
+            XmlPullParser.TEXT -> if (isText) text.append(file.text.orEmpty().take(LONGEST_IN_TABLE + 1 - text.length))
             XmlPullParser.END_TAG -> when (file.name) {
                 "t" -> isText = false
                 "si" -> {
                     shared += short(text)
-                    all += text.length + 10
-                    if (all > MOST_SHARED) {
+                    sharedLetters += text.length + 10
+                    if (sharedLetters > MOST_SHARED) {
                         isWhole = false
                         return
                     }
@@ -263,7 +263,7 @@ private class Book {
                     "v", "t" -> isValue = true
                     "rPh" -> file.skip()
                 }
-                XmlPullParser.TEXT -> if (isValue && value.length <= LONGEST_IN_TABLE) value.append(file.text.orEmpty())
+                XmlPullParser.TEXT -> if (isValue) value.append(file.text.orEmpty().take(LONGEST_IN_TABLE + 1 - value.length))
                 XmlPullParser.END_TAG -> when (file.name) {
                     "v", "t" -> isValue = false
                     "c" -> if (value.isNotEmpty()) {

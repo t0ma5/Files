@@ -274,7 +274,7 @@ class ReadmeTest {
         waitForText("219.20")
         picture("readme-excel")
         press("Back")
-        press("Back")
+        press("Cancel")
         rule.runOnUiThread { app.settings.twoColumns = true }
         rule.waitForIdle()
         picture("readme-columns")

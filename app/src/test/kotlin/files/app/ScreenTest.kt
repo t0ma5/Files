@@ -769,6 +769,25 @@ class ToolScreenTest : Screens() {
         waitForText("film.mp4")
     }
 
+    // A copy of an encrypted backup, with its keys
+    @Test
+    fun normalBackupStaysNormal() = with(hands) {
+        File(main, "Keep").mkdirs()
+        app.seals.make(app.phone, File(main, "Keep").path, "correct horse")
+        fun where(name: String) = files.app.data.Where("phone", File(main, name).path)
+        rule.runOnUiThread {
+            app.settings.saveBackup(files.app.data.BackupPair(where("Documents"), where("Keep"), System.currentTimeMillis(), true))
+            app.lookAgain()
+        }
+        menu("Backup")
+        tap("Documents to Keep")
+        waitForText("2 new, 0 changed. Nothing is deleted there.")
+        assertFalse(sees("Encrypted. The names can be read."))
+        tap("Back up")
+        waitForText("Everything is backed up")
+        assertEquals("milk", File(main, "Keep/list.md").readText())
+    }
+
     @Test
     fun encryptedBackup() = with(hands) {
         File(main, "Safe").mkdirs()

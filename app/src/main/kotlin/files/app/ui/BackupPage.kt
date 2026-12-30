@@ -159,7 +159,7 @@ fun BackupPage(shell: Shell, from: Spot, to: Spot) {
             MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) {
                 listOfNotNull(
                     Choice(if (known.openRound(System.currentTimeMillis()) > 0) R.string.go_on_checking else R.string.check_for_damage) { if (app.jobs.running.isEmpty()) shell.checkForDamage(from, to, known) },
-                    Choice(R.string.bring_back) { shell.openBringBack(to, from) },
+                    Choice(R.string.bring_back) { shell.openBringBack(to, from, seal) },
                     (to.place as? SealedPlace)?.let { place -> Choice(R.string.new_password) { if (app.jobs.running.isEmpty()) shell.ask = Ask.NewBackupPassword(place) } },
                     Choice(R.string.forget_backup, divider = true) {
                         app.settings.forgetBackup(known)

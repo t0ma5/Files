@@ -138,7 +138,8 @@ suspend fun checkUp(
     // Pulled out before any file was found
     if (closed.isNotEmpty() && !isThere()) throw Trouble(R.string.not_connected_note)
     // Only if most of them are off by the same time. One alone was changed by somebody.
-    val shifts = files.mapNotNull { (path, item) -> book[path]?.let { shiftOf(it.changed, item.changed) ?: Long.MAX_VALUE } }
+    // What this check has read already has the new time, so it says nothing about the others.
+    val shifts = files.mapNotNull { (path, item) -> book[path]?.takeIf { round == 0L || it.round != round }?.let { shiftOf(it.changed, item.changed) ?: Long.MAX_VALUE } }
     val shift = shifts.groupingBy { it }.eachCount().maxByOrNull { it.value }?.takeIf { it.key != Long.MAX_VALUE && it.value * 2 > shifts.size }?.key ?: 0
     val allBytes = files.values.sumOf { it.size.coerceAtLeast(0) }.coerceAtLeast(1)
     var bytes = 0L
