@@ -38,7 +38,10 @@ class RealAppTest {
         // What a user turns on in Android's settings
         shell("appops set ${app.packageName} MANAGE_EXTERNAL_STORAGE allow")
         folder.deleteRecursively()
-        assertTrue(folder.mkdirs())
+        // Right after the start of the phone the storage is not ready yet, or doesn't know of the permission
+        val end = System.currentTimeMillis() + 30_000
+        while (!folder.mkdirs() && System.currentTimeMillis() < end) Thread.sleep(200)
+        assertTrue("No folder for the tests", folder.isDirectory)
     }
 
     @After
