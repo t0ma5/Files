@@ -810,7 +810,7 @@ class EngineTest {
 
     // Read by Java, which only believes the table at the end
     private fun insideOf(file: File) = java.util.zip.ZipFile(file).use { zip -> zip.entries().asSequence().associate { it.name to zip.getInputStream(it).readBytes().decodeToString() } }
-    private fun leftovers() = inside.list()!!.filter { it.startsWith(".files-part") || it.startsWith("waiting") }
+    private fun halfDone() = inside.list()!!.filter { it.startsWith(".files-part") || it.startsWith("waiting") }
 
     @Test
     fun zipDeletesAndRenames() {
@@ -834,7 +834,7 @@ class EngineTest {
         // The first one is still there as it was
         assertEquals(0, files.app.data.undo(steps, bin))
         assertTrue(file.readBytes().contentEquals(before))
-        assertEquals(emptyList<String>(), leftovers())
+        assertEquals(emptyList<String>(), halfDone())
     }
 
     @Test
@@ -876,7 +876,7 @@ class EngineTest {
         } catch (e: Trouble) {
             assertEquals(R.string.into_itself, e.text)
         }
-        assertEquals(emptyList<String>(), leftovers())
+        assertEquals(emptyList<String>(), halfDone())
     }
 
     // Notes, dates, odd fields and files that are not packed stay to the last byte
@@ -940,7 +940,7 @@ class EngineTest {
             }
             assertTrue("$i", file.readBytes().contentEquals(bytes))
         }
-        assertEquals(emptyList<String>(), leftovers())
+        assertEquals(emptyList<String>(), halfDone())
         assertEquals(0, bin.list().size)
     }
 
@@ -979,7 +979,7 @@ class EngineTest {
             assertEquals(R.string.changed_meanwhile, e.text)
         }
         assertEquals(mapOf("three.txt" to "3"), insideOf(file))
-        assertEquals(emptyList<String>(), leftovers())
+        assertEquals(emptyList<String>(), halfDone())
     }
 
     @Test
@@ -997,7 +997,7 @@ class EngineTest {
         } catch (_: kotlinx.coroutines.CancellationException) {
         }
         assertTrue(file.readBytes().contentEquals(bytes))
-        assertEquals(emptyList<String>(), leftovers())
+        assertEquals(emptyList<String>(), halfDone())
         assertEquals(0, bin.list().size)
     }
 
