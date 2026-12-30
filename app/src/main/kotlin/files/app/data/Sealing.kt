@@ -95,8 +95,7 @@ inline fun <T> plainly(block: () -> T): T = try {
 }
 
 // Writes a file beside the other, under a temporary name until it is whole
-private suspend fun beside(item: Item, folder: String, name: String, make: suspend (Place, (Boolean) -> OutputStream) -> Unit): String {
-    val place = item.place
+suspend fun beside(place: Place, folder: String, name: String, make: suspend (Place, (Boolean) -> OutputStream) -> Unit): String {
     val first = if (place.usesParts) partName() else place.freeName(folder, name, false)
     val between = place.child(folder, first)
     var isMade = false
@@ -120,7 +119,7 @@ private suspend fun beside(item: Item, folder: String, name: String, make: suspe
 
 suspend fun seal(item: Item, recipients: List<Recipient>): String {
     val context = coroutineContext
-    return beside(item, item.place.parent(item.path)!!, item.name + SEALED_ENDING) { place, write ->
+    return beside(item.place, item.place.parent(item.path)!!, item.name + SEALED_ENDING) { place, write ->
         plainly {
             place.read(item.path).use { input -> Age.encryptStream(recipients, Checked(input) { context.ensureActive() }, write(true)) }
         }
@@ -130,7 +129,7 @@ suspend fun seal(item: Item, recipients: List<Recipient>): String {
 suspend fun unseal(item: Item, identities: List<Identity>): String {
     val context = coroutineContext
     val name = if (item.name.endsWith(SEALED_ENDING, ignoreCase = true) && item.name.length > SEALED_ENDING.length) item.name.dropLast(SEALED_ENDING.length) else item.name + ".open"
-    return beside(item, item.place.parent(item.path)!!, name) { place, write ->
+    return beside(item.place, item.place.parent(item.path)!!, name) { place, write ->
         plainly {
             place.read(item.path).use { input -> Age.decryptStream(identities, Checked(input) { context.ensureActive() }, write(false)) }
         }

@@ -105,7 +105,7 @@ class Jobs(private val app: FilesApp, private val scope: CoroutineScope) {
 
     // onEnd: null when all went well. It runs also after "Cancel", on the main thread.
     // isShort: doesn't wait for the others. Nobody wants to wait for a copy of 40 GB to see a photo.
-    fun start(@StringRes name: Int, work: suspend (Running) -> Unit, isShort: Boolean = false, onEnd: (Exception?) -> Unit) {
+    fun start(@StringRes name: Int, work: suspend (Running) -> Unit, isShort: Boolean = false, onEnd: (Exception?) -> Unit): Running {
         val running = Running(app.getString(name))
         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             var error: Exception? = null
@@ -138,6 +138,7 @@ class Jobs(private val app: FilesApp, private val scope: CoroutineScope) {
         }
         running.job = job
         job.start()
+        return running
     }
 
     fun cancelAll() = running.toList().forEach { it.cancel() }

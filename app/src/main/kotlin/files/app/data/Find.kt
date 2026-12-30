@@ -267,17 +267,7 @@ private suspend fun sampleOf(item: Item): String = item.place.read(item.path).us
     hex(digest)
 }
 
-suspend fun hashOf(item: Item, kind: String): String = item.place.read(item.path).use { input ->
-    val digest = MessageDigest.getInstance(kind)
-    val buffer = ByteArray(128 * 1024)
-    while (true) {
-        coroutineContext.ensureActive()
-        val count = input.read(buffer)
-        if (count < 0) break
-        digest.update(buffer, 0, count)
-    }
-    hex(digest)
-}
+suspend fun hashOf(item: Item, kind: String): String = sumsOf(item, listOf(kind)).getValue(kind)
 
 fun hex(digest: MessageDigest) = digest.digest().joinToString("") { "%02x".format(it) }
 

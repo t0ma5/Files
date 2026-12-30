@@ -7,11 +7,8 @@ import files.app.data.Thing
 import files.app.data.Where
 import files.app.data.dayOf
 import files.app.data.dayText
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,10 +35,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -51,15 +46,11 @@ import files.app.R
 import files.app.data.BIN_DAYS
 import files.app.data.Binned
 import files.app.data.Item
-import files.app.data.Kind
 import files.app.data.NewNames
 import files.app.data.PhonePlace
 import files.app.data.exactTime
 import files.app.data.findDuplicates
-import files.app.data.hashOf
-import files.app.data.kindOf
 import files.app.data.largest
-import files.app.data.lengthText
 import files.app.data.newNames
 import files.app.data.problemWithAll
 import files.app.data.Known
@@ -74,11 +65,10 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-private fun Fact(name: String, value: String, isCode: Boolean = false) = Column(Modifier.fillMaxWidth().padding(horizontal = SidePadding, vertical = 8.dp), Arrangement.spacedBy(2.dp)) {
+fun Fact(name: String, value: String, isCode: Boolean = false) = Column(Modifier.fillMaxWidth().padding(horizontal = SidePadding, vertical = 8.dp), Arrangement.spacedBy(2.dp)) {
     Text(name, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     if (isCode) Code(value) else Text(value, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
 }
@@ -128,48 +118,6 @@ fun DetailsPage(shell: Shell, items: List<Item>) {
                 }
             }
             if (one != null && !one.isFolder) Checksums(shell, one)
-        }
-    }
-}
-
-@Composable
-private fun Checksums(shell: Shell, item: Item) {
-    val kinds = listOf("SHA-256", "SHA-1", "MD5")
-    var sums by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var working by remember { mutableStateOf<Job?>(null) }
-    var other by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-    val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
-    Group(R.string.checksums)
-    if (sums.isEmpty()) {
-        Press(stringResource(R.string.work_out), stringResource(if (working == null) R.string.checksums_note else R.string.reading)) {
-            if (working == null) {
-                working = scope.launch {
-                    try {
-                        sums = withContext(Dispatchers.IO) { kinds.associateWith { hashOf(item, it) } }
-                    } catch (e: IOException) {
-                        shell.app.tell(shell.wordsFor(e))
-                    } catch (e: SecurityException) {
-                        shell.app.tell(shell.wordsFor(e))
-                    }
-                    working = null
-                }
-            }
-        }
-        return
-    }
-    for (kind in kinds) {
-        Box(Modifier.clickable(onClickLabel = stringResource(R.string.copy)) {
-            clipboard.setPrimaryClip(ClipData.newPlainText(kind, sums.getValue(kind)))
-            shell.app.tell(shell.text(R.string.copied_text))
-        }) { Fact(kind, sums.getValue(kind), isCode = true) }
-    }
-    Column(Modifier.padding(horizontal = SidePadding, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
-        LineField(other, { other = it }, stringResource(R.string.compare))
-        val clean = other.filterNot { it.isWhitespace() }.lowercase()
-        if (clean.isNotEmpty()) {
-            val same = sums.entries.find { it.value == clean }
-            Text(if (same != null) stringResource(R.string.same_sum, same.key) else stringResource(R.string.other_sum), color = if (same != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

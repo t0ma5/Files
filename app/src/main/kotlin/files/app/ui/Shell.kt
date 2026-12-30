@@ -1,6 +1,9 @@
 // What the pages have in common: which folder is open, what is chosen, and what can be done with it
 package files.app.ui
 
+import files.app.data.SumsMade
+import files.app.data.isSumFile
+import files.app.data.makeSums
 import files.app.data.ZipChange
 import files.app.data.change
 import files.app.data.planToAdd
@@ -172,6 +175,7 @@ sealed interface Page {
     class Pictures(val items: List<Item>, val at: Int) : Page
     class Play(val items: List<Item>, val at: Int) : Page
     class Details(val items: List<Item>) : Page
+    class Sums(val list: Item) : Page
     class Choose(val title: Int, val action: Int, val start: Spot?, val onFiles: ((List<Item>) -> Unit)? = null, val onChoose: (Spot) -> Unit) : Page
     class NewNamesOf(val items: List<Item>) : Page
     class Compare(val first: Spot, val second: Spot) : Page
@@ -894,6 +898,21 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         }
     }
 
+    fun makeSumFile(items: List<Item>) {
+        var made: SumsMade? = null
+        app.jobs.start(R.string.reading, { running ->
+            made = makeSums(items) { done, all, part -> running.tell(part, text(R.string.reading_of, done, all)) }
+        }) { error ->
+            val new = made
+            when {
+                // Also when "Cancel" came just too late
+                new != null -> app.tell(count(R.plurals.sums_made, new.files, new.files, new.path.substringAfterLast('/')), undoing(listOf(Step.Made(items.first().place, new.path))))
+                error is CancellationException -> app.tell(text(R.string.stopped))
+                error != null -> app.tell(wordsFor(error))
+            }
+        }
+    }
+
     // age
 
     // key: "age1..." of somebody, otherwise a password
@@ -1010,6 +1029,8 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
             item.isFolder -> pane?.open(Spot(item.place, item.path))
             item.name.endsWith(SEALED_ENDING, ignoreCase = true) && item.place !is ArchivePlace -> ask = Ask.Decrypt(item)
             isArchive(item.name) && item.place !is ArchivePlace && pane != null -> openArchive(item, onOpen = pane::open)
+            // With words to look for, somebody wants to read it
+            isSumFile(item.name) && item.place !is ArchivePlace && words == null -> show(Page.Sums(item))
             isText(item.name) -> showInside(item, Page.Text(item, words))
             isPdf(item.name) -> showInside(item, Page.Pdf(item))
             // Those on the phone open in the app for photos

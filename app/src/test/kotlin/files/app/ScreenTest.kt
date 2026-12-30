@@ -408,7 +408,15 @@ class ScreenTest : Screens() {
         waitForText("Checksums")
         tap("Work out checksums")
         waitForText("SHA-256")
+        waitForText("SHA-512")
+        type("Compare with", "sha256:" + java.security.MessageDigest.getInstance("SHA-256").digest(File(main, "Documents/letter.txt").readBytes()).joinToString("") { "%02x".format(it) } + "  letter.txt")
+        waitForText("The same as SHA-256")
+        rule.onNode(hasText("The same as SHA-256")).performScrollTo()
         picture("details")
+        type("Compare with", "sha256:" + "0".repeat(64), 0)
+        waitForText("Not the same as SHA-256")
+        type("Compare with", "0".repeat(20), 0)
+        waitForText("There is no whole checksum in this text")
         back()
         waitForLabel("1 selected")
     }
@@ -418,6 +426,61 @@ class ScreenTest : Screens() {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", application = TestApp::class)
 class ToolScreenTest : Screens() {
+    @Test
+    fun checksumFiles() = with(hands) {
+        select("Documents")
+        menu("Make checksum file")
+        waitForText("SHA256SUMS is ready, with 2 files")
+        val list = File(main, "Documents/SHA256SUMS")
+        assertTrue(list.readText().endsWith("  list.md\n"))
+        tap("Documents")
+        tap("SHA256SUMS")
+        waitForText("2 files are good")
+        picture("sums-good")
+        back()
+        File(main, "Documents/letter.txt").appendText("!")
+        list.appendText("0".repeat(64) + "  far/away.txt\nhello\n")
+        tap("SHA256SUMS")
+        waitForText("1 file is not what the list says")
+        waitForText("1 file is good")
+        waitForText("1 file of the list is not in this folder")
+        waitForText("1 line of the list was not understood")
+        waitForText("Different")
+        waitForText("Not here")
+        picture("sums")
+        // There is nothing to see of a file that is not here
+        tap("away.txt")
+        assertFalse(sees("Checksums"))
+        tap("letter.txt")
+        waitForText("Checksums")
+        back()
+        menu("Open as text")
+        waitForText("hello", part = true)
+        back()
+        back()
+        // A name like that, and no checksums in it
+        main.with("Documents/checksums.txt", "Buy milk")
+        rule.runOnUiThread { app.lookAgain() }
+        tap("checksums.txt")
+        waitForText("There are no checksums in this file")
+        tap("Open as text")
+        waitForText("Buy milk", part = true)
+    }
+
+    @Test
+    fun checksumFileUndone() = with(hands) {
+        tap("Documents")
+        select("letter.txt")
+        press("Menu")
+        waitForText("Make checksum file")
+        picture("sums-menu")
+        tap("Make checksum file")
+        waitForText("letter.txt.sha256 is ready, with 1 file")
+        assertTrue(File(main, "Documents/letter.txt.sha256").exists())
+        tap("Undo")
+        waitFor("the list is gone") { !File(main, "Documents/letter.txt.sha256").exists() }
+    }
+
     @Test
     fun manyNames() = with(hands) {
         tap("Documents")

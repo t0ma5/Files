@@ -236,6 +236,23 @@ def use():
         raise SystemExit("letter.zip is not what it should be: " + inside)
     back()
 
+    print("== Checksum files", flush=True)
+    hold("given.txt")
+    tap("Menu")
+    tap("Make checksum file", scroll=True)
+    find("given.txt.sha256 is ready, with 1 file")
+    checked = shell("cd /sdcard/Documents && sha256sum -c given.txt.sha256")
+    if "given.txt: OK" not in checked:
+        raise SystemExit("sha256sum doesn't like the list: " + checked)
+    shell("cd /sdcard/Documents && echo one > changed.txt && sha512sum given.txt changed.txt > SHA512SUMS && echo more >> changed.txt")
+    back()
+    tap("Documents")
+    tap("SHA512SUMS", scroll=True)
+    find("1 file is good")
+    find("1 file is not what the list says")
+    back()
+    shell("cd /sdcard/Documents && rm changed.txt SHA512SUMS given.txt.sha256")
+
     print("== Locked folder", flush=True)
     back()
     tap("Menu")

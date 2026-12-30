@@ -1,6 +1,7 @@
 // Which page is shown, and the first one with its lists
 package files.app.ui
 
+import files.app.data.folderForSums
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import java.io.IOException
@@ -130,6 +131,7 @@ private fun PageOf(shell: Shell, page: Page) = when (page) {
     is Page.Pictures -> PicturesPage(shell, page.items, page.at, shell::closePage)
     is Page.Play -> PlayPage(shell, page.items, page.at, shell::closePage)
     is Page.Details -> DetailsPage(shell, page.items)
+    is Page.Sums -> SumsPage(shell, page.list)
     is Page.Choose -> ChoosePage(shell, stringResource(page.title), stringResource(page.action), page.start, shell::closePage, page.onFiles, page.onChoose)
     is Page.NewNamesOf -> NewNamesPage(shell, page.items)
     is Page.Compare -> ComparePage(shell, page.first, page.second)
@@ -543,6 +545,11 @@ private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, tabs:
                 if (one != null && !one.isFolder && !inArchive && hidesArchive(one.name)) Choice(R.string.look_inside) { shell.openArchive(one, onOpen = pane::open) } else null,
                 if (chosen.isEmpty() || inArchive) null else Choice(R.string.compress) { shell.ask = Ask.Compress(chosen) },
                 if (chosen.isNotEmpty() && !inArchive && chosen.none { it.isFolder }) Choice(R.string.encrypt) { shell.ask = Ask.Encrypt(chosen) } else null,
+                // One list for one folder
+                if (chosen.isNotEmpty() && !inArchive && chosen.map { it.place to it.place.parent(it.path) }.distinct().size == 1 && chosen[0].place.canChange(folderForSums(chosen))) Choice(R.string.make_sums) {
+                    onClear()
+                    shell.makeSumFile(chosen)
+                } else null,
                 if (isOnPhone) Choice(R.string.lock_away) { if (app.locked.isOpen) shell.ask = Ask.HideAway(chosen) else shell.show(Page.Locked) } else null,
                 if (one != null && one.isFolder && isOnPhone) Choice(R.string.star, one.path in app.settings.stars) { shell.star(one) } else null,
                 if (one != null && one.isFolder && isOnPhone) Choice(R.string.add_to_home) { shell.addToHome(one) } else null,

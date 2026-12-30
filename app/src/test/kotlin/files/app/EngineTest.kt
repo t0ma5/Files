@@ -762,6 +762,193 @@ class EngineTest {
         assertEquals("900150983cd24fb0d6963f7d28e17f72", hashOf(item(inside.with("abc", "abc")), "MD5"))
     }
 
+    // Checksums
+
+    // Known ones of "abc"
+    private val abc = mapOf(
+        "SHA-512" to "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+        "SHA-256" to "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        "SHA-1" to "a9993e364706816aba3e25717850c26c9cd0d89d",
+        "MD5" to "900150983cd24fb0d6963f7d28e17f72",
+    )
+    private val good = abc.getValue("SHA-256")
+    private val wrong = "0" + good.drop(1)
+
+    private fun sumsIn(file: File) = runBlocking { files.app.data.checkSums(item(file)) }
+    private fun statesIn(file: File) = sumsIn(file).files.map { (if (it.folder.isEmpty()) "" else it.folder + "/") + it.item.name + " " + it.state }
+
+    @Test
+    fun sumsAreReadOnce() = runBlocking {
+        val file = inside.with("abc", "abc")
+        var opened = 0
+        val counting = object : Place by phone {
+            override fun read(path: String): java.io.InputStream {
+                opened++
+                return phone.read(path)
+            }
+        }
+        var bytes = 0
+        assertEquals(abc, files.app.data.sumsOf(item(file).copy(place = counting), abc.keys) { bytes += it })
+        assertEquals(1, opened)
+        assertEquals(3, bytes)
+    }
+
+    @Test
+    fun pastedSums() {
+        fun result(text: String) = files.app.data.comparePasted(text, abc)?.let { it.kind + if (it.isSame) " same" else " other" }
+        for (text in listOf(
+            good, good.uppercase(), "  $good\n", "sha256:$good", "SHA-256: $good", "$good  file.apk", "$good *file.apk", "SHA256 (my file.apk) = $good", "The checksum is $good.",
+            "\\$good  a\\nb", good.chunked(2).joinToString(":"), "SHA-256: " + good.uppercase().chunked(8).joinToString(" "), good.take(40) + "\n" + good.drop(40),
+            // A whole list, also when the field makes one line of it
+            "$wrong  other.apk\n$good  file.apk", "$wrong  other.apk $good  file.apk",
+            // The name says nothing
+            "$good  ${"0".repeat(32)}.zip", "$good  ${"0".repeat(32)}",
+        )) assertEquals(text, "SHA-256 same", result(text))
+        for ((kind, sum) in abc) assertEquals("$kind same", result(sum))
+        assertEquals("SHA-512 same", result(abc.getValue("SHA-512").chunked(64).joinToString("\n")))
+        assertEquals("SHA-256 other", result("sha256:$wrong"))
+        // The weak one is right, the strong one is not. And a wrong one with the right one as a name.
+        assertEquals("SHA-256 other", result("MD5: ${abc["MD5"]} SHA256: $wrong"))
+        assertEquals("SHA-256 other", result("$wrong  $good.zip"))
+        for (text in listOf("", "hello", good.dropLast(1), good + "0", "BLAKE3: $wrong", "SHA3-256 (file.apk) = $wrong", "SHA512/256: $wrong", "$good.zip")) assertNull(text, result(text))
+        assertEquals("SHA-256 same", result("BLAKE3: $wrong\nSHA256: $good"))
+    }
+
+    @Test
+    fun namesOfLists() {
+        for (name in listOf(
+            "SHA256SUMS", "sha256sum.txt", "SHA256SUMS (1)", "SHA256SUMS (2).txt", "SHA256SUMS.asc", "SHASUMS256.txt", "sha512sums", "MD5SUMS", "md5sum.txt", "checksums.txt", "app_1.2_checksums.txt",
+            "app-checksums-sha256.txt", "CHECKSUM", "file.iso.sha256", "file.iso.SHA512", "file.iso.md5", "file.sha256sum", "file.sha1", "file.tar.sha256.txt",
+        )) assertTrue(name, files.app.data.isSumFile(name))
+        for (name in listOf("notes.txt", "sum.txt", "SHA256SUMS.gpg", "sha256.png", "consumsha.txt", "file.sha256.zip", "summary.md", "md5.kt", "sha256sum.c")) assertFalse(name, files.app.data.isSumFile(name))
+    }
+
+    @Test
+    fun listOfSums() {
+        val list = files.app.data.sumListOf(
+            listOf(
+                "-----BEGIN PGP SIGNED MESSAGE-----", "Hash: SHA256", "", "# made today", "$good  a.txt", "$good *b.txt", "${good.uppercase()} c d.txt", "sha256:$good  e.txt",
+                "SHA512 (f (1).txt) = ${abc["SHA-512"]}", "SHA2-256(g.txt)= $good", "\\$good  h\\ni\\\\j.txt", "BLAKE2b (k.txt) = ${abc["SHA-512"]}", "hello", "$good",
+                "-----BEGIN PGP SIGNATURE-----", "abc", "-----END PGP SIGNATURE-----",
+            ).joinToString("\r\n").let { files.app.data.textOf(it.toByteArray()).text }, "SHA256SUMS",
+        )
+        assertEquals(listOf("a.txt", "b.txt", "c d.txt", "e.txt", "f (1).txt", "g.txt", "h\ni\\j.txt"), list.lines.map { it.name })
+        assertEquals(listOf(good), list.lines.filter { it.kind == "SHA-256" }.map { it.hash }.distinct())
+        // The other kind, "hello", and one that belongs to no file
+        assertEquals(3, list.unread)
+        assertEquals(listOf("a.tar.gz"), files.app.data.sumListOf(good, "a.tar.gz.sha256").lines.map { it.name })
+        assertEquals(listOf("a.tar"), files.app.data.sumListOf("$good\n", "a.tar.sha256sum.txt").lines.map { it.name })
+    }
+
+    @Test
+    fun checksAList() {
+        inside.with("in/abc.txt", "abc")
+        inside.with("in/deep/two.txt", "abc")
+        inside.with("in/bad.txt", "abd")
+        inside.with("in/caf\u00e9.txt", "abc")
+        inside.with("outside.txt", "abc")
+        val list = inside.with("in/SHA256SUMS", "$good  abc.txt\n$good  ./deep/two.txt\n$good  bad.txt\n$good  not here.txt\n$good  ../outside.txt\n$good  /etc/hosts\n$good  Cafe\u0301.txt\n$good  SHA256SUMS\nhello\n")
+        assertEquals(listOf("bad.txt OTHER", "abc.txt GOOD", "deep/two.txt GOOD", "caf\u00e9.txt GOOD", "not here.txt GONE", "../outside.txt GONE", "etc/hosts GONE"), statesIn(list))
+        assertEquals(1, sumsIn(list).unread)
+        // Two kinds for one file: both have to fit
+        list.writeText("$good  abc.txt\n${"0".repeat(32)}  abc.txt\n")
+        assertEquals(listOf("abc.txt OTHER"), statesIn(list))
+        // Two names for one file
+        list.writeText("$good  abc.txt\n$wrong  ./abc.txt\n$good  deep\\two.txt\n")
+        assertEquals(listOf("abc.txt OTHER", "two.txt GOOD"), statesIn(list).map { it.substringAfterLast('/').substringAfterLast('\\') })
+        // As PowerShell writes it
+        list.writeBytes(byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + "$good  abc.txt\r\n".toByteArray(Charsets.UTF_16LE))
+        assertEquals(listOf("abc.txt GOOD"), statesIn(list))
+    }
+
+    @Test
+    fun checksTheOneBeside() {
+        inside.with("in/app.apk", "abc")
+        assertEquals(listOf("app.apk GOOD"), statesIn(inside.with("in/app.apk.sha256", good)))
+        // The place is from the computer that made it
+        assertEquals(listOf("app.apk GOOD"), statesIn(inside.with("in/app.apk.sha256", "$good  build/out/app.apk")).map { it.substringAfterLast('/') })
+        assertEquals(listOf("other.apk GONE"), statesIn(inside.with("in/app.apk.sha256", "$good  build/other.apk")).map { it.substringAfterLast('/') })
+        assertEquals(emptyList<String>(), statesIn(inside.with("in/checksums.txt", "nothing\n")))
+    }
+
+    // A file that can't be read is not called damaged, and a drive that is gone says nothing about any file
+    @Test
+    fun checksOnABadDrive() = runBlocking {
+        inside.with("in/abc.txt", "abc")
+        inside.with("in/two.txt", "abc")
+        val list = inside.with("in/SHA256SUMS", "$good  abc.txt\n$good  two.txt\n")
+        var isGone = false
+        val drive = object : Place by phone {
+            override fun list(path: String) = if (isGone) throw java.io.IOException("gone") else phone.list(path).map { it.copy(place = this) }
+            override fun read(path: String): java.io.InputStream = if (path.endsWith("two.txt")) throw java.io.IOException("bad") else phone.read(path)
+        }
+        val on = item(list).copy(place = drive)
+        assertEquals(listOf("two.txt" to files.app.data.SumState.UNREAD, "abc.txt" to files.app.data.SumState.GOOD), files.app.data.checkSums(on).files.map { it.item.name to it.state })
+        try {
+            files.app.data.checkSums(on) { _, _, _ -> isGone = true }
+            fail("Checked without a drive")
+        } catch (e: Trouble) {
+            assertEquals(R.string.not_connected_note, e.text)
+        }
+    }
+
+    @Test
+    fun makesAList() = runBlocking {
+        inside.with("in/b.txt", "abc")
+        inside.with("in/a/one.txt", "abc")
+        inside.with("in/.nomedia", "abc")
+        File(inside, "in/empty").mkdir()
+        val folder = item(File(inside, "in"))
+        val made = files.app.data.makeSums(listOf(folder))
+        val list = File(inside, "in/SHA256SUMS")
+        assertEquals(3, made.files)
+        assertEquals(list.path, File(made.path).path)
+        assertEquals("$good  .nomedia\n$good  a/one.txt\n$good  b.txt\n", list.readText())
+        assertEquals(listOf(files.app.data.SumState.GOOD), sumsIn(list).files.map { it.state }.distinct())
+        assertEquals(0, sumsIn(list).unread)
+        // The first one stays as it is, and is in the second
+        val again = files.app.data.makeSums(listOf(folder))
+        assertEquals("SHA256SUMS (1)", File(again.path).name)
+        assertTrue(files.app.data.isSumFile("SHA256SUMS (1)"))
+        assertEquals(4, again.files)
+        // One file, and some of them
+        val one = files.app.data.makeSums(listOf(item(File(inside, "in/b.txt"))))
+        assertEquals("b.txt.sha256", File(one.path).name)
+        assertEquals("$good  b.txt\n", File(one.path).readText())
+        File(again.path).delete()
+        list.delete()
+        files.app.data.makeSums(listOf(item(File(inside, "in/b.txt")), item(File(inside, "in/a"))))
+        assertEquals("$good  a/one.txt\n$good  b.txt\n", list.readText())
+        try {
+            files.app.data.makeSums(listOf(item(File(inside, "in/empty"))))
+            fail("Nothing in it")
+        } catch (e: Trouble) {
+            assertEquals(R.string.no_files_in_it, e.text)
+        }
+        // A strange name comes back as it was
+        val line = files.app.data.sumLine(good, "a\nb\\c.txt")
+        assertEquals("\\$good  a\\nb\\\\c.txt\n", line)
+        assertEquals("a\nb\\c.txt", files.app.data.sumListOf(line, "SHA256SUMS").lines.single().name)
+    }
+
+    // Nothing is left behind, and no list that has only some of them
+    @Test
+    fun listIsWholeOrNotThere() = runBlocking {
+        inside.with("in/a.txt", "abc")
+        inside.with("in/b.txt", "abc")
+        val bad = object : Place by phone {
+            override fun list(path: String) = phone.list(path).map { it.copy(place = this) }
+            override fun read(path: String): java.io.InputStream = if (path.endsWith("b.txt")) throw java.io.IOException("bad") else phone.read(path)
+        }
+        try {
+            files.app.data.makeSums(listOf(item(File(inside, "in")).copy(place = bad)))
+            fail("Made")
+        } catch (e: java.io.IOException) {
+            assertEquals("bad", e.message)
+        }
+        assertEquals(listOf("a.txt", "b.txt"), File(inside, "in").list()!!.sorted())
+    }
+
     // Archives
 
     @Test

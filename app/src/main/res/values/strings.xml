@@ -455,11 +455,23 @@
     <string name="nothing">Nothing</string>
     <string name="size_exact">%1$s (%2$s bytes)</string>
     <string name="checksums">Checksums</string>
-    <string name="checksums_note">To check that a download is complete and real</string>
+    <string name="checksums_note">To see if a download is complete. It is only proof that the file is real if the checksum comes from a place you trust.</string>
     <string name="work_out">Work out checksums</string>
     <string name="compare">Compare with</string>
     <string name="same_sum">The same as %1$s</string>
-    <string name="other_sum">Not the same as any of them</string>
+    <string name="other_sum">Not the same as %1$s</string>
+    <string name="no_sum">There is no whole checksum in this text</string>
+    <string name="check_files">Check files</string>
+    <string name="make_sums">Make checksum file</string>
+    <string name="reading_of">Reading %1$d of %2$d</string>
+    <string name="no_sums_in_it">There are no checksums in this file</string>
+    <string name="no_files_in_it">There are no files in it</string>
+    <string name="list_too_long">Too many files for one checksum file</string>
+    <string name="no_links_in_list">Links to other folders can’t be in a checksum file</string>
+    <string name="sums_other_note">Changed, or not complete. Get it again before you use it.</string>
+    <string name="sum_other">Different</string>
+    <string name="sum_good">Good</string>
+    <string name="sum_gone">Not here</string>
     <string name="copied_text">Copied</string>
 
     <string name="with_numbers">Numbers</string>
@@ -622,6 +634,30 @@
     <plurals name="things">
         <item quantity="one">%1$d thing</item>
         <item quantity="other">%1$d things</item>
+    </plurals>
+    <plurals name="sums_other">
+        <item quantity="one">%1$d file is not what the list says</item>
+        <item quantity="other">%1$d files are not what the list says</item>
+    </plurals>
+    <plurals name="sums_unread">
+        <item quantity="one">%1$d file can’t be read</item>
+        <item quantity="other">%1$d files can’t be read</item>
+    </plurals>
+    <plurals name="sums_good">
+        <item quantity="one">%1$d file is good</item>
+        <item quantity="other">%1$d files are good</item>
+    </plurals>
+    <plurals name="sums_gone">
+        <item quantity="one">%1$d file of the list is not in this folder</item>
+        <item quantity="other">%1$d files of the list are not in this folder</item>
+    </plurals>
+    <plurals name="lines_unread">
+        <item quantity="one">%1$d line of the list was not understood</item>
+        <item quantity="other">%1$d lines of the list were not understood</item>
+    </plurals>
+    <plurals name="sums_made">
+        <item quantity="one">%2$s is ready, with %1$d file</item>
+        <item quantity="other">%2$s is ready, with %1$d files</item>
     </plurals>
     <plurals name="files">
         <item quantity="one">%1$d file</item>
