@@ -41,17 +41,17 @@ private val label = Regex("""^\s*(sha-?(1|256|512)|md5)\s*[:=]?\s*""", RegexOpti
 private val between = Regex("""[\s:-]""")
 
 // isSame, and the kind that was compared
-class Compared(val isSame: Boolean, val kind: String)
+class SumMatch(val isSame: Boolean, val kind: String)
 
 // Only the best kind counts: who has the right SHA-256 has the right file. A whole list may be pasted, then one of them has to fit.
-private fun compared(found: List<String>, sums: Map<String, String>): Compared? {
+private fun compared(found: List<String>, sums: Map<String, String>): SumMatch? {
     val kinds = found.groupBy { byLength[it.length] }
     val kind = byLength.values.find { it in kinds && it in sums } ?: return null
-    return Compared(kinds.getValue(kind).any { it.equals(sums[kind], ignoreCase = true) }, kind)
+    return SumMatch(kinds.getValue(kind).any { it.equals(sums[kind], ignoreCase = true) }, kind)
 }
 
 // "ab12…", "sha256:ab12…", "ab12…  file.apk", "SHA256 (file.apk) = ab12…", also in groups or over two lines. null: there is no whole checksum in it.
-fun comparePasted(text: String, sums: Map<String, String>): Compared? {
+fun comparePasted(text: String, sums: Map<String, String>): SumMatch? {
     val found = ArrayList<String>()
     var end = 0
     for (one in alone.findAll(text)) {
