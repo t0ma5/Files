@@ -61,30 +61,32 @@ private fun askForFinger(activity: Activity, cipher: Cipher, title: String, canc
         })
 }
 
+// No pictures of the screen, until the last page that wants this is gone
+@Composable
+private fun Unseen(shell: Shell) = DisposableEffect(Unit) {
+    val window = shell.activity.window
+    if (shell.unseen++ == 0) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    onDispose { if (--shell.unseen == 0) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+}
+
 @Composable
 fun LockedPage(shell: Shell) {
     val app = shell.app
     val locked = app.locked
     // No pictures of it, also not in the list of recent apps
-    DisposableEffect(Unit) {
-        shell.activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { shell.activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-    }
+    Unseen(shell)
     if (!locked.isOpen) Door(shell, shell::closePage) else NotLearned { Inside(shell) }
 }
 
 // "Lock away" while the folder is closed: first the password, then the question, back where the files are
 @Composable
-fun UnlockPage(shell: Shell, items: List<Item>) {
-    DisposableEffect(Unit) {
-        shell.activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { shell.activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-    }
+fun UnlockPage(shell: Shell, page: Page.Unlock) {
+    Unseen(shell)
     val isOpen = shell.app.locked.isOpen
     LaunchedEffect(isOpen) {
         if (isOpen) {
-            shell.closePage()
-            shell.askToHide(items)
+            shell.close(page)
+            shell.askToHide(page.items)
         }
     }
     if (!isOpen) Door(shell, shell::closePage)
@@ -95,10 +97,7 @@ fun UnlockPage(shell: Shell, items: List<Item>) {
 fun LockGiven(shell: Shell, files: List<Item>, onClose: () -> Unit, onStarted: () -> Unit) {
     val app = shell.app
     var isStarted by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) {
-        shell.activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { shell.activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-    }
+    Unseen(shell)
     if (!app.locked.isOpen && !isStarted) {
         Door(shell, onClose)
         return
@@ -136,6 +135,8 @@ private fun Door(shell: Shell, onClose: () -> Unit) {
                 problem = shell.wordsFor(e)
             }
             isWorking = false
+            // The password takes a moment, and somebody may have left the app meanwhile
+            if (!app.isShown) app.lock()
         }
     }
     val title = stringResource(R.string.unlock_title)
@@ -312,8 +313,8 @@ private fun takeOut(shell: Shell, files: List<LockedFile>, from: String, to: Spo
         return
     }
     var done = 0
+    app.locked.beginMoving()
     app.jobs.start(R.string.taking_out, { running ->
-        app.locked.busy.incrementAndGet()
         // A folder that is there already is not mixed with: "Travel (2)". The same one for all files of this job.
         val made = HashMap<String, String>()
         fun folderFor(path: String): String {
@@ -330,8 +331,10 @@ private fun takeOut(shell: Shell, files: List<LockedFile>, from: String, to: Spo
                 done++
             }
         } finally {
-            app.locked.busy.decrementAndGet()
             app.locked.refresh()
         }
-    }) { error -> app.tell(if (error == null || error is CancellationException) shell.count(R.plurals.taken_out, done) else shell.wordsFor(error)) }
+    }) { error ->
+        app.locked.endMoving()
+        app.tell(if (error == null || error is CancellationException) shell.count(R.plurals.taken_out, done) else shell.wordsFor(error))
+    }
 }

@@ -164,7 +164,8 @@ open class FilesApp : Application() {
         }
     }
 
-    private var isShown = false
+    var isShown = false
+        private set
 
     // Tests have no such access
     protected open fun mayAll() = Environment.isExternalStorageManager()
@@ -243,22 +244,23 @@ open class FilesApp : Application() {
     }
 
     fun lock() {
+        lentAt = 0
         locked.close()
         OpenFiles.forgetLocked()
     }
 
-    // When something out of the locked folder was last offered to another app
+    // When something out of the locked folder was offered to another app. 0: nothing is out there.
     @Volatile
     var lentAt = 0L
 
-    // The locked folder closes as soon as the app is left. There are three reasons to wait: files are going in or out, the screen
+    // The locked folder closes as soon as the app is left. There are three reasons to wait: a text is being saved, the screen
     // is only turned, or another app was given a file and must have the time to read it.
     private inner class Leaving : ActivityLifecycleCallbacks {
         private var shown = 0
         private var leftAt = 0L
         private var isTurning = false
         private val away get() = SystemClock.elapsedRealtime() - leftAt
-        private val isLent get() = lentAt > 0 && leftAt - lentAt < LOCK_AFTER
+        private val isLent get() = lentAt > 0
 
         private val close = object : Runnable {
             override fun run() {
@@ -293,14 +295,23 @@ open class FilesApp : Application() {
         }
 
         override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
-        override fun onActivityResumed(activity: Activity) = Unit
-        override fun onActivityPaused(activity: Activity) = Unit
+        // Back again, or nobody took it
+        override fun onActivityResumed(activity: Activity) {
+            lentAt = 0
+        }
+
+        // The other app, or the list of apps to choose from, comes right after the offer. An old offer has nothing to do with it.
+        override fun onActivityPaused(activity: Activity) {
+            if (SystemClock.elapsedRealtime() - lentAt > OFFERED) lentAt = 0
+        }
+
         override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
         override fun onActivityDestroyed(activity: Activity) = Unit
     }
 
     private companion object {
         const val LOCK_AFTER = 60_000L
+        const val OFFERED = 5_000L
         const val LONGEST_FILM = 3 * 3600_000L
     }
 }

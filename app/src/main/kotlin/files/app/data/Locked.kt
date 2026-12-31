@@ -52,6 +52,11 @@ class LockedFile(val id: String, val name: String, val size: Long, val changed: 
 
 class Locked(context: Context, private val phone: PhonePlace, private val storage: () -> String) {
     private val store = context.getSharedPreferences("locked", Context.MODE_PRIVATE)
+
+    // The key and what is shown change together
+    private val gate = Any()
+
+    @Volatile
     private var identity: X25519Identity? = null
 
     // Not kept when Android ends the app
@@ -67,8 +72,15 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
     // Other apps are reading: a film must not stop after a minute
     val reading = AtomicInteger()
 
-    // Files are going in or out
+    // A text is being saved: the folder waits for it before it closes
     val busy = AtomicInteger()
+
+    // Files are going in or out, or wait for their turn. The folder closes meanwhile, and only this work still has the key.
+    private var moving = 0
+    fun beginMoving() = synchronized(gate) { moving++ }
+    fun endMoving() = synchronized(gate) {
+        if (--moving == 0 && !isOpen) identity = null
+    }
 
     val folder get() = phone.child(storage(), LOCKED_FOLDER)
     private fun at(name: String) = phone.child(folder, name)
@@ -91,9 +103,11 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
     }
 
     fun close() {
-        identity = null
-        isOpen = false
-        files = emptyList()
+        synchronized(gate) {
+            if (moving == 0) identity = null
+            isOpen = false
+            files = emptyList()
+        }
         watching.forEach { it() }
     }
 
@@ -132,9 +146,12 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
 
     private fun openWith(key: String) {
         val found = identitiesIn(key)?.firstOrNull() as? X25519Identity ?: throw Trouble(R.string.sealed_broken)
-        identity = found
-        refresh()
-        isOpen = true
+        val all = listWith(found)
+        synchronized(gate) {
+            identity = found
+            files = all
+            isOpen = true
+        }
     }
 
     // The old password doesn't open the new key file. Old copies of the folder still open with it.
@@ -155,9 +172,16 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
 
     fun refresh() {
         val key = identity ?: return
+        if (!isOpen) return
+        val all = listWith(key)
+        // Closed meanwhile: then no name may come back
+        synchronized(gate) { if (isOpen && identity === key) files = all }
+    }
+
+    private fun listWith(key: X25519Identity): List<LockedFile> {
         val all = phone.list(folder).filter { !it.isFolder && it.name.endsWith(SEALED_ENDING) && it.name != KEY_FILE }
         val names = all.filter { it.name.endsWith(NAME_ENDING) }.associateBy { it.name.removeSuffix(NAME_ENDING) }
-        files = all.filter { !it.name.endsWith(NAME_ENDING) }.map { item ->
+        return all.filter { !it.name.endsWith(NAME_ENDING) }.map { item ->
             val id = item.name.removeSuffix(SEALED_ENDING)
             val about = names[id]?.let { about(key, it.path) }
             // A lost name is no reason to hide a file
@@ -333,6 +357,7 @@ class Locked(context: Context, private val phone: PhonePlace, private val storag
     }
 
     fun openToRead(id: String): Opened {
+        if (!isOpen) throw Trouble(R.string.locked_shut)
         val key = identity ?: throw Trouble(R.string.locked_shut)
         val file = RandomAccessFile(at(id + SEALED_ENDING), "r")
         try {

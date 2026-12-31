@@ -1,6 +1,7 @@
 // Films, and music of the locked folder or with "Open in Files". They stop when the app is left or the screen goes off, so the folder can lock itself after a minute.
 package files.app.ui
 
+import files.app.data.Trouble
 import files.app.data.LockedPlace
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -106,6 +107,16 @@ private fun OneFilm(shell: Shell, items: List<Item>, number: Int, hasBars: Boole
             player.open()
         } catch (e: IOException) {
             error = e
+        }
+    }
+    // Sound without a picture: another app may know this kind of film
+    LaunchedEffect(player.isReady) {
+        if (isFilm && player.isReady) {
+            delay(2_000)
+            if (player.size == IntSize.Zero) {
+                player.pause()
+                error = Trouble(R.string.cant_play)
+            }
         }
     }
     LaunchedEffect(player.isPlaying, player.isReady) {

@@ -146,7 +146,7 @@ private fun PageOf(shell: Shell, page: Page) = when (page) {
     Page.Duplicates -> DuplicatesPage(shell)
     Page.Bin -> BinPage(shell)
     Page.Locked -> LockedPage(shell)
-    is Page.Unlock -> UnlockPage(shell, page.items)
+    is Page.Unlock -> UnlockPage(shell, page)
     Page.Settings -> SettingsPage(shell)
 }
 

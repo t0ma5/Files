@@ -273,6 +273,14 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         pages = pages + page
     }
 
+    // This one, wherever it is
+    fun close(page: Page) {
+        pages = pages.filter { it !== page }
+    }
+
+    // How many pages want no pictures of the screen. See Unseen.
+    var unseen = 0
+
     fun closePage() {
         pages = pages.dropLast(1)
         if (pages.isEmpty()) scan = null
@@ -994,6 +1002,8 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         // Closed while the question was on the screen
         if (!app.locked.isOpen) return askToHide(items)
         var done = 0
+        // Already now: it may have to wait for other work, and the folder can close meanwhile
+        app.locked.beginMoving()
         app.jobs.start(R.string.locking, { running ->
             suspend fun add(item: Item, folder: String) {
                 if (item.isLink) throw Trouble(R.string.no_links)
@@ -1018,7 +1028,6 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
             }
             // Before anything is touched
             if (items.any(app.locked::holds)) throw Trouble(R.string.locked_itself)
-            app.locked.busy.incrementAndGet()
             try {
                 for (item in items) {
                     try {
@@ -1028,10 +1037,10 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                     }
                 }
             } finally {
-                app.locked.busy.decrementAndGet()
                 app.locked.refresh()
             }
         }) { error ->
+            app.locked.endMoving()
             app.tell(withCount(error, count(R.plurals.locked_away, done), done))
         }
     }
@@ -1039,8 +1048,8 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
     // Files that another app gave. Their originals stay there.
     fun lockGiven(items: List<Item>) {
         var done = 0
+        app.locked.beginMoving()
         app.jobs.start(R.string.locking, { running ->
-            app.locked.busy.incrementAndGet()
             try {
                 for (item in items) {
                     running.tell(done.toFloat() / items.size, text(R.string.locking_file, done + 1))
@@ -1048,10 +1057,12 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
                     done++
                 }
             } finally {
-                app.locked.busy.decrementAndGet()
                 app.locked.refresh()
             }
-        }) { error -> app.tell(withCount(error, count(R.plurals.locked_away, done), done)) }
+        }) { error ->
+            app.locked.endMoving()
+            app.tell(withCount(error, count(R.plurals.locked_away, done), done))
+        }
     }
 
     // Apps in several parts
@@ -1124,12 +1135,12 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         else -> openWith(item)
     }
 
-    // Pictures and films, with a tap. A GIF would stand still here, so it goes to an app that shows it moving.
-    private fun opensHere(item: Item) = canDraw(item.name) && endingOf(item.name) != "gif" || kindOf(item.name) == Kind.VIDEO && canPlayFrom(item.place)
+    // Pictures and films, with a tap. A GIF would stand still here, so it goes to an app that shows it moving. A ".ts" is mostly a program and no film.
+    private fun opensHere(item: Item) = canDraw(item.name) && endingOf(item.name) != "gif" || kindOf(item.name) == Kind.VIDEO && endingOf(item.name) != "ts" && canPlayFrom(item.place)
 
     // What normally opens in another app, but can be seen here too
     fun canOpenHere(item: Item) = !item.isFolder && item.place !is ArchivePlace && !opensHere(item) &&
-        (canDraw(item.name) || hasWords(item.name) || kindOf(item.name) == Kind.MUSIC && canPlayFrom(item.place))
+        (canDraw(item.name) || hasWords(item.name) || (kindOf(item.name) == Kind.VIDEO || kindOf(item.name) == Kind.MUSIC) && canPlayFrom(item.place))
 
     // beside: what is shown around it, to go on to
     fun openHere(item: Item, beside: List<Item>) {

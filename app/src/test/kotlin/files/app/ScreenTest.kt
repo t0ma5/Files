@@ -997,6 +997,33 @@ class ToolScreenTest : Screens() {
         assertTrue(sees("Documents"))
     }
 
+    // It locks at once, also while files wait to go in. They still get there, and then the key is gone.
+    @Test
+    fun locksWhileFilesGoIn() = with(hands) {
+        app.locked.make("correct horse")
+        val other = kotlinx.coroutines.CompletableDeferred<Unit>()
+        rule.runOnUiThread { app.jobs.start(R.string.locking, { other.await() }) { } }
+        select("notes.txt")
+        menu("Lock away")
+        tap("Lock away")
+        rule.runOnUiThread { app.lock() }
+        assertFalse(app.locked.isOpen)
+        assertTrue(File(main, "notes.txt").exists())
+        other.complete(Unit)
+        waitForText("1 locked away")
+        assertFalse(File(main, "notes.txt").exists())
+        assertFalse(app.locked.isOpen)
+        assertTrue(app.locked.files.isEmpty())
+        try {
+            app.locked.changePassword("another horse")
+            org.junit.Assert.fail("The key is still there")
+        } catch (e: java.io.IOException) {
+            assertEquals("The locked folder is closed", app.getString((e as files.app.data.Trouble).text))
+        }
+        app.locked.open("correct horse")
+        assertEquals(listOf("notes.txt"), app.locked.files.map { it.name })
+    }
+
     @Test
     fun writeInTheLockedFolder() = with(hands) {
         app.locked.make("correct horse")

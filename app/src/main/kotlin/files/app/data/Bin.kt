@@ -130,9 +130,12 @@ class Bin(private val phone: PhonePlace, private val storages: () -> List<String
 
     // A date in the future means that the clock of the phone was wrong once: such things stay
     fun removeOld(): List<Binned> {
-        val old = list().filter { now() - it.time > BIN_DAYS * DAY }
-        for (thing in old) quietly { deleteForGood(thing) }
-        return old
+        val gone = ArrayList<Binned>()
+        for (thing in list()) if (now() - thing.time > BIN_DAYS * DAY) quietly {
+            deleteForGood(thing)
+            gone += thing
+        }
+        return gone
     }
 }
 

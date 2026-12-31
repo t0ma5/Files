@@ -304,6 +304,14 @@ Known and left: a favorite that is moved into an archive or a folder of another 
 **Pictures and videos open inside Files** with a tap, wished by the owner, as the viewer is there. This takes back a decision of the first rounds. "Open with" is in the menu for editing. GIFs still go to another app, because they would stand still here. Music
 too: the player here stops when the app is left. Videos in archives as well, as a copy of all of it would be needed first.
 
+**Twelfth audit, 31 December 2026,** of this round and of the fixes after the eleventh audit. No way to lose a file or a text, and nothing stays readable after locking. The one that mattered, fixed: if "Lock away" had to wait for other work and the app was
+left, the folder closed and the files were not locked away. Now the folder closes at once in any case, and only the waiting work keeps the key until it is done. Before, somebody who opened the app during such work could also have looked inside.
+
+Small ones, fixed too: a file given to another app counted from the wrong moment, names could stay in memory after locking, a password that was still being checked while the app was left opened the folder in the background, screenshots were possible in
+one rare order of pages, films with sound but no picture say so now, ".ts" files go to other apps again, and a favorite was forgotten although the bin could not delete its file.
+
+Known and left: a moving WebP picture stands still here.
+
 ## Steps
 
 Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.
