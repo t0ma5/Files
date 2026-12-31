@@ -558,7 +558,7 @@ both. Votes are thumbs up.
 
 ## Left out
 
-SMB, SFTP, FTP, WebDAV and an FTP server, viewers for pictures and videos, colors and themes, a task manager, tags, ads, statistics. If network folders are missed later, a small
+SMB, SFTP, FTP, WebDAV and an FTP server, colors and themes, a task manager, tags, ads, statistics. If network folders are missed later, a small
 second app can offer them to Android, and Files shows them as a place, without going online itself.
 
 ## Licence

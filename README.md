@@ -160,7 +160,7 @@ It is a normal folder on your phone, `Files locked`, full of [age](https://age-e
 - Films and music stop when you leave the app or the screen goes off. Otherwise the folder could not lock itself. While something plays, the screen stays on.
 - It locks itself as soon as you leave the app or the screen goes off. Files that are just going in or out still get there, but nobody can look inside meanwhile. If you opened a file with another app, it stays open for a minute, and while that app plays a film out of it for up to three hours, or until you come back. No screenshots are possible while it is open.
 - **Texts can be written in it**, with the plus, and changed. They are encrypted at once and read back before the old version goes. If you leave the app in the middle, the text is saved by itself, because the folder locks then. Your keyboard is another app and sees what you type. Files asks it not to learn from it, but can't force it.
-- What the app knew about a folder that you lock away is forgotten: star, sorting, backup pair, and its lines in "Last changes". An icon on the home screen loses its name and stops working, but only you can remove it.
+- What the app knew about a folder that you lock away is forgotten: favorite, sorting, backup pair, and its lines in "Last changes". An icon on the home screen loses its name and stops working, but only you can remove it.
 - Lock away a whole folder, and "Take out" brings it back with the folders in it. Empty folders are not kept.
 - Files from the share menu of another app are copied. Their originals stay there, so delete them yourself.
 - To make a backup, use "Backup", or copy the whole folder somewhere else.
@@ -186,7 +186,7 @@ Nothing is asked before you open such a folder and press the button. "Show syste
 
 ## What it doesn't do
 
-No viewer for pictures, videos and music on the phone: those open in the app you have for them. No SMB, SFTP, FTP or WebDAV, no clouds, no themes in color.
+It is not a gallery and not a music player: no albums, no playlists, and no changing of pictures. No SMB, SFTP, FTP or WebDAV, no clouds, no themes in color.
 
 The plan and the choices behind it are in [docs/PLAN.md](docs/PLAN.md).
 
