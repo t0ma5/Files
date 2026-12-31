@@ -1013,7 +1013,11 @@ class ToolScreenTest : Screens() {
         // Left without saving: it saves by itself, and then the folder locks at once
         rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
         fun text() = files.app.data.LockedPlace(app.locked).let { place -> place.list("").single().let { one -> place.read(one.path).use { it.readBytes().decodeToString() } } }
-        waitFor("locked") { !app.locked.isOpen }
+        waitFor("locked") {
+            // It looks again a second after the text is saved, and the clock of the test stands still
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+            !app.locked.isOpen
+        }
         rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
         waitForText("Password")
         assertFalse(sees("Codes.txt"))
@@ -1439,8 +1443,7 @@ class ToolScreenTest : Screens() {
         press("Menu")
         waitForText("Open in Files")
         picture("open-in-files-menu")
-        back()
-        menu("Open in Files")
+        tap("Open in Files")
         waitForLabel("Pause")
         waitForText("1 of 2")
         back()
