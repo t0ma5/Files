@@ -29,12 +29,21 @@ class Viewed(items: List<Item>, at: Int) {
 
     // Somebody wanted to delete these. If they are really gone is only known later.
     private val asked = LinkedHashSet<Item>()
-    fun asksFor(item: Item) {
+
+    // On its way to the bin. Pressed twice, the second time would only say that it is not there.
+    private var isGoing: Item? = null
+
+    // false: it is being deleted already
+    fun asksFor(item: Item, isAtOnce: Boolean): Boolean {
+        if (isGoing == item) return false
+        if (isAtOnce) isGoing = item
         asked += item
+        return true
     }
 
     // true: something is different now
     suspend fun look(): Boolean {
+        isGoing = null
         if (asked.isEmpty()) return false
         val wanted = asked.toList()
         val now = withContext(Dispatchers.IO) { wanted.filterNot(::isThere).mapTo(HashSet()) { it.key } }
@@ -89,7 +98,7 @@ fun Shell.isFavorite(item: Item) = item.place is PhonePlace && item.path in app.
 fun Shell.turnFavorite(item: Item) = if (isFavorite(item)) noFavorite(setOf(item.path)) else favorite(listOf(item))
 
 fun Shell.deleteViewed(viewed: Viewed, item: Item) {
-    viewed.asksFor(item)
+    if (!viewed.asksFor(item, isAtOnce = item.place.hasBin(item.path))) return
     if (item.place is LockedPlace) ask = Ask.DeleteLocked(item) else delete(listOf(item))
 }
 

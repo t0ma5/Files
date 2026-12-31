@@ -1528,11 +1528,11 @@ class ToolScreenTest : Screens() {
         waitForText("2 of 3")
         waitForLabel("b.png")
         assertTrue(File(main, "Trip/b.png").exists())
-        for (left in listOf("2 of 2", null)) {
-            press("Delete")
-            if (left != null) waitForText(left)
-        }
+        press("Delete")
+        waitForText("2 of 2")
+        press("Delete")
         // Only one is left, and has no number
+        waitUntilGone("2 of 2")
         waitForLabel("a.png")
         press("Delete")
         // Nothing left to look at
@@ -1554,7 +1554,8 @@ class ToolScreenTest : Screens() {
         assertEquals(2, app.locked.files.size)
         tap("Delete")
         waitFor("deleted") { app.locked.files.map { it.name } == listOf("b.png") }
-        waitForLabel("b.png")
+        waitUntilGone("1 of 2")
+        waitForText("b.png")
         // The question goes with the folder
         menu("Delete")
         waitForText("This can’t be undone.")
