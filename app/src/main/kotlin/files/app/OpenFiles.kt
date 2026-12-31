@@ -1,6 +1,7 @@
 // Gives other apps files that are not simply on the phone: locked ones, and those in closed folders. Only for as long as this app runs.
 package files.app
 
+import android.os.SystemClock
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
@@ -105,6 +106,7 @@ class OpenFiles : ContentProvider() {
         fun offer(context: Context, source: Source): Uri {
             val key = UUID.randomUUID().toString()
             sources[key] = source
+            if (source is LockedSource) (context.applicationContext as FilesApp).lentAt = SystemClock.elapsedRealtime()
             return Uri.Builder().scheme("content").authority(context.packageName + ".open").appendPath(key).appendPath(source.name).build()
         }
 

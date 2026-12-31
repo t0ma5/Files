@@ -73,6 +73,23 @@ fun LockedPage(shell: Shell) {
     if (!locked.isOpen) Door(shell, shell::closePage) else NotLearned { Inside(shell) }
 }
 
+// "Lock away" while the folder is closed: first the password, then the question, back where the files are
+@Composable
+fun UnlockPage(shell: Shell, items: List<Item>) {
+    DisposableEffect(Unit) {
+        shell.activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { shell.activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+    val isOpen = shell.app.locked.isOpen
+    LaunchedEffect(isOpen) {
+        if (isOpen) {
+            shell.closePage()
+            shell.askToHide(items)
+        }
+    }
+    if (!isOpen) Door(shell, shell::closePage)
+}
+
 // "Lock away in Files" in the share menu of another app. If the folder is closed, it asks for the password first.
 @Composable
 fun LockGiven(shell: Shell, files: List<Item>, onClose: () -> Unit, onStarted: () -> Unit) {

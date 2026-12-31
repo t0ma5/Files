@@ -108,7 +108,7 @@ def start():
     shell(f"am start -W -n {APP}/.MainActivity")
 
 
-# The locked folder closes by itself after a minute outside the app
+# The locked folder closes by itself when the app is left
 def unlock():
     if any(node.get("class") == "android.widget.EditText" for node in screen()):
         fill(0, PASSWORD)
@@ -352,7 +352,6 @@ def use():
     if not number:
         raise SystemExit("Android's index doesn't know given.txt")
     shell(f"am start -W -n {APP}/.LockAwayActivity -a android.intent.action.SEND -t text/plain --eu android.intent.extra.STREAM content://media/external/file/{number[1]}")
-    # Closed again, as the app was not left for a minute it may still be open
     if any("password" in one for node in screen() for one in words(node)):
         fill(0, PASSWORD)
         enter()
@@ -503,7 +502,13 @@ def use():
     log = adb("logcat", "-d", check=False)
     if "requestAudioFocus() from uid" not in log or f"callingPack={APP}" not in log:
         raise SystemExit("The film never began")
-    back()
+    # Left for a moment: the password is needed again
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(3)
+    start()
+    time.sleep(3)
+    if not any(node.get("class") == "android.widget.EditText" for node in screen()):
+        raise SystemExit("The locked folder is still open")
     back()
 
     print("== Folders stay open", flush=True)

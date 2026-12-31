@@ -218,6 +218,9 @@ sealed interface Page {
     data object Duplicates : Page
     data object Bin : Page
     data object Locked : Page
+
+    // Asks for the password first, then goes on with locking these away
+    class Unlock(val items: List<Item>) : Page
     data object Settings : Page
 }
 
@@ -983,7 +986,13 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
 
     // The locked folder
 
+    fun askToHide(items: List<Item>) {
+        if (app.locked.isOpen) ask = Ask.HideAway(items) else show(Page.Unlock(items))
+    }
+
     fun hideAway(items: List<Item>) {
+        // Closed while the question was on the screen
+        if (!app.locked.isOpen) return askToHide(items)
         var done = 0
         app.jobs.start(R.string.locking, { running ->
             suspend fun add(item: Item, folder: String) {
@@ -1068,7 +1077,8 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
 
     // Opening and sharing
 
-    fun open(item: Item, pane: Pane?, words: String? = null) {
+    // beside: what the list shows, to go on from one picture to the next
+    fun open(item: Item, pane: Pane?, words: String? = null, beside: List<Item> = emptyList()) {
         when {
             item.isFolder -> pane?.open(Spot(item.place, item.path))
             item.name.endsWith(SEALED_ENDING, ignoreCase = true) && item.place !is ArchivePlace -> ask = Ask.Decrypt(item)
@@ -1077,12 +1087,12 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
             isSumFile(item.name) && item.place !is ArchivePlace && words == null -> show(Page.Sums(item))
             isText(item.name) -> showInside(item, Page.Text(item, words))
             isPdf(item.name) -> showInside(item, Page.Pdf(item))
-            // Those on the phone open in the app for photos
             canDraw(item.name) && item.place is ArchivePlace -> {
                 val folder = item.place.parent(item.path).orEmpty()
                 val all = sorted(item.place.list(folder).filter { !it.isFolder && canDraw(it.name) && (app.settings.hidden || !it.name.startsWith(".") || it.path == item.path) }, app.settings.sorting, false)
                 showInside(item, Page.Pictures(all, all.indexOfFirst { it.path == item.path }.coerceAtLeast(0)))
             }
+            opensHere(item) -> openHere(item, beside)
             comesInParts(item.name) -> readParts(item)
             hasWords(item.name) && item.place is ArchivePlace -> showInside(item, Page.Words(item))
             // An office app shows more than the text. Without one, the text is better than nothing.
@@ -1114,8 +1124,11 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         else -> openWith(item)
     }
 
+    // Pictures, with a tap. A GIF would stand still here, so it goes to an app that shows it moving.
+    private fun opensHere(item: Item) = canDraw(item.name) && endingOf(item.name) != "gif"
+
     // What normally opens in another app, but can be seen here too
-    fun canOpenHere(item: Item) = !item.isFolder && item.place !is ArchivePlace &&
+    fun canOpenHere(item: Item) = !item.isFolder && item.place !is ArchivePlace && !opensHere(item) &&
         (canDraw(item.name) || hasWords(item.name) || (kindOf(item.name) == Kind.VIDEO || kindOf(item.name) == Kind.MUSIC) && canPlayFrom(item.place))
 
     // beside: what is shown around it, to go on to

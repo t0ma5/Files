@@ -184,7 +184,7 @@ fun TextPage(shell: Shell, name: String, read: () -> InputStream, save: ((ByteAr
         }
     }
     if (item?.place is LockedPlace) {
-        // A minute later the folder locks itself, and what is not saved would be gone
+        // The folder locks itself right after, and what is not saved would be gone
         var saving by remember { mutableStateOf<Job?>(null) }
         LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
             if (isChanged && open != null && save != null) {

@@ -146,6 +146,7 @@ private fun PageOf(shell: Shell, page: Page) = when (page) {
     Page.Duplicates -> DuplicatesPage(shell)
     Page.Bin -> BinPage(shell)
     Page.Locked -> LockedPage(shell)
+    is Page.Unlock -> UnlockPage(shell, page.items)
     Page.Settings -> SettingsPage(shell)
 }
 
@@ -580,7 +581,7 @@ private fun ChosenRow(shell: Shell, chosen: List<Item>, shown: List<Item>, tabs:
                     onClear()
                     shell.makeSumFile(chosen)
                 } else null,
-                if (isOnPhone) Choice(R.string.lock_away) { if (app.locked.isOpen) shell.ask = Ask.HideAway(chosen) else shell.show(Page.Locked) } else null,
+                if (isOnPhone) Choice(R.string.lock_away) { shell.askToHide(chosen) } else null,
                 if (isOnPhone) chosen.all { it.path in app.settings.stars }.let { are ->
                     Choice(R.string.favorite, are) {
                         if (are) shell.noFavorite(chosen.mapTo(HashSet()) { it.path }) else shell.favorite(chosen)
@@ -636,7 +637,7 @@ private fun ColumnScope.RecentBody(shell: Shell, pane: Pane, onRows: (List<Item>
         when {
             files == null -> Waiting()
             rows.isEmpty() -> Empty(stringResource(R.string.nothing_recent))
-            else -> FileList(app, rows, state, pane.chosen, { pane.chosen = it }, mark = markByHead) { shell.open(it, pane) }
+            else -> FileList(app, rows, state, pane.chosen, { pane.chosen = it }, mark = markByHead) { shell.open(it, pane, beside = fitting) }
         }
     }
 }
@@ -677,7 +678,7 @@ private fun ColumnScope.FavoritesBody(shell: Shell, pane: Pane, onRows: (List<It
             found == null -> Waiting()
             rows.isEmpty() -> Empty(stringResource(R.string.no_favorites))
             // All of them have a star here
-            else -> FileList(app, rows, state, pane.chosen, { pane.chosen = it }, mark = markBy(Sort.NAME), hasStars = false) { shell.open(it, pane) }
+            else -> FileList(app, rows, state, pane.chosen, { pane.chosen = it }, mark = markBy(Sort.NAME), hasStars = false) { shell.open(it, pane, beside = found?.items.orEmpty()) }
         }
     }
     asked?.let { path ->
@@ -729,7 +730,7 @@ private fun ColumnScope.SearchBody(shell: Shell, pane: Pane, words: String, onRo
         when {
             wanted.isEmpty -> Unit
             rows.isEmpty() -> if (isLooking || found == null) Waiting(stringResource(R.string.looking)) else Empty(stringResource(R.string.nothing_found))
-            else -> FileList(app, rows, state, pane.chosen, { pane.chosen = it }, words) { item -> shell.open(item, pane, words.trim().substringBefore(' ').takeIf { found.orEmpty().any { it.item.key == item.key && it.line != null } }) }
+            else -> FileList(app, rows, state, pane.chosen, { pane.chosen = it }, words) { item -> shell.open(item, pane, words.trim().substringBefore(' ').takeIf { found.orEmpty().any { it.item.key == item.key && it.line != null } }, found.orEmpty().map { it.item }) }
         }
     }
 }

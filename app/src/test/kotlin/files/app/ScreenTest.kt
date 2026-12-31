@@ -974,6 +974,29 @@ class ToolScreenTest : Screens() {
         assertFalse(File(main, "Documents/trip").exists())
     }
 
+    // The password in between must not make it forget what was selected
+    @Test
+    fun lockAwayWhileItIsClosed() = with(hands) {
+        app.locked.make("correct horse")
+        rule.runOnUiThread { app.lock() }
+        select("notes.txt")
+        menu("Lock away")
+        type("Password", "correct horse")
+        tap("Open")
+        waitForText("Lock away 1 thing?")
+        picture("lock-after-password")
+        // It locks while the question is on the screen
+        rule.runOnUiThread { app.lock() }
+        tap("Lock away")
+        type("Password", "correct horse")
+        tap("Open")
+        waitForText("Lock away 1 thing?")
+        tap("Lock away")
+        waitForText("1 locked away")
+        assertFalse(File(main, "notes.txt").exists())
+        assertTrue(sees("Documents"))
+    }
+
     @Test
     fun writeInTheLockedFolder() = with(hands) {
         app.locked.make("correct horse")
@@ -987,12 +1010,18 @@ class ToolScreenTest : Screens() {
         rule.onNode(hasSetTextAction()).performTextReplacement("bicycle 4711")
         waitForLabel("Save")
         picture("locked-text")
-        // Left without saving: it saves by itself, as the folder locks a minute later
+        // Left without saving: it saves by itself, and then the folder locks at once
         rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
         fun text() = files.app.data.LockedPlace(app.locked).let { place -> place.list("").single().let { one -> place.read(one.path).use { it.readBytes().decodeToString() } } }
-        waitFor("saved") { text() == "bicycle 4711" }
+        waitFor("locked") { !app.locked.isOpen }
         rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        waitForText("Password")
+        assertFalse(sees("Codes.txt"))
+        type("Password", "correct horse")
+        tap("Open")
+        tap("Codes.txt")
         waitForText("bicycle 4711")
+        waitFor("the field again") { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
         rule.onNode(hasSetTextAction()).performTextReplacement("bicycle 4712")
         press("Save")
         waitFor("saved again") { text() == "bicycle 4712" }
@@ -1000,6 +1029,10 @@ class ToolScreenTest : Screens() {
         waitForText("Codes.txt")
         assertEquals(12L, app.locked.files.single().size)
         assertFalse(main.walkTopDown().any { it.isFile && "bicycle" in it.readText(Charsets.ISO_8859_1) })
+        // Turning the phone is not leaving
+        rule.activityRule.scenario.recreate()
+        rule.waitForIdle()
+        assertTrue(app.locked.isOpen)
     }
 
     @Test
@@ -1397,17 +1430,16 @@ class ToolScreenTest : Screens() {
         TestPlayer.closed.clear()
         rule.runOnUiThread { app.lookAgain() }
         tap("Mixed")
-        select("b.png")
+        // Pictures with a tap. The other one of the folder is beside it.
+        tap("b.png")
+        waitForLabel("b.png")
+        waitForText("2 of 2")
+        back()
+        select("one.mp3")
         press("Menu")
         waitForText("Open in Files")
         picture("open-in-files-menu")
-        tap("Open in Files")
-        waitForLabel("b.png")
-        // The other one of the folder is beside it
-        waitForText("2 of 2")
         back()
-        press("Cancel")
-        select("one.mp3")
         menu("Open in Files")
         waitForLabel("Pause")
         waitForText("1 of 2")

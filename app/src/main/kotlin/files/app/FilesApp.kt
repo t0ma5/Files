@@ -247,41 +247,48 @@ open class FilesApp : Application() {
         OpenFiles.forgetLocked()
     }
 
-    // The locked folder closes after a minute outside the app
+    // When something out of the locked folder was last offered to another app
+    @Volatile
+    var lentAt = 0L
+
+    // The locked folder closes as soon as the app is left. There are three reasons to wait: files are going in or out, the screen
+    // is only turned, or another app was given a file and must have the time to read it.
     private inner class Leaving : ActivityLifecycleCallbacks {
         private var shown = 0
         private var leftAt = 0L
+        private var isTurning = false
+        private val away get() = SystemClock.elapsedRealtime() - leftAt
+        private val isLent get() = lentAt > 0 && leftAt - lentAt < LOCK_AFTER
 
         private val close = object : Runnable {
             override fun run() {
                 if (shown > 0 || !locked.isOpen) return
-                // Another app is still playing a film out of it, or files are going in. Some apps never let go, so not forever.
-                val isPlaying = locked.reading.get() > 0 && SystemClock.elapsedRealtime() - leftAt < LONGEST_FILM
-                if (locked.busy.get() > 0 || isPlaying) again() else lock()
+                // Some apps never let go of a film, so not forever
+                val isRead = isLent && (away < LOCK_AFTER || locked.reading.get() > 0 && away < LONGEST_FILM)
+                if (locked.busy.get() > 0 || isRead || isTurning && away < LOCK_AFTER) handler.postDelayed(this, 1_000) else lock()
             }
         }
         private val handler = android.os.Handler(android.os.Looper.getMainLooper())
 
-        private fun again() {
-            handler.removeCallbacks(close)
-            handler.postDelayed(close, LOCK_AFTER)
-        }
-
         override fun onActivityStarted(activity: Activity) {
-            // Handlers stand still while the phone sleeps, so the clock is asked too
             isShown = true
             question?.let {
                 question = null
                 askToInstall(it)
             }
-            if (shown++ == 0 && leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > LOCK_AFTER && locked.busy.get() == 0) lock()
+            // Handlers stand still while the phone sleeps, so it is looked at here too
+            if (shown++ == 0 && leftAt > 0 && !isTurning && locked.isOpen && locked.busy.get() == 0 && (!isLent || away > LOCK_AFTER)) lock()
+            handler.removeCallbacks(close)
         }
 
         override fun onActivityStopped(activity: Activity) {
             if (--shown == 0) {
                 isShown = false
                 leftAt = SystemClock.elapsedRealtime()
-                again()
+                isTurning = activity.isChangingConfigurations
+                handler.removeCallbacks(close)
+                // Not right here: a page may be about to save its text
+                handler.post(close)
             }
         }
 

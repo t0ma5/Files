@@ -293,6 +293,17 @@ deleted for good were never forgotten.
 
 Known and left: a favorite that is moved into an archive or a folder of another app stays known, though not shown, so that "Undo" brings it back as one. Where the line is, a tap on the last 28 dp of a row does nothing.
 
+## Tenth round, 31 December 2026
+
+**The locked folder**, after the owner tried it.
+
+- **It locks at once** when the app is left, not after a minute. Who locks something expects it to be locked, and removing the app from the list of recent apps doesn't always end it. The minute is only left for a file that was opened with another app, which
+  could not read it otherwise. Turning the phone is not leaving.
+- **"Lock away" goes on after the password.** Before, it only opened the folder, and what was selected had to be locked away a second time.
+
+**Pictures open inside Files** with a tap, wished by the owner, as the viewer is there. This takes back a decision of the first rounds. "Open with" is in the menu for editing. GIFs still go to another app, because they would stand still here. Films and music
+too: the player here stops when the app is left.
+
 ## Steps
 
 Moving and deleting come early, because a mistake there is the worst this app can make. Everything later builds on that part.
