@@ -1566,7 +1566,7 @@ class ToolScreenTest : Screens() {
 
     @Test
     fun filmGoesOn() = with(hands) {
-        for (name in listOf("a.mp4", "b.mp4")) main.with("Films/$name")
+        for (name in listOf("a.mp4", "b.mp4", "broken.mp4")) main.with("Films/$name")
         rule.runOnUiThread { app.lookAgain() }
         tap("Films")
         tap("a.mp4")
@@ -1588,15 +1588,19 @@ class ToolScreenTest : Screens() {
         assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, rule.activity.requestedOrientation)
         // The next one stays like this, and the way back is free again
         press("Next")
-        waitForText("2 of 2")
+        waitForText("2 of 3")
         waitForLabel("Turn back")
         menu("Delete")
-        waitForText("a.mp4")
-        waitForLabel("Pause")
+        // The next one can't be played, and keeps the way back too
+        waitForText("Android can’t play this file")
+        waitForLabel("Turn back")
         assertFalse(File(main, "Films/b.mp4").exists())
-        rule.runOnUiThread { TestPlayer.last.goTo(TestPlayer.last.length) }
         back()
         assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, rule.activity.requestedOrientation)
+        tap("a.mp4")
+        waitForText("Goes on at 1:10")
+        rule.runOnUiThread { TestPlayer.last.goTo(TestPlayer.last.length) }
+        back()
         // Seen to the end: from the beginning again
         assertEquals(0, app.settings.timeOf("phone:" + File(main, "Films/a.mp4").path))
     }

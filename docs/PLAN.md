@@ -310,7 +310,23 @@ left, the folder closed and the files were not locked away. Now the folder close
 Small ones, fixed too: a file given to another app counted from the wrong moment, names could stay in memory after locking, a password that was still being checked while the app was left opened the folder in the background, screenshots were possible in
 one rare order of pages, films with sound but no picture say so now, ".ts" files go to other apps again, and a favorite was forgotten although the bin could not delete its file.
 
-Known and left: a moving WebP picture stands still here.
+Known and left then: a moving WebP picture stood still here.
+
+## Eleventh round, 1 January 2027
+
+Looked through MiXplorer once more, and Amaze. Almost nothing there fits, so this round finishes what the tenth began. Four mistakes that Amaze fixed lately were looked for here (a folder copied into itself, a failed rename that loses the file, old small
+pictures, sorting lost with a new name). Files has none of them.
+
+- **Delete, favorite, share and details while looking at a picture or a video.** The page asks the storage what is really gone, so "Undo" brings a picture back into it. In archives there is no delete: a ZIP is changed as a whole.
+- **Videos**: two taps jump 10 seconds, a film goes on where it was stopped, and it turns sideways although the phone doesn't. Where a film was stopped is kept as for PDFs: it follows a new name, and is forgotten when the file is locked away. For films of the
+  locked folder nothing is kept.
+- **Moving GIF and WebP pictures.** Drawn in the closed-off process as all others, which sends one picture after the other, at most a million dots each. So a made-up GIF still can't reach the app.
+- **Settings in seven sections**, wished by the owner: looks, folders, copying, privacy, backups, closed folders, about. "More" is gone. "Last changes" has its switch there too, and "Notifications" says if they are on.
+- **Offered and not chosen**: "Hide from gallery" for a folder.
+- **Not built**: network and clouds (no internet permission), dragging between two folders, EPUB, packing strength for ZIP, a manager for apps, a viewer for databases.
+
+**Thirteenth audit, 1 January 2027,** of this round. No way to lose a file, and nothing of the locked folder stays readable or remembered. Four small ones, all fixed: a slow film could begin to play behind "Details", the button to turn back was gone if the
+next film could not be played, "Deleted" was said although another window had deleted the locked file already, and large GIFs were drawn up to 100 times in a second, now 30 at most (small ones 50). The fixes after the twelfth audit were not part of it.
 
 ## Steps
 

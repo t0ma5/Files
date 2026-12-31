@@ -1049,8 +1049,9 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
 
     fun deleteLocked(item: Item) = quickly {
         if (!app.locked.isOpen) return@quickly null
+        val file = app.locked.files.find { it.id == item.path } ?: throw Trouble(R.string.file_gone)
         try {
-            app.locked.files.find { it.id == item.path }?.let(app.locked::remove)
+            app.locked.remove(file)
         } finally {
             app.locked.refresh()
         }

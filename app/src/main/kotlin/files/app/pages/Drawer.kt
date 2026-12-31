@@ -127,8 +127,9 @@ private class ClosedOff(private val context: Context) : Drawer {
         val wait = IntArray(1)
         val picture = ask { it.moving(number, wait) } ?: throw Trouble(R.string.cant_show)
         if (picture.width.toLong() * picture.height > MOST_MOVING_DOTS * 2L) throw Trouble(R.string.cant_show)
-        // It comes from the process that read the file, so nobody knows what it is
-        return Moment(picture, if (wait[0] <= 0) 0 else wait[0].coerceIn(10, 10_000))
+        // Each is a new picture of up to 4 MB, so large ones not more than 30 times in a second
+        val least = if (picture.width * picture.height > MOST_MOVING_DOTS / 2) 33 else 20
+        return Moment(picture, if (wait[0] <= 0) 0 else wait[0].coerceIn(least, 10_000))
     }
 
     private suspend fun <T> ask(block: (IDrawer) -> T): T = withContext(Dispatchers.IO) {

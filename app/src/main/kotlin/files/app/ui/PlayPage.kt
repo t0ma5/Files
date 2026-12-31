@@ -192,8 +192,8 @@ private fun OneFilm(shell: Shell, viewed: Viewed, item: Item, isOnTop: Boolean, 
     // Details, or a question
     val isLookedAt = isOnTop && shell.ask == null
     LaunchedEffect(isLookedAt) { if (!isLookedAt) player.pause() }
-    LaunchedEffect(player.isReady, isShown) {
-        if (player.isReady && isShown && !hasBegun) {
+    LaunchedEffect(player.isReady, isShown, isLookedAt) {
+        if (player.isReady && isShown && isLookedAt && !hasBegun) {
             hasBegun = true
             val before = if (isKept) app.settings.timeOf(item.key) else 0
             if (before in JUMP..player.length - JUMP) {
@@ -263,7 +263,7 @@ private fun OneFilm(shell: Shell, viewed: Viewed, item: Item, isOnTop: Boolean, 
                     Text(if (isFilm) item.name else stringResource(R.string.music), Modifier.weight(1f).padding(start = 6.dp, end = 12.dp).semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                     if (items.size > 1) Caps(stringResource(R.string.found_of, number + 1, items.size), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                     // On tablets Android doesn't let an app turn the screen
-                    if (isFilm && problem == null && screen.smallestScreenWidthDp < 600 && (isTurned || player.size.width > player.size.height)) {
+                    if (isFilm && screen.smallestScreenWidthDp < 600 && (isTurned || problem == null && player.size.width > player.size.height)) {
                         IconAction(R.drawable.ic_turn, stringResource(if (isTurned) R.string.turn_back else R.string.turn), {
                             touches++
                             if (!isTurned) shell.activity.requestedOrientation = if (isWide) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE

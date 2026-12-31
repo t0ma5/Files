@@ -27,8 +27,8 @@ It has been in use on a real phone since its first release. Programs test every 
 - **CSV files as a table**, and **the text of Word and LibreOffice files** (DOCX, DOCM, ODT): headings, lists and tables, without the look of the page. **Excel files** (XLSX, XLSM) show their sheets as tables, only the values. If you have no office app, a tap opens them like this, otherwise "Open in Files" in the menu.
 - **PDF**: read, zoom, search, go to a page, and copy the text of a page. It opens where you stopped. Also for PDFs from other apps, in archives and in the locked folder. See below.
 - **Print** PDFs and texts, through Android's own print page. That page can also save a text as a PDF.
-- **Pictures** open inside Files, also in archives and in the locked folder: swipe to the next one, and zoom. "Open with" in the menu gives them to another app, for example to edit them. A moving GIF goes there by itself.
-- **Videos** play inside Files too. Those in archives open in the app you have for them. **Music** opens there as well, or here with "Open in Files" in the menu of a selected file. Music of the locked folder always plays here.
+- **Pictures** open inside Files, also in archives and in the locked folder: swipe to the next one, and zoom. GIF and WebP pictures move. At the bottom: favorite, share, details and delete, with undo, and the next picture is there. "Open with" in the menu gives a picture to another app, for example to edit it.
+- **Videos** play inside Files too. Tap twice at the right or left to jump 10 seconds. A video goes on where you stopped, and the button at the top turns it sideways, even if your phone doesn’t turn by itself. Favorite, details and delete are in the menu. Videos in archives open in the app you have for them. **Music** opens there as well, or here with "Open in Files" in the menu of a selected file. Music of the locked folder always plays here.
 - **Tabs**: as many open folders as you like. "New tab" is in the menu, and "Open in new tab" in the menu of a selected folder. Copy and move from one tab to another. With the phone on its side, two of them are next to each other.
 - **Compare folders**: what is only in one of the two, and what is different, for example between a folder and its backup. Copy what is missing with one press. Open both in tabs, then "Compare folders" in the menu.
 - **Backup** of a folder to another folder, an SD card or a USB drive. New and changed files are copied, nothing is ever deleted there. The pairs are remembered, so the next time is one press. **Check for damage** finds files that went bad on the drive, and **Bring back** copies what is missing to the phone. A backup can be **encrypted**, so nobody can open the files if the drive is lost. See below.
@@ -51,7 +51,7 @@ It has been in use on a real phone since its first release. Programs test every 
 - **Sorting** for all folders, or only for the open one.
 - **Home screen**: an icon that opens a folder. Hold the icon of Files for Search, Recent and the locked folder.
 - **Where you left off**: after Android has ended the app in the background, the same tabs are open again. With "Open where I left off" in the settings, always.
-- **Settings**: hidden files, folders first, folders in two columns, small pictures, long names, first folder, light theme. They can be saved to a file and loaded again.
+- **Settings** in sections: looks, folders, copying, privacy, backups, closed folders and about. They can be saved to a file and loaded again.
 
 ## Good to know
 
@@ -63,6 +63,7 @@ It has been in use on a real phone since its first release. Programs test every 
 - Many cards and drives (FAT32) can't hold files over 4 GB. If Android says so, the app tells you at the start, leaves those files out and copies the rest.
 - "Grown" compares with the sizes from about a month ago, or with the oldest it has. They are written down when you open "Used space", so the first time there is nothing to compare with.
 - "Last changes" only knows what was done in this app, and the last 300 times. Files that you lock away are taken out of the list.
+- Where you stopped is remembered for videos of a minute or more, for the last ones you watched. Never for those in the locked folder. Seen to the end, a video begins anew.
 - A favorite follows when you rename or move it in Files. If another app moves it, it is gone from the favorites, because Android doesn't say where it went. On a card that is not in the phone it waits, as "Not connected".
 - An open folder shows new files by itself after a moment, if it is on the phone or a card.
 - "Details" of an APK file only knows installed apps that have an icon in the list of apps.
@@ -145,7 +146,7 @@ A PDF or a picture can be made to attack the program that reads it, and a file m
 - PDFs: only for reading. No forms, no links. The search and "Text of this page" need Android 15, or Android 12 to 14 with the updates of Google Play. Elsewhere they are not there. Scanned pages are pictures and have no text. One with a password opens with another app.
 - Printing: Android's print page gets a copy of the file. What you print goes to the printer or its app, so nothing out of the locked folder can be printed.
 - Excel files: numbers and dates look as in Excel in most cases, not always. Formulas show the value they had when the file was saved. Hidden sheets are left out.
-- Moving pictures (GIF, WebP) stand still.
+- Moving pictures (GIF, WebP) are drawn there too, one after the other. Large ones look a little less sharp while they move.
 - Markdown: pictures in it are not loaded, and HTML is shown as text. Links open in your browser, only when you press them.
 
 ## The locked folder
@@ -157,6 +158,7 @@ It is a normal folder on your phone, `Files locked`, full of [age](https://age-e
 - Others can see that the folder is there, how many files it has and how large they are. They can also delete it.
 - "Lock away" encrypts a file, reads it back, compares it and only then deletes the original. Deleted data can sometimes be brought back from a storage by experts.
 - Pictures, PDFs, texts, films and music in it open inside Files. Nothing readable is written anywhere, also not the small pictures in the list. Other kinds of files, and everything you open with "Open with", go to another app, which sees them for that time and could keep a copy.
+- Delete in the menu of an open picture or film asks first. There is no bin for locked files, so it can’t be undone.
 - Films and music stop when you leave the app or the screen goes off. Otherwise the folder could not lock itself. While something plays, the screen stays on.
 - It locks itself as soon as you leave the app or the screen goes off. Files that are just going in or out still get there, but nobody can look inside meanwhile. If you opened a file with another app, it stays open for a minute, and while that app plays a film out of it for up to three hours, or until you come back. No screenshots are possible while it is open.
 - **Texts can be written in it**, with the plus, and changed. They are encrypted at once and read back before the old version goes. If you leave the app in the middle, the text is saved by itself, because the folder locks then. Your keyboard is another app and sees what you type. Files asks it not to learn from it, but can't force it.
