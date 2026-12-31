@@ -39,7 +39,6 @@
     <string name="kind">Kind</string>
     <string name="all">All</string>
     <string name="filter">Filter</string>
-    <string name="more">More</string>
     <string name="empty">Empty</string>
     <string name="phone">Phone</string>
     <string name="place">Folder</string>
@@ -101,6 +100,13 @@
     <string name="pictures">Pictures</string>
     <string name="videos">Videos</string>
     <string name="music">Music</string>
+    <string name="jump_forward">10 seconds forward</string>
+    <string name="jump_back">10 seconds back</string>
+    <string name="jumped_forward">+10 s</string>
+    <string name="jumped_back">−10 s</string>
+    <string name="goes_on_at">Goes on at %1$s</string>
+    <string name="turn">Turn sideways</string>
+    <string name="turn_back">Turn back</string>
     <string name="documents">Documents</string>
     <string name="archives">Archives</string>
     <string name="apps">Apps</string>
@@ -195,6 +201,7 @@
     <string name="reminds_note">A line on the first page when one is 30 days old</string>
     <string name="last_changes">Last changes</string>
     <string name="write_down">Write down changes</string>
+    <string name="write_down_note">A list of what you moved, copied, renamed and deleted here. Only on this phone.</string>
     <string name="clear_list">Clear the list</string>
     <string name="no_changes">No changes yet</string>
     <string name="not_written_down">Changes are not written down</string>
@@ -509,9 +516,9 @@
     <string name="no_duplicates">No duplicates</string>
     <string name="one_stays">One of each stays</string>
 
-    <string name="lists">Lists</string>
     <string name="hidden_files">Show hidden files</string>
     <string name="hidden_note">Files with a name that begins with a dot</string>
+    <string name="looks">Looks</string>
     <string name="folders_first">Folders first</string>
     <string name="small_pictures">Small pictures</string>
     <string name="small_pictures_note">For photos, videos, songs and apps</string>
@@ -523,7 +530,7 @@
     <string name="start_here">Start here</string>
     <string name="start_note">The whole phone</string>
     <string name="privacy">Privacy</string>
-    <string name="closed_folders">Folders closed by Android</string>
+    <string name="closed_folders">Closed folders</string>
     <string name="shizuku_note">For Android/data and Android/obb, without root</string>
     <string name="root_note">For everything, on phones with root</string>
     <string name="shizuku_on">Shizuku is on</string>
@@ -532,7 +539,8 @@
     <string name="system_folders">Show system folders</string>
     <string name="system_note">For reading, only with Shizuku or root</string>
     <string name="notifications">Notifications</string>
-    <string name="notifications_note">Shows long copying while you use other apps</string>
+    <string name="notifications_on">On. They show long copying while you use other apps.</string>
+    <string name="notifications_off">Off. They would show long copying while you use other apps.</string>
     <string name="save_settings">Save settings</string>
     <string name="save_settings_note">Also the list of your favorites. Not your files.</string>
     <string name="load_settings">Load settings</string>

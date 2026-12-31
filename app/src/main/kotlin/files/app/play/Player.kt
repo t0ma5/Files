@@ -50,7 +50,9 @@ abstract class Player {
     abstract suspend fun open()
     abstract fun play()
     abstract fun pause()
-    abstract fun goTo(time: Int)
+
+    // exactly: takes a moment longer, but doesn't stay where it is if the film has few whole pictures
+    abstract fun goTo(time: Int, exactly: Boolean = false)
     abstract fun showOn(surface: Surface?)
 
     // From then on it does nothing any more
@@ -178,10 +180,10 @@ private class FilePlayer(private val app: FilesApp, private val item: Item, isFi
         isPlaying = false
     }
 
-    override fun goTo(time: Int) {
+    override fun goTo(time: Int, exactly: Boolean) {
         if (!isReady || isClosed) return
         isEnded = false
-        safely { player.seekTo(time.toLong(), MediaPlayer.SEEK_CLOSEST_SYNC) }
+        safely { player.seekTo(time.toLong(), if (exactly) MediaPlayer.SEEK_CLOSEST else MediaPlayer.SEEK_CLOSEST_SYNC) }
     }
 
     override fun showOn(surface: Surface?) {

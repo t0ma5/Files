@@ -28,12 +28,19 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+// wait: how long it is shown, in milliseconds. 0: from now on
+class Moment(val picture: Bitmap, val wait: Int)
+
 // All of them throw IOException. A file that is given away is closed here.
 interface Drawer {
     suspend fun openPdf(file: ParcelFileDescriptor): Int
     suspend fun sizes(from: Int, count: Int): IntArray
     suspend fun page(page: Int, width: Int, height: Int): Bitmap
     suspend fun picture(file: ParcelFileDescriptor, width: Int, height: Int): Bitmap
+
+    // A picture that moves. 0: it stands still, otherwise a number to ask with. Only the last one can be asked for.
+    suspend fun openMoving(file: ParcelFileDescriptor, width: Int, height: Int): Int
+    suspend fun moving(number: Int): Moment
 
     // Each place where the words are, in the measures of sizes. More than one area when it goes on in the next line.
     val canFind: Boolean
@@ -112,6 +119,16 @@ private class ClosedOff(private val context: Context) : Drawer {
         } else {
             ask { it.picture(file, width, height) }
         }.also { if (it.width.toLong() * it.height > MOST_DOTS * 2L) throw Trouble(R.string.cant_show) }
+    }
+
+    override suspend fun openMoving(file: ParcelFileDescriptor, width: Int, height: Int): Int = file.use { ask { it.openMoving(file, width, height) } }
+
+    override suspend fun moving(number: Int): Moment {
+        val wait = IntArray(1)
+        val picture = ask { it.moving(number, wait) } ?: throw Trouble(R.string.cant_show)
+        if (picture.width.toLong() * picture.height > MOST_MOVING_DOTS * 2L) throw Trouble(R.string.cant_show)
+        // It comes from the process that read the file, so nobody knows what it is
+        return Moment(picture, if (wait[0] <= 0) 0 else wait[0].coerceIn(10, 10_000))
     }
 
     private suspend fun <T> ask(block: (IDrawer) -> T): T = withContext(Dispatchers.IO) {

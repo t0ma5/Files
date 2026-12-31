@@ -132,6 +132,39 @@ def film_plays(times):
         raise SystemExit("The film never began")
 
 
+# Two pictures in turns, each for half a second: all red, all green
+def moving_gif(to):
+    side = 64
+
+    def picture(color):
+        # No packing: each dot has its own three bits, and the table is forgotten before it could grow
+        bits = []
+        for i in range(side * side):
+            if i % 2 == 0:
+                bits += [0, 0, 1]
+            bits += [color, 0, 0]
+        bits += [1, 0, 1]
+        bits += [0] * (-len(bits) % 8)
+        data = bytes(sum(bit << n for n, bit in enumerate(bits[i:i + 8])) for i in range(0, len(bits), 8))
+        size = side.to_bytes(2, "little")
+        parts = b"".join(bytes([len(data[i:i + 255])]) + data[i:i + 255] for i in range(0, len(data), 255))
+        return bytes([0x21, 0xF9, 4, 4, 50, 0, 0, 0, 0x2C, 0, 0, 0, 0]) + size + size + bytes([0, 2]) + parts + bytes([0])
+
+    size = side.to_bytes(2, "little")
+    head = b"GIF89a" + size + size + bytes([0x91, 0, 0]) + bytes([220, 20, 20, 20, 200, 20, 0, 0, 0, 0, 0, 0])
+    again = bytes([0x21, 0xFF, 11]) + b"NETSCAPE2.0" + bytes([3, 1, 0, 0, 0])
+    pathlib.Path("moving.gif").write_bytes(head + again + picture(0) + picture(1) + bytes([0x3B]))
+    adb("push", "moving.gif", to)
+
+
+# The dot in the middle of the screen
+def middle_color():
+    raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True, check=True).stdout
+    width, height = (int.from_bytes(raw[i:i + 4], "little") for i in (0, 4))
+    start = len(raw) - width * height * 4 + (height // 2 * width + width // 2) * 4
+    return tuple(raw[start:start + 3])
+
+
 # An app in two parts, the second one for a language, as in a real XAPK
 def app_in_parts(to):
     sdk = pathlib.Path(os.environ["ANDROID_HOME"])
@@ -489,6 +522,26 @@ def use():
     if sum("secret.png" in words(node) for node in screen()) < 2:
         raise SystemExit("The locked picture is not drawn")
     back()
+    back()
+
+    print("== Moving picture", flush=True)
+    moving_gif("/sdcard/Read/moving.gif")
+    start()
+    tap("Read", scroll=True)
+    tap("moving.gif")
+    find("Favorite")
+    colors = set()
+    end = time.time() + 20
+    while time.time() < end and not (any(c[0] > 150 > c[1] for c in colors) and any(c[1] > 150 > c[0] for c in colors)):
+        colors.add(middle_color())
+        time.sleep(0.2)
+    else:
+        if time.time() >= end:
+            raise SystemExit(f"The GIF stands still: {colors}")
+    tap("Delete")
+    find("Undo")
+    if "moving.gif" in shell("ls /sdcard/Read"):
+        raise SystemExit("moving.gif is still there")
     back()
 
     print("== Locked film", flush=True)

@@ -51,8 +51,16 @@ class Settings(context: Context) {
         pages = LastPages(pages).with(file, page)
     }
 
+    // Where each film was stopped, in milliseconds. 0: from the beginning
+    private var times by Saved(store, "times", "")
+    fun timeOf(film: String) = LastPages(times).of(film)
+    fun keepTime(film: String, time: Int) {
+        if (time != timeOf(film)) times = LastPages(times).with(film, time)
+    }
+
     fun forgetPages(file: String) {
         pages = LastPages(pages).without(file)
+        times = LastPages(times).without(file)
     }
 
     // It was locked away: nothing about it stays, also not in the file that "Export settings" makes
@@ -81,6 +89,7 @@ class Settings(context: Context) {
         change(startFolder, pathOf(startFolder)) { startFolder = it }
         change(lastFolders, lastFolders.lines().map { pathOf(it) }.distinct().joinToString("\n")) { lastFolders = it }
         if (pages.isNotEmpty()) change(pages, LastPages(pages).moved(moves)) { pages = it }
+        if (times.isNotEmpty()) change(times, LastPages(times).moved(moves)) { times = it }
         openIn(open)?.let { now -> change(open, textOf(OpenFolders(now.folders.map(moves::placeOf), now.active))) { open = it } }
         // What was moved counts, not what was there before under that name
         val (moved, same) = sorts.map { it to it.substringBefore('|') + "|" + moves.keyOf(it.substringAfter('|')) }.partition { (old, new) -> old != new }

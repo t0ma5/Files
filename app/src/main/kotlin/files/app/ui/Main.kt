@@ -117,8 +117,13 @@ fun Frame(app: FilesApp, shell: Shell, content: @Composable () -> Unit) {
                 }
             }
             Boxes(shell)
-            // Not over the button of the page where a folder is chosen
-            MessageBar(messages, Modifier.align(Alignment.BottomCenter).padding(bottom = if (shell.pages.lastOrNull() is Page.Choose) 72.dp else 0.dp))
+            // Not over the buttons at the bottom
+            MessageBar(messages, Modifier.align(Alignment.BottomCenter).padding(bottom = when (shell.pages.lastOrNull()) {
+                is Page.Choose -> 72.dp
+                is Page.Pictures -> 60.dp
+                is Page.Play -> 112.dp
+                else -> 0.dp
+            }))
         }
     }
 }
@@ -132,8 +137,8 @@ private fun PageOf(shell: Shell, page: Page) = when (page) {
     is Page.Harmed -> HarmedPage(shell, page.from, page.to, page.key)
     is Page.Changed -> ChangedPage(shell, page.change)
     Page.Changes -> ChangesPage(shell)
-    is Page.Pictures -> PicturesPage(shell, page.items, page.at, shell::closePage)
-    is Page.Play -> PlayPage(shell, page.items, page.at, shell::closePage)
+    is Page.Pictures -> PicturesPage(shell, page, shell::closePage)
+    is Page.Play -> PlayPage(shell, page, shell::closePage)
     is Page.Details -> DetailsPage(shell, page.items)
     is Page.Sums -> SumsPage(shell, page.list)
     is Page.Choose -> ChoosePage(shell, stringResource(page.title), stringResource(page.action), page.start, shell::closePage, page.onFiles, page.onChoose)

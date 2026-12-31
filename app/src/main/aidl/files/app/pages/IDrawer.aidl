@@ -16,6 +16,10 @@ interface IDrawer {
     float[] find(int page, String words) = 6;
     // All words of a page
     String text(int page) = 7;
+    // A picture that moves. 0: it stands still, otherwise a number for asking for what it shows now.
+    int openMoving(in ParcelFileDescriptor file, int width, int height) = 8;
+    // wait: one number, how long this is shown in milliseconds. 0: it has ended.
+    Bitmap moving(int number, out int[] wait) = 9;
     // Ends the process, also when it hangs
     oneway void leave() = 5;
 }

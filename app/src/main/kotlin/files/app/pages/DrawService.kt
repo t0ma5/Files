@@ -2,6 +2,10 @@
 // If a file is made to attack the program that reads it, this is all it gets.
 package files.app.pages
 
+import android.graphics.Canvas
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
+import android.os.SystemClock
 import android.graphics.RectF
 import android.graphics.pdf.PdfRendererPreV
 import android.os.Build
@@ -23,6 +27,9 @@ import java.io.IOException
 
 // About 48 MB for one picture
 const val MOST_DOTS = 12_000_000
+
+// One that moves is drawn many times in a second
+const val MOST_MOVING_DOTS = 1_000_000
 
 const val MOST_AREAS = 2_000
 
@@ -47,6 +54,13 @@ class DrawService : Service() {
     // Before Android 15 only a second one can search
     private var older: AutoCloseable? = null
     private var spare: ParcelFileDescriptor? = null
+
+    private var moving: AnimatedImageDrawable? = null
+    private var movingPicture: Bitmap? = null
+    private var movingNumber = 0
+
+    // When it looks different the next time. 0: never
+    private var movesAt = 0L
 
     private val own = object : IDrawer.Stub() {
         @Synchronized
@@ -122,6 +136,40 @@ class DrawService : Service() {
         @Synchronized
         override fun picture(file: ParcelFileDescriptor, width: Int, height: Int): Bitmap = plainly { decode(file, width, height) }
 
+        @Synchronized
+        override fun openMoving(file: ParcelFileDescriptor, width: Int, height: Int): Int = plainly {
+            moving?.stop()
+            moving = null
+            movingPicture = null
+            val opened = decodeMoving(file, width, height) ?: return@plainly 0
+            opened.callback = object : Drawable.Callback {
+                override fun invalidateDrawable(who: Drawable) = Unit
+                override fun scheduleDrawable(who: Drawable, what: Runnable, time: Long) {
+                    movesAt = time
+                }
+
+                override fun unscheduleDrawable(who: Drawable, what: Runnable) = Unit
+            }
+            movingPicture = createBitmap(opened.intrinsicWidth, opened.intrinsicHeight)
+            opened.setBounds(0, 0, opened.intrinsicWidth, opened.intrinsicHeight)
+            opened.start()
+            moving = opened
+            ++movingNumber
+        }
+
+        // It goes on by itself with the time, so each asking gives what is due now
+        @Synchronized
+        override fun moving(number: Int, wait: IntArray): Bitmap = plainly {
+            val opened = moving?.takeIf { number == movingNumber } ?: throw IllegalStateException("Not this one")
+            // The same one each time: it is copied on its way to the app, and the app asks for one after the other
+            val picture = movingPicture ?: throw IllegalStateException("No picture")
+            picture.eraseColor(Color.TRANSPARENT)
+            movesAt = 0
+            opened.draw(Canvas(picture))
+            wait[0] = if (movesAt == 0L) 0 else (movesAt - SystemClock.uptimeMillis()).coerceIn(10, 10_000).toInt()
+            picture
+        }
+
         override fun leave() = Process.killProcess(Process.myPid())
     }
 
@@ -139,6 +187,18 @@ class DrawService : Service() {
     } catch (e: OutOfMemoryError) {
         throw IllegalStateException(e.toString())
     }
+}
+
+// Closes the file. null: it stands still
+fun decodeMoving(file: ParcelFileDescriptor, width: Int, height: Int): AnimatedImageDrawable? = file.use {
+    ImageDecoder.decodeDrawable(ImageDecoder.createSource { AssetFileDescriptor(file.dup(), 0, AssetFileDescriptor.UNKNOWN_LENGTH) }) { decoder, info, _ ->
+        val dots = info.size.width.toFloat() * info.size.height
+        val scale = minOf(width.toFloat() / info.size.width, height.toFloat() / info.size.height, kotlin.math.sqrt(MOST_MOVING_DOTS / dots))
+        // The one that stands still is shown already, so here nobody needs it
+        if (!info.isAnimated) decoder.setTargetSize(1, 1)
+        else if (scale < 1) decoder.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
+        decoder.setOnPartialImageListener { true }
+    } as? AnimatedImageDrawable
 }
 
 // Closes the file. Of a moving picture only the beginning.

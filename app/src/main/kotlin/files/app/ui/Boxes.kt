@@ -76,6 +76,14 @@ fun Boxes(shell: Shell) {
             },
             danger = true,
         )
+        is Ask.DeleteLocked -> Question(
+            pluralStringResource(R.plurals.delete_title, 1, 1), stringResource(R.string.delete_note), stringResource(R.string.delete), close,
+            {
+                close()
+                shell.deleteLocked(ask.item)
+            },
+            danger = true,
+        )
         is Ask.Compress -> CompressBox(shell, ask.items, close)
         is Ask.Encrypt -> EncryptBox(shell, ask.items, close)
         is Ask.Decrypt -> DecryptBox(shell, ask, close)

@@ -1,6 +1,19 @@
 // Looking at pictures: those of the locked folder and of archives, so no other app gets them, and all others too. Drawn in another process, see DrawService.
 package files.app.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.semantics.selected
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import files.app.data.PhonePlace
+import files.app.data.endingOf
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -53,7 +66,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
 import files.app.R
 import files.app.data.ArchivePlace
 import files.app.data.Item
@@ -85,38 +97,46 @@ fun Modifier.zoomedBy(onZoom: (Float, Offset, Offset) -> Unit, onMove: (Offset) 
 }
 
 @Composable
-fun PicturesPage(shell: Shell, items: List<Item>, at: Int, onClose: () -> Unit) {
+fun PicturesPage(shell: Shell, page: Page.Pictures, onClose: () -> Unit) {
     val drawer = remember { Drawers.make(shell.app) }
-    val pager = rememberPagerState(at) { items.size }
+    val viewed = remember { Viewed(page.items, page.at) }
+    val pager = rememberPagerState(viewed.number) { viewed.items.size }
     var hasBars by remember { mutableStateOf(true) }
     var isZoomed by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) {
-        // Dark also in the light theme: the picture decides
-        val bars = WindowCompat.getInsetsController(shell.activity.window, shell.activity.window.decorView)
-        val before = bars.isAppearanceLightStatusBars to bars.isAppearanceLightNavigationBars
-        bars.isAppearanceLightStatusBars = false
-        bars.isAppearanceLightNavigationBars = false
-        onDispose {
-            bars.isAppearanceLightStatusBars = before.first
-            bars.isAppearanceLightNavigationBars = before.second
-            drawer.close()
-        }
-    }
+    val isOnTop = shell.pages.lastOrNull() === page
+    DisposableEffect(Unit) { onDispose { drawer.close() } }
+    DarkBars(shell, isOnTop)
     BackHandler(onBack = onClose)
+    LaunchedEffect(pager.currentPage) { viewed.number = pager.currentPage }
+    LookForDeleted(shell, viewed, { shell.close(page) }) { pager.scrollToPage(viewed.number) }
     AppTheme(light = false) {
         val colors = MaterialTheme.colorScheme
         Box(Modifier.fillMaxSize().background(colors.background)) {
-            HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !isZoomed) { i ->
-                OnePicture(shell, drawer, items[i], pager.currentPage == i, { hasBars = !hasBars }) { isZoomed = it }
+            HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !isZoomed, key = { viewed.items.getOrNull(it)?.key ?: it }) { i ->
+                viewed.items.getOrNull(i)?.let { item -> OnePicture(shell, drawer, item, pager.currentPage == i, isOnTop, { hasBars = !hasBars }) { isZoomed = it } }
             }
+            // One was deleted a moment ago
+            val item = viewed.items.getOrNull(pager.currentPage) ?: return@Box
             AnimatedVisibility(hasBars, enter = fadeIn(), exit = fadeOut()) {
                 Column(Modifier.fillMaxWidth().background(colors.background).statusBarsPadding().besideCutout()) {
-                    val item = items[pager.currentPage]
                     TopRow {
                         IconAction(R.drawable.ic_back, stringResource(R.string.back), onClose, Modifier.padding(start = 6.dp))
                         Text(item.name, Modifier.weight(1f).padding(start = 6.dp, end = 12.dp).semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                        if (items.size > 1) Caps(stringResource(R.string.found_of, pager.currentPage + 1, items.size), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                        MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) { waysOut(shell, item) }
+                        if (viewed.items.size > 1) Caps(stringResource(R.string.found_of, pager.currentPage + 1, viewed.items.size), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) { if (hasActions(item)) waysOut(shell, item).filter { it.text == R.string.open_with } else actionsFor(shell, viewed, item) }
+                    }
+                }
+            }
+            if (hasActions(item)) {
+                AnimatedVisibility(hasBars, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+                    Row(Modifier.fillMaxWidth().background(colors.background).navigationBarsPadding().besideCutout().height(60.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
+                        if (item.place is PhonePlace) {
+                            val isFavorite = shell.isFavorite(item)
+                            IconAction(if (isFavorite) R.drawable.ic_star_filled else R.drawable.ic_star, stringResource(R.string.favorite), { shell.turnFavorite(item) }, Modifier.semantics { selected = isFavorite })
+                        }
+                        IconAction(R.drawable.ic_share, stringResource(R.string.share), { shell.share(listOf(item)) })
+                        IconAction(R.drawable.ic_info, stringResource(R.string.details), { shell.show(Page.Details(listOf(item))) })
+                        if (canDelete(item)) IconAction(R.drawable.ic_delete, stringResource(R.string.delete), { shell.deleteViewed(viewed, item) })
                     }
                 }
             }
@@ -125,16 +145,20 @@ fun PicturesPage(shell: Shell, items: List<Item>, at: Int, onClose: () -> Unit) 
 }
 
 @Composable
-private fun OnePicture(shell: Shell, drawer: Drawer, item: Item, isInFront: Boolean, onTap: () -> Unit, onZoomed: (Boolean) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), Alignment.Center) {
+private fun OnePicture(shell: Shell, drawer: Drawer, item: Item, isInFront: Boolean, isOnTop: Boolean, onTap: () -> Unit, onZoomed: (Boolean) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), Alignment.Center) {
     val width = constraints.maxWidth
     val height = constraints.maxHeight
     var picture by remember { mutableStateOf<ImageBitmap?>(null) }
     var error by remember { mutableStateOf<Exception?>(null) }
+
+    // What a moving one shows now
+    var moment by remember { mutableStateOf<ImageBitmap?>(null) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var middle by remember { mutableStateOf(Offset.Zero) }
     WhenLocked(shell.app, item) {
         drawer.close()
         picture = null
+        moment = null
     }
     // Sharper as soon as somebody looks closely
     var isLarge by remember { mutableStateOf(false) }
@@ -153,7 +177,30 @@ private fun OnePicture(shell: Shell, drawer: Drawer, item: Item, isInFront: Bool
             if (picture == null) error = e
         }
     }
-    fun fitted(): IntSize = picture?.let {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(item, width, height, isInFront && isOnTop) {
+        if (!isInFront) moment = null
+        if (!isInFront || !isOnTop || endingOf(item.name) !in setOf("gif", "webp")) return@LaunchedEffect
+        // First the one that stands still, so there is something to see
+        snapshotFlow { picture }.first { it != null }
+        // Android may end the process while the app is left, so it begins anew after that
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                val number = shell.reading(item) { drawer.openMoving(it, width, height) }
+                while (number != 0) {
+                    val now = drawer.moving(number)
+                    if (isGone(shell.app, item)) break
+                    moment = now.picture.asImageBitmap()
+                    if (now.wait == 0) break
+                    delay(now.wait.toLong())
+                }
+            } catch (_: IOException) {
+                // Then it stands still
+            } catch (_: SecurityException) {
+            }
+        }
+    }
+    fun fitted(): IntSize = (moment ?: picture)?.let {
         // Small ones are not blown up
         val scale = minOf(width.toFloat() / it.width, height.toFloat() / it.height, 3f)
         IntSize((it.width * scale).roundToInt(), (it.height * scale).roundToInt())
@@ -179,7 +226,7 @@ private fun OnePicture(shell: Shell, drawer: Drawer, item: Item, isInFront: Bool
         }
         if (isInFront) onZoomed(zoom > 1.01f)
     }
-    val shown = picture
+    val shown = moment ?: picture
     val problem = error
     if (problem != null && shown == null) {
         Text(shell.wordsFor(problem), Modifier.widthIn(max = 320.dp).padding(SidePadding), MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)

@@ -1,5 +1,6 @@
 package files.app
 
+import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.launch
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
@@ -555,7 +556,7 @@ class ToolScreenTest : Screens() {
     fun lockedFolder() = with(hands) {
         menu("Settings")
         picture("settings")
-        tap("Locked folder")
+        reach("Locked folder")
         waitForText("Create locked folder")
         type("Password", "short")
         type("Password again", "short")
@@ -1489,6 +1490,128 @@ class ToolScreenTest : Screens() {
         press("Menu")
         waitForText("Open with")
         assertFalse(sees("Open in Files"))
+    }
+
+    @Test
+    fun settingsInSections() = with(hands) {
+        menu("Settings")
+        for (title in listOf("Looks", "Folders", "Copying", "Privacy", "Backups", "Closed folders", "About")) waitForText(title)
+        reach("Last changes")
+        assertFalse(app.settings.writesDown)
+        picture("settings-middle")
+        reach("Licences")
+        waitForText("Close")
+        tap("Close")
+        picture("settings-end")
+    }
+
+    @Test
+    fun deleteWhileLooking() = with(hands) {
+        for (name in listOf("a.png", "b.png", "c.png")) paint(File(main, "Trip/$name"), 400, 300, 0xFF336699.toInt())
+        rule.runOnUiThread { app.lookAgain() }
+        tap("Trip")
+        tap("b.png")
+        waitForText("2 of 3")
+        press("Favorite")
+        waitFor("a favorite") { app.settings.stars == setOf(File(main, "Trip/b.png").path) }
+        picture("picture-buttons")
+        press("Details")
+        waitForText("400 × 300", part = true)
+        back()
+        waitForText("2 of 3")
+        press("Delete")
+        // The next one is there
+        waitForText("2 of 2")
+        waitForLabel("c.png")
+        assertFalse(File(main, "Trip/b.png").exists())
+        tap("Undo")
+        waitForText("2 of 3")
+        waitForLabel("b.png")
+        assertTrue(File(main, "Trip/b.png").exists())
+        for (left in listOf("2 of 2", null)) {
+            press("Delete")
+            if (left != null) waitForText(left)
+        }
+        // Only one is left, and has no number
+        waitForLabel("a.png")
+        press("Delete")
+        // Nothing left to look at
+        waitUntilLabelGone("Details")
+    }
+
+    @Test
+    fun deleteLockedWhileLooking() = with(hands) {
+        app.locked.make("correct horse")
+        for (name in listOf("a.png", "b.png")) paint(File(main, "Secret/$name"), 60, 40, 0xFFCC2222.toInt())
+        runBlocking { for (name in listOf("a.png", "b.png")) app.locked.add(app.phone.item(File(main, "Secret/$name").path)!!) }
+        app.locked.refresh()
+        rule.runOnUiThread { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(rule.activity, Intent().putExtra(EXTRA_PAGE, PAGE_LOCKED)) }
+        tap("a.png")
+        waitForText("1 of 2")
+        menu("Delete")
+        waitForText("This can’t be undone.")
+        // Not without a word
+        assertEquals(2, app.locked.files.size)
+        tap("Delete")
+        waitFor("deleted") { app.locked.files.map { it.name } == listOf("b.png") }
+        waitForLabel("b.png")
+        // The question goes with the folder
+        menu("Delete")
+        waitForText("This can’t be undone.")
+        rule.runOnUiThread { app.lock() }
+        waitUntilGone("This can’t be undone.")
+        waitForText("Password")
+    }
+
+    @Test
+    fun filmGoesOn() = with(hands) {
+        for (name in listOf("a.mp4", "b.mp4")) main.with("Films/$name")
+        rule.runOnUiThread { app.lookAgain() }
+        tap("Films")
+        tap("a.mp4")
+        press("Pause")
+        rule.runOnUiThread { TestPlayer.last.goTo(70_000) }
+        rule.onRoot().performTouchInput { doubleClick(Offset(width * 0.8f, height * 0.5f)) }
+        waitForText("+10 s")
+        assertEquals(80_000, TestPlayer.last.at)
+        picture("film-jump")
+        rule.onRoot().performTouchInput { doubleClick(Offset(width * 0.2f, height * 0.5f)) }
+        waitFor("back") { TestPlayer.last.at == 70_000 }
+        back()
+        assertEquals(70_000, app.settings.timeOf("phone:" + File(main, "Films/a.mp4").path))
+        tap("a.mp4")
+        waitForText("Goes on at 1:10")
+        assertEquals(70_000, TestPlayer.last.at)
+        press("Turn sideways")
+        waitForLabel("Turn back")
+        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, rule.activity.requestedOrientation)
+        // The next one stays like this, and the way back is free again
+        press("Next")
+        waitForText("2 of 2")
+        waitForLabel("Turn back")
+        menu("Delete")
+        waitForText("a.mp4")
+        waitForLabel("Pause")
+        assertFalse(File(main, "Films/b.mp4").exists())
+        rule.runOnUiThread { TestPlayer.last.goTo(TestPlayer.last.length) }
+        back()
+        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, rule.activity.requestedOrientation)
+        // Seen to the end: from the beginning again
+        assertEquals(0, app.settings.timeOf("phone:" + File(main, "Films/a.mp4").path))
+    }
+
+    @Test
+    fun movingPicture() = with(hands) {
+        // A real one, as the one that stands still is read by the real thing: one dot
+        File(main, "Fun").mkdirs()
+        File(main, "Fun/cat.gif").writeBytes(android.util.Base64.decode("R0lGODdhAQABAIAAAMwiIv///ywAAAAAAQABAAACAkQBADs=", 0))
+        TestDrawer.shown = 0
+        rule.runOnUiThread { app.lookAgain() }
+        tap("Fun")
+        tap("cat.gif")
+        waitForLabel("cat.gif")
+        waitFor("moving") { TestDrawer.shown == 5 }
+        picture("moving")
     }
 
     @Test

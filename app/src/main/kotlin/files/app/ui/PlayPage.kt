@@ -1,6 +1,16 @@
-// Films, and music of the locked folder or with "Open in Files". They stop when the app is left or the screen goes off, so the folder can lock itself after a minute.
+// Films, and music of the locked folder or with "Open in Files". They stop when the app is left or the screen goes off, as the folder locks then.
 package files.app.ui
 
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import files.app.data.Trouble
 import files.app.data.LockedPlace
 import android.content.BroadcastReceiver
@@ -15,7 +25,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.AndroidExternalSurface
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,7 +61,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import files.app.R
@@ -66,41 +74,83 @@ import files.app.play.Players
 import java.io.IOException
 import kotlinx.coroutines.delay
 
-// items: all films, or all songs
+// How far a double tap goes
+private const val JUMP = 10_000
+
+// Shorter films begin anew each time
+private const val LONG_FILM = 60_000
+
+// page.items: all films, or all songs
 @Composable
-fun PlayPage(shell: Shell, items: List<Item>, first: Int, onClose: () -> Unit) {
-    var number by remember { mutableIntStateOf(first) }
+fun PlayPage(shell: Shell, page: Page.Play, onClose: () -> Unit) {
+    val viewed = remember { Viewed(page.items, page.at) }
     var hasBars by remember { mutableStateOf(true) }
-    DisposableEffect(Unit) {
-        // Dark also in the light theme, as with pictures
-        val bars = WindowCompat.getInsetsController(shell.activity.window, shell.activity.window.decorView)
-        val before = bars.isAppearanceLightStatusBars to bars.isAppearanceLightNavigationBars
-        bars.isAppearanceLightStatusBars = false
-        bars.isAppearanceLightNavigationBars = false
-        onDispose {
-            bars.isAppearanceLightStatusBars = before.first
-            bars.isAppearanceLightNavigationBars = before.second
-        }
+    val isOnTop = shell.pages.lastOrNull() === page
+    // Sideways although the phone doesn't turn by itself. Only for this page.
+    var isTurned by remember { mutableStateOf(false) }
+    DisposableEffect(isTurned) {
+        val was = isTurned
+        onDispose { if (was) shell.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
+    DarkBars(shell, isOnTop)
     BackHandler(onBack = onClose)
+    LookForDeleted(shell, viewed, { shell.close(page) })
     AppTheme(light = false) {
+        val item = viewed.items.getOrNull(viewed.number) ?: return@AppTheme
         // Each one has a player for itself
-        key(number) { OneFilm(shell, items, number, hasBars, { hasBars = it }, { number = it }, onClose) }
+        key(item.key) { OneFilm(shell, viewed, item, isOnTop, hasBars, { hasBars = it }, isTurned, { isTurned = it }, onClose) }
     }
 }
 
 @Composable
-private fun OneFilm(shell: Shell, items: List<Item>, number: Int, hasBars: Boolean, onBars: (Boolean) -> Unit, onNumber: (Int) -> Unit, onClose: () -> Unit) {
+private fun OneFilm(shell: Shell, viewed: Viewed, item: Item, isOnTop: Boolean, hasBars: Boolean, onBars: (Boolean) -> Unit, isTurned: Boolean, onTurned: (Boolean) -> Unit, onClose: () -> Unit) {
+    val items = viewed.items
+    val number = viewed.number
+    val onNumber = { new: Int -> viewed.number = new }
     val app = shell.app
+    val screen = LocalConfiguration.current
+    val isWide = screen.orientation == Configuration.ORIENTATION_LANDSCAPE
     val colors = MaterialTheme.colorScheme
-    val item = items[number]
     val isFilm = kindOf(item.name) == Kind.VIDEO
     val player = remember { Players.make(app, item, isFilm) }
     var error by remember { mutableStateOf<IOException?>(null) }
     var time by remember { mutableIntStateOf(0) }
     // Goes up with each touch, so the bars stay a little longer
     var touches by remember { mutableIntStateOf(0) }
-    DisposableEffect(Unit) { onDispose { player.close() } }
+    var hasBegun by remember { mutableStateOf(false) }
+
+    // Locked ones leave no trace
+    val isKept = isFilm && item.place !is LockedPlace
+    val keep = {
+        if (isKept && hasBegun && player.isReady && player.length >= LONG_FILM) {
+            app.settings.keepTime(item.key, player.at.takeIf { !player.isEnded && it in JUMP..player.length - JUMP } ?: 0)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            keep()
+            player.close()
+        }
+    }
+
+    // A few words over the film, for a moment. The number tells two of the same apart.
+    var mark by remember { mutableStateOf<Triple<String, Alignment, Int>?>(null) }
+    LaunchedEffect(mark) {
+        if (mark != null) {
+            delay(1_500)
+            mark = null
+        }
+    }
+    val say = { words: String, where: Alignment -> mark = Triple(words, where, (mark?.third ?: 0) + 1) }
+    val jump = { by: Int ->
+        if (player.isReady && player.length > 0) {
+            touches++
+            // Never to the very end: that would be the end of the film
+            time = (player.at + by).coerceIn(0, (player.length - 500).coerceAtLeast(0))
+            player.goTo(time, exactly = true)
+            say(shell.text(if (by > 0) R.string.jumped_forward else R.string.jumped_back), if (by > 0) Alignment.CenterEnd else Alignment.CenterStart)
+        }
+    }
     WhenLocked(app, item) { player.close() }
     LaunchedEffect(Unit) {
         try {
@@ -133,15 +183,24 @@ private fun OneFilm(shell: Shell, items: List<Item>, number: Int, hasBars: Boole
     }
     // It may be ready only after the app was left. Then it begins when somebody comes back.
     var isShown by remember { mutableStateOf(false) }
-    var hasBegun by remember { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { isShown = true }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         isShown = false
         player.pause()
+        keep()
     }
+    // Details, or a question
+    val isLookedAt = isOnTop && shell.ask == null
+    LaunchedEffect(isLookedAt) { if (!isLookedAt) player.pause() }
     LaunchedEffect(player.isReady, isShown) {
         if (player.isReady && isShown && !hasBegun) {
             hasBegun = true
+            val before = if (isKept) app.settings.timeOf(item.key) else 0
+            if (before in JUMP..player.length - JUMP) {
+                time = before
+                player.goTo(before, exactly = true)
+                say(shell.text(R.string.goes_on_at, lengthText(before.toLong())), Alignment.Center)
+            }
             player.play()
         }
     }
@@ -160,9 +219,31 @@ private fun OneFilm(shell: Shell, items: List<Item>, number: Int, hasBars: Boole
         }
     }
     val problem = error ?: player.error
+    val touchLabel = stringResource(if (hasBars) R.string.hide_buttons else R.string.show_buttons)
+    val forward = stringResource(R.string.jump_forward)
+    val backward = stringResource(R.string.jump_back)
+    val barsNow by rememberUpdatedState(hasBars)
+    val touching = if (!isFilm || problem != null) Modifier.fillMaxSize() else Modifier.fillMaxSize()
+        .pointerInput(Unit) { detectTapGestures(onDoubleTap = { jump(if (it.x > size.width / 2) JUMP else -JUMP) }) { onBars(!barsNow) } }
+        .semantics {
+            onClick(touchLabel) {
+                onBars(!barsNow)
+                true
+            }
+            customActions = listOf(
+                CustomAccessibilityAction(forward) {
+                    jump(JUMP)
+                    true
+                },
+                CustomAccessibilityAction(backward) {
+                    jump(-JUMP)
+                    true
+                },
+            )
+        }
     Box(Modifier.fillMaxSize().background(colors.background)) {
         Box(
-            Modifier.fillMaxSize().clickable(null, null, onClickLabel = stringResource(if (hasBars) R.string.hide_buttons else R.string.show_buttons)) { if (isFilm) onBars(!hasBars) },
+            touching,
             Alignment.Center,
         ) {
             when {
@@ -171,6 +252,9 @@ private fun OneFilm(shell: Shell, items: List<Item>, number: Int, hasBars: Boole
                 else -> Text(splitName(item.name).first, Modifier.widthIn(max = 480.dp).padding(SidePadding), colors.onSurface, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
             }
         }
+        mark?.let { (words, where, _) ->
+            Text(words, Modifier.align(where).padding(horizontal = 40.dp).background(Color(0x99111111)).padding(horizontal = 12.dp, vertical = 8.dp), colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+        }
         val isShown = hasBars || !isFilm || problem != null
         AnimatedVisibility(isShown, enter = fadeIn(), exit = fadeOut()) {
             Column(Modifier.fillMaxWidth().background(colors.background).statusBarsPadding().besideCutout()) {
@@ -178,7 +262,15 @@ private fun OneFilm(shell: Shell, items: List<Item>, number: Int, hasBars: Boole
                     IconAction(R.drawable.ic_back, stringResource(R.string.back), onClose, Modifier.padding(start = 6.dp))
                     Text(if (isFilm) item.name else stringResource(R.string.music), Modifier.weight(1f).padding(start = 6.dp, end = 12.dp).semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                     if (items.size > 1) Caps(stringResource(R.string.found_of, number + 1, items.size), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                    MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) { waysOut(shell, item) }
+                    // On tablets Android doesn't let an app turn the screen
+                    if (isFilm && problem == null && screen.smallestScreenWidthDp < 600 && (isTurned || player.size.width > player.size.height)) {
+                        IconAction(R.drawable.ic_turn, stringResource(if (isTurned) R.string.turn_back else R.string.turn), {
+                            touches++
+                            if (!isTurned) shell.activity.requestedOrientation = if (isWide) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            onTurned(!isTurned)
+                        })
+                    }
+                    MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) { actionsFor(shell, viewed, item) }
                 }
             }
         }

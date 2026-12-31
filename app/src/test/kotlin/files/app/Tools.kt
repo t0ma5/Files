@@ -1,5 +1,6 @@
 package files.app
 
+import androidx.compose.ui.test.performScrollTo
 import files.app.pages.Drawers
 import files.app.pages.Drawer
 import files.app.play.Player
@@ -80,6 +81,17 @@ class TestDrawer : Drawer {
         return picture
     }
 
+    // Red and green in turns, five times
+    private var moments = 0
+    override suspend fun openMoving(file: ParcelFileDescriptor, width: Int, height: Int): Int =
+        if (ParcelFileDescriptor.AutoCloseInputStream(file).use { it.readBytes().decodeToString().startsWith("GIF") }) 1 else 0
+
+    override suspend fun moving(number: Int): files.app.pages.Moment {
+        moments++
+        shown = moments
+        return files.app.pages.Moment(Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888).apply { eraseColor(if (moments % 2 == 0) 0xFF22CC22.toInt() else 0xFFCC2222.toInt()) }, if (moments < 5) 40 else 0)
+    }
+
     override val canFind get() = true
 
     // The title is on each page, and once more on the second
@@ -93,12 +105,20 @@ class TestDrawer : Drawer {
     }
 
     override fun close() = Unit
+
+    companion object {
+        var shown = 0
+    }
 }
 
 // Nothing here can play. A file called "broken…" can't be opened.
 class TestPlayer(private val name: String, private val isFilm: Boolean) : Player() {
     override val length = 200_000
     override var at = 0
+
+    init {
+        last = this
+    }
 
     override suspend fun open() {
         if (name.startsWith("broken")) throw Trouble(R.string.cant_play)
@@ -115,7 +135,7 @@ class TestPlayer(private val name: String, private val isFilm: Boolean) : Player
         isPlaying = false
     }
 
-    override fun goTo(time: Int) {
+    override fun goTo(time: Int, exactly: Boolean) {
         at = time
         if (time >= length) {
             isPlaying = false
@@ -131,6 +151,7 @@ class TestPlayer(private val name: String, private val isFilm: Boolean) : Player
     }
 
     companion object {
+        lateinit var last: TestPlayer
         val closed = ArrayList<String>()
     }
 }
@@ -259,6 +280,8 @@ class Hands(private val rule: AndroidComposeTestRule<*, out ComponentActivity>) 
     fun waitForLabel(label: String) = waitFor(label) { rule.onAllNodes(hasContentDescription(label)).fetchSemanticsNodes().isNotEmpty() }
     fun waitUntilGone(text: String) = waitFor("$text gone") { !sees(text) }
 
+    fun waitUntilLabelGone(label: String) = waitFor("$label gone") { rule.onAllNodes(hasContentDescription(label)).fetchSemanticsNodes().isEmpty() }
+
     fun press(label: String) {
         waitFor(label) { rule.onAllNodes(hasContentDescription(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         rule.onNode(hasContentDescription(label) and hasClickAction()).performClick()
@@ -278,6 +301,13 @@ class Hands(private val rule: AndroidComposeTestRule<*, out ComponentActivity>) 
         val select = actions?.find { it.label == "Select" }
         if (select != null) rule.runOnUiThread { select.action() } else tap(name)
         rule.waitForIdle()
+    }
+
+    // On a page that is longer than the screen
+    fun reach(text: String) {
+        waitForText(text)
+        rule.onNode(hasText(text) and hasClickAction()).performScrollTo()
+        tap(text)
     }
 
     fun menu(entry: String) {

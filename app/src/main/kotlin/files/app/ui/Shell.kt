@@ -240,6 +240,7 @@ sealed interface Ask {
     class NewFile(val spot: Spot) : Ask
     class Rename(val item: Item) : Ask
     class Delete(val items: List<Item>) : Ask
+    class DeleteLocked(val item: Item) : Ask
     class Compress(val items: List<Item>) : Ask
     class Encrypt(val items: List<Item>) : Ask
     class Decrypt(val item: Item, val problem: Int? = null) : Ask
@@ -305,6 +306,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
 
     fun leaveLocked() {
         pages = pages.filterNot { it.isLocked }
+        if (ask is Ask.DeleteLocked) ask = null
     }
 
     fun text(id: Int, vararg values: Any) = resources.getString(id, *values)
@@ -1045,6 +1047,16 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         }
     }
 
+    fun deleteLocked(item: Item) = quickly {
+        if (!app.locked.isOpen) return@quickly null
+        try {
+            app.locked.files.find { it.id == item.path }?.let(app.locked::remove)
+        } finally {
+            app.locked.refresh()
+        }
+        { app.tell(count(R.plurals.deleted, 1)) }
+    }
+
     // Files that another app gave. Their originals stay there.
     fun lockGiven(items: List<Item>) {
         var done = 0
@@ -1135,12 +1147,12 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         else -> openWith(item)
     }
 
-    // Pictures and films, with a tap. A GIF would stand still here, so it goes to an app that shows it moving. A ".ts" is mostly a program and no film.
-    private fun opensHere(item: Item) = canDraw(item.name) && endingOf(item.name) != "gif" || kindOf(item.name) == Kind.VIDEO && endingOf(item.name) != "ts" && canPlayFrom(item.place)
+    // Pictures and films, with a tap. A ".ts" is mostly a program and no film.
+    private fun opensHere(item: Item) = canDraw(item.name) || kindOf(item.name) == Kind.VIDEO && endingOf(item.name) != "ts" && canPlayFrom(item.place)
 
     // What normally opens in another app, but can be seen here too
     fun canOpenHere(item: Item) = !item.isFolder && item.place !is ArchivePlace && !opensHere(item) &&
-        (canDraw(item.name) || hasWords(item.name) || (kindOf(item.name) == Kind.VIDEO || kindOf(item.name) == Kind.MUSIC) && canPlayFrom(item.place))
+        (hasWords(item.name) || (kindOf(item.name) == Kind.VIDEO || kindOf(item.name) == Kind.MUSIC) && canPlayFrom(item.place))
 
     // beside: what is shown around it, to go on to
     fun openHere(item: Item, beside: List<Item>) {
