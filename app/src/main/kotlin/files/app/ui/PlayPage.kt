@@ -1,4 +1,4 @@
-// Films and music of the locked folder, and others with "Open in Files". They stop when the app is left or the screen goes off, so the folder can lock itself after a minute.
+// Films, and music of the locked folder or with "Open in Files". They stop when the app is left or the screen goes off, so the folder can lock itself after a minute.
 package files.app.ui
 
 import files.app.data.LockedPlace

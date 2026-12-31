@@ -1,4 +1,4 @@
-// Looking at pictures: those of the locked folder and of archives, so no other app gets them, and others with "Open in Files". Drawn in another process, see DrawService.
+// Looking at pictures: those of the locked folder and of archives, so no other app gets them, and all others too. Drawn in another process, see DrawService.
 package files.app.ui
 
 import androidx.activity.compose.BackHandler

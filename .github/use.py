@@ -115,6 +115,23 @@ def unlock():
         enter()
 
 
+# times: how many films have begun by now
+def film_plays(times):
+    # The buttons go away while it plays, and come back with a tap
+    end = time.time() + 30
+    while True:
+        seen = [one for node in screen() for one in words(node)]
+        if any("can’t play" in one for one in seen):
+            raise SystemExit("The film doesn't play")
+        if any(one in ("play", "pause", "show the buttons") for one in seen):
+            break
+        if time.time() > end:
+            raise SystemExit(f"The film has no page: {[one for one in seen if one]}")
+    log = adb("logcat", "-d", check=False)
+    if sum("requestAudioFocus() from uid" in line and f"callingPack={APP}" in line for line in log.splitlines()) < times:
+        raise SystemExit("The film never began")
+
+
 # An app in two parts, the second one for a language, as in a real XAPK
 def app_in_parts(to):
     sdk = pathlib.Path(os.environ["ANDROID_HOME"])
@@ -478,6 +495,10 @@ def use():
     shell("screenrecord --time-limit 3 --size 480x800 /sdcard/Read/secret.mp4")
     start()
     tap("Read", scroll=True)
+    # A normal film opens inside too
+    tap("secret.mp4")
+    film_plays(1)
+    back()
     hold("secret.mp4")
     tap("Menu")
     tap("Lock away")
@@ -489,19 +510,7 @@ def use():
     time.sleep(2)
     unlock()
     tap("secret.mp4")
-    # The buttons go away while it plays, and come back with a tap
-    end = time.time() + 30
-    while True:
-        seen = [one for node in screen() for one in words(node)]
-        if any("can’t play" in one for one in seen):
-            raise SystemExit("The film doesn't play")
-        if any(one in ("play", "pause", "show the buttons") for one in seen):
-            break
-        if time.time() > end:
-            raise SystemExit(f"The film has no page: {[one for one in seen if one]}")
-    log = adb("logcat", "-d", check=False)
-    if "requestAudioFocus() from uid" not in log or f"callingPack={APP}" not in log:
-        raise SystemExit("The film never began")
+    film_plays(2)
     # Left for a moment: the password is needed again
     shell("input keyevent KEYCODE_HOME")
     time.sleep(3)

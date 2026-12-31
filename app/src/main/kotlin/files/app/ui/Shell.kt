@@ -1077,7 +1077,7 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
 
     // Opening and sharing
 
-    // beside: what the list shows, to go on from one picture to the next
+    // beside: what the list shows, to go on from one picture or film to the next
     fun open(item: Item, pane: Pane?, words: String? = null, beside: List<Item> = emptyList()) {
         when {
             item.isFolder -> pane?.open(Spot(item.place, item.path))
@@ -1124,12 +1124,12 @@ class Shell(val app: FilesApp, val activity: Activity, private val resources: Re
         else -> openWith(item)
     }
 
-    // Pictures, with a tap. A GIF would stand still here, so it goes to an app that shows it moving.
-    private fun opensHere(item: Item) = canDraw(item.name) && endingOf(item.name) != "gif"
+    // Pictures and films, with a tap. A GIF would stand still here, so it goes to an app that shows it moving.
+    private fun opensHere(item: Item) = canDraw(item.name) && endingOf(item.name) != "gif" || kindOf(item.name) == Kind.VIDEO && canPlayFrom(item.place)
 
     // What normally opens in another app, but can be seen here too
     fun canOpenHere(item: Item) = !item.isFolder && item.place !is ArchivePlace && !opensHere(item) &&
-        (canDraw(item.name) || hasWords(item.name) || (kindOf(item.name) == Kind.VIDEO || kindOf(item.name) == Kind.MUSIC) && canPlayFrom(item.place))
+        (canDraw(item.name) || hasWords(item.name) || kindOf(item.name) == Kind.MUSIC && canPlayFrom(item.place))
 
     // beside: what is shown around it, to go on to
     fun openHere(item: Item, beside: List<Item>) {

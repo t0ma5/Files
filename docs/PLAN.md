@@ -301,8 +301,8 @@ Known and left: a favorite that is moved into an archive or a folder of another 
   could not read it otherwise. Turning the phone is not leaving.
 - **"Lock away" goes on after the password.** Before, it only opened the folder, and what was selected had to be locked away a second time.
 
-**Pictures open inside Files** with a tap, wished by the owner, as the viewer is there. This takes back a decision of the first rounds. "Open with" is in the menu for editing. GIFs still go to another app, because they would stand still here. Films and music
-too: the player here stops when the app is left.
+**Pictures and videos open inside Files** with a tap, wished by the owner, as the viewer is there. This takes back a decision of the first rounds. "Open with" is in the menu for editing. GIFs still go to another app, because they would stand still here. Music
+too: the player here stops when the app is left. Videos in archives as well, as a copy of all of it would be needed first.
 
 ## Steps
 
