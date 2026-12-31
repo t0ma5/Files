@@ -1349,8 +1349,12 @@ class ToolScreenTest : Screens() {
         assertTrue(main.path + "/good.txt" in app.settings.stars)
         val thing = app.bin.list().single { it.from == main.path + "/good.txt" }
         app.bin.deleteForGood(thing)
-        app.scope.launch(kotlinx.coroutines.Dispatchers.IO) { app.forgetFavorites(listOf(thing)) }
-        waitFor("forgotten") { main.path + "/good.txt" !in app.settings.stars }
+        assertFalse(File(thing.from).exists())
+        var end: Result<Unit>? = null
+        app.scope.launch(kotlinx.coroutines.Dispatchers.IO) { end = runCatching { app.forgetFavorites(listOf(thing)) } }
+        waitFor("an end") { end != null }
+        end!!.getOrThrow()
+        waitFor("forgotten, but there are ${app.settings.stars.map { it.take(60) }}") { main.path + "/good.txt" !in app.settings.stars }
     }
 
     // A finger is never quite still, and nothing may jump away under it
